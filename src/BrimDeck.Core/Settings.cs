@@ -844,8 +844,6 @@ public sealed class DeckSettings
     // the coding agents' sessions; shown only while there is any. On by default.
     public bool NotchNotices { get; set; } = true;
     public bool CapsuleNotices { get; set; } = true;
-    // How long a coding agent's approval or question waits on the island for an answer before it goes back to the terminal, in minutes.
-    public int AgentWaitMinutes { get; set; } = 5;
     // The coding agents found on this PC the last time the settings looked (AgentHarnesses ids), listed again without looking.
     public List<string> AgentHarnessesFound { get; set; } = [];
     // The coding agents (AgentHarnesses ids) whose approvals, and whose questions, are answered on the island although the tool
@@ -853,6 +851,21 @@ public sealed class DeckSettings
     // asks in its own window as it always does, and the island only tells that it waits.
     public List<string> AgentApprovalsHeld { get; set; } = [];
     public List<string> AgentQuestionsHeld { get; set; } = [];
+    // The coding agents (AgentHarnesses ids) a session of which has reported since their hooks were last installed or
+    // updated: the settings page says "connected" for these, and what is still to do in the tool for the others.
+    public List<string> AgentHarnessesSeen { get; set; } = [];
+    // How the coding agents' moments show on the island (BrimDeck.Core.Agents.AgentStyle): the default first, then the
+    // user's own. AgentStyleOf names the style of each tool that does not use the default, by AgentHarnesses id.
+    public List<BrimDeck.Core.Agents.AgentStyle> AgentStyles { get; set; } = [BrimDeck.Core.Agents.AgentStyle.Default()];
+    public Dictionary<string, string> AgentStyleOf { get; set; } = new(StringComparer.Ordinal);
+
+    // The style a tool's moments show with: its own choice, else the default. A tool the settings do not know (one connected
+    // by hand) uses the default.
+    public BrimDeck.Core.Agents.AgentStyle AgentStyleFor(string? harness)
+    {
+        var styles = AgentStyles is { Count: > 0 } ? AgentStyles : [BrimDeck.Core.Agents.AgentStyle.Default()];
+        return harness is not null && AgentStyleOf is not null && AgentStyleOf.TryGetValue(harness, out var id) && styles.FirstOrDefault(style => style.Id == id) is { } chosen ? chosen : styles[0];
+    }
     // The expanded page shows a line under memory and network with the frame rate of the program in front, its name and its display's
     // refresh rate (FrameRates). Off by default; read only while the page is open, and only where the user may read Windows' frame
     // events (the Performance Log Users group, or BrimDeck elevated).
@@ -1090,6 +1103,9 @@ public sealed class DeckSettings
         copy.AgentHarnessesFound = [.. AgentHarnessesFound ?? []];
         copy.AgentApprovalsHeld = [.. AgentApprovalsHeld ?? []];
         copy.AgentQuestionsHeld = [.. AgentQuestionsHeld ?? []];
+        copy.AgentHarnessesSeen = [.. AgentHarnessesSeen ?? []];
+        copy.AgentStyles = [.. (AgentStyles ?? []).Select(style => style.Copy())];
+        copy.AgentStyleOf = new(AgentStyleOf ?? [], StringComparer.Ordinal);
         copy.MailAccounts = (MailAccounts ?? []).Select(account => account.Copy()).ToList();
         copy.ThemeChoices = (ThemeChoices ?? []).ToDictionary(pair => pair.Key, pair => pair.Value.Copy());
         copy.FullscreenRules = FullscreenRules.Select(rule => rule with { }).ToList();
@@ -1104,10 +1120,14 @@ public sealed class DeckSettings
     }
     public void Normalize()
     {
-        AgentWaitMinutes = Math.Clamp(AgentWaitMinutes, 1, (int)(BrimDeck.Protocol.NoticeProtocol.MaxTimeoutMs / 60000));
         AgentHarnessesFound = [.. (AgentHarnessesFound ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
         AgentApprovalsHeld = [.. (AgentApprovalsHeld ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
         AgentQuestionsHeld = [.. (AgentQuestionsHeld ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
+        AgentHarnessesSeen = [.. (AgentHarnessesSeen ?? []).Where(id => id is { Length: > 0 }).Distinct(StringComparer.Ordinal)];
+        AgentStyles = BrimDeck.Core.Agents.AgentStyle.Normalize(AgentStyles);
+        // A tool keeps its choice only while that style exists and is not the default, which needs no entry.
+        AgentStyleOf = (AgentStyleOf ?? []).Where(pair => pair.Key is { Length: > 0 } && pair.Value != BrimDeck.Core.Agents.AgentStyle.DefaultId && AgentStyles.Any(style => style.Id == pair.Value))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         MailAccounts = BrimDeck.Core.Mail.MailAccount.Normalize(MailAccounts);
         // Saved per-theme choices: one entry per theme id as the panel names it, each with its lists present.
         ThemeChoices = (ThemeChoices ?? []).Where(pair => pair.Value is not null && pair.Key.Length > 0).GroupBy(pair => PanelThemes.NormalizeId(pair.Key))

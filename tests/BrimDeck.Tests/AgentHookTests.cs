@@ -25,6 +25,7 @@ internal static partial class AgentHookTests
         Asks(check);
         Offers(check);
         Transcripts(check);
+        Table(check);
     }
 
     // BRIMDECK_HOOK_BRIM, for development: the hooks run the brim.exe it names in place of the one beside BrimDeck.
@@ -98,7 +99,7 @@ internal static partial class AgentHookTests
             && (string?)traeFile["hooks"]!["Stop"]![0]!["hooks"]![0]!["type"] == "command" && traeFile["hooks"]!["Stop"]![0]!["hooks"]![0]!["async"] is null
             && traeFile["hooks"]!["PreToolUse"] is null && traeFile["hooks"]!["SessionEnd"] is null
             && AgentHarnesses.CommandLine(AgentHarnesses.Find("trae-cn")!, @"C:\B\brim.exe") == "C:\\B\\brim.exe hook trae --name \"TRAE CN\" --id trae-cn"
-            && AgentHarnesses.State(trae, traeFile.ToJsonString(), brim) == HookState.Installed && trae.Tells && trae.AfterInstall!().Contains("TRAE") && AgentHarnesses.Find("trae-cn")!.AfterInstall!().Contains("TRAE CN"));
+            && AgentHarnesses.State(trae, traeFile.ToJsonString(), brim) == HookState.Installed && trae.Tells && trae.Steps.Count == 2 && trae.Steps[0]().Contains("TRAE") && AgentHarnesses.Find("trae-cn")!.Steps[0]().Contains("TRAE CN"));
     }
 
     // WorkBuddy AI, Command Code, MiMo Code, and what the tools' own code showed of the earlier ones.

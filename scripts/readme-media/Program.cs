@@ -192,6 +192,10 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // The AI coding tools' settings page with its switches for answering on the island; for checking.
             if (scenes.Contains("agent-asks")) await AgentAsksScene();
             if (scenes.Contains("agent-icons")) await AgentIconsScene();
+            // The agents' settings page in each state: the tools' table, the notice styles, and the dialog for other tools; for checking.
+            if (scenes.Contains("agent-tools")) await AgentToolsScene();
+            if (scenes.Contains("agent-styles")) await AgentStylesScene();
+            if (scenes.Contains("agent-connect")) await AgentConnectScene();
             // The mailboxes' settings page in each state and the window that adds a mailbox; for checking.
             if (scenes.Contains("mail")) await MailScene();
             // The island's light when a notice arrives, in every theme on a light and a dark desktop, and a long island's motion; for checking.

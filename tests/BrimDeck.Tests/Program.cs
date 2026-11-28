@@ -39,9 +39,11 @@ try
     NoticeArchTests.Run(Check);
     NoticeCoreTests.Run(root, Check);
     NoticeLevelTests.Run(root, Check);
+    AgentShowTests.Run(Check);
     NoticeSoundTests.Run(Check);
     BrimCliTests.Run(Check);
     AgentHookTests.Run(Check);
+    AgentConnectTests.Run(Check);
     await MailTests.Run(Check);
     BrimCliTests.Input(Check);
     CommandPathTests.Run(Check);

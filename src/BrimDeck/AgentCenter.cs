@@ -21,6 +21,8 @@ internal sealed class AgentCenter
     // Where each session's transcript was read up to, by the session's key.
     private readonly Dictionary<string, TranscriptTail> _tails = new(StringComparer.Ordinal);
     private bool _reading;
+    // The tools whose first report is being saved as seen (Seen), so that the reports that follow meanwhile do not save it again.
+    private readonly HashSet<string> _seen = new(StringComparer.Ordinal);
 
     public event Action? Changed;
 
@@ -54,6 +56,9 @@ internal sealed class AgentCenter
         var before = _sessions.Find(harness, id);
         if (_sessions.Apply(message, DateTimeOffset.UtcNow)) Changed?.Invoke();
         var session = _sessions.Find(harness, id);
+        if (id.Length > 0 && AgentSessions.Parse(message.State) is not null) Seen(harness);
+        // A session not known before says it started: its start shows when the tool's style shows it (NoticeCenter.PostAgentStart).
+        if (before is null && session is { State: AgentState.Started }) _notices.PostAgentStart(session.Harness, session.Id, session.Name, session.Project);
         // The session no longer waits for the user (it ran the tool, took a new prompt, finished, ended): the notice of its
         // approval or question leaves the island, and a hook that still waits for an answer here is let go.
         if (!Waits(session)) _notices.CloseAsk(AgentKeys.For(harness, id));
@@ -62,6 +67,20 @@ internal sealed class AgentCenter
         else if (message.Title is { Length: > 0 } && session.State == AgentState.Working || !Busy(before) || !_tails.ContainsKey(session.Key)) Follow(session);
         UpdateTimers();
         return NoticeProtocol.Reply(NoticeResults.Accepted, null, message.EventId);
+    }
+
+    // A tool of the catalog that reports a session is connected: the settings remember it (DeckSettings.AgentHarnessesSeen) until
+    // its hooks are installed again, updated or removed. Saved once per tool, not with every report.
+    private void Seen(string harness)
+    {
+        if (AgentHarnesses.Find(harness) is null || _notices.Settings.AgentHarnessesSeen.Contains(harness) || !_seen.Add(harness)) return;
+        _notices.ChangeSettings(settings =>
+        {
+            _seen.Remove(harness);
+            if (settings.AgentHarnessesSeen.Contains(harness)) return false;
+            settings.AgentHarnessesSeen.Add(harness);
+            return true;
+        });
     }
 
     // Starts reading the session's transcript from its end. Only a file on a local drive is read: a path inside a WSL

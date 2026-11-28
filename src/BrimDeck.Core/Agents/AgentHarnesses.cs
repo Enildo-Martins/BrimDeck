@@ -53,10 +53,29 @@ public sealed record AgentPlugin(string Marker, Func<string, string> Text)
 // or runs it in the background (a state report).
 public sealed record HookEntry(string Event, string? Matcher, bool Waits);
 
+// Where a tool's approval, or its question, is answered, as the settings page's table says it.
+public enum AgentAnswer
+{
+    // The tool does not report it: the island shows nothing.
+    None,
+    // The island tells of it, and it is answered in the tool.
+    Notice,
+    // On the island or in the tool, whichever answers first.
+    Both,
+    // As the user chose (DeckSettings.AgentApprovalsHeld, AgentQuestionsHeld): told of on the island and answered in the tool,
+    // or answered on the island alone while the tool holds its own prompt back.
+    Choice
+}
+
+// One line of a tool in the settings page's table: an app of the tool (Name; null for the tool's own line, when all its apps
+// behave alike), where its approvals and its questions are answered, and a note on the questions' cell.
+public sealed record AgentForm(Func<string>? Name, AgentAnswer Approvals, AgentAnswer Questions, Func<string>? QuestionsNote = null);
+
 // A coding agent ("harness") whose hooks BrimDeck can install: where its settings are, how they hold hooks, and which events
 // it reports. Tools that share one settings file are one harness (the Claude desktop app and the Claude Code CLI; the
 // Antigravity app, IDE and CLI). Only tools whose sessions BrimDeck can connect are listed: one it cannot (DeepSeek Harness and
 // QwenWork have no hooks a settings file could hold, WorkBuddy AI reads none from its own) is not looked for, and so never shown.
+// Components: the apps the hooks cover, in a few words, under the tool's name in the settings page.
 public sealed record AgentHarness(
     string Id, string Name, string Format, Func<string> Components,
     // The settings file, from the user's folder and the environment.
@@ -66,8 +85,8 @@ public sealed record AgentHarness(
     HookFileShape Shape, HookCommandStyle Style, IReadOnlyList<HookEntry> Hooks,
     // What the island can do for its sessions: answer approvals, answer questions.
     bool Approvals, bool Questions,
-    // What the user must still do after installing, shown beside the row (Codex reviews new hooks before it runs them).
-    Func<string>? AfterInstall = null,
+    // What the user must still do in the tool after installing, step by step (Codex reviews new hooks before it runs them).
+    IReadOnlyList<Func<string>>? AfterInstall = null,
     // Whether the tool reads "async" (runs a hook in the background); one that does not gets none.
     bool Async = true,
     // The plugin file of a tool without command hooks (HookFileShape.PluginFile).
@@ -75,13 +94,24 @@ public sealed record AgentHarness(
     // Whether the hooks file carries "version": 1 (Cursor, TRAE).
     bool Versioned = false,
     // Approvals and questions are answered in the tool only; the island tells of them with a notice until they are.
-    bool Tells = false)
+    bool Tells = false,
+    // The table's lines where the tool's apps behave differently (Qoder's CLI, desktop app and IDE), or where its own line is
+    // not what Approvals, Questions and Tells give (Codex and Antigravity tell of a question their hooks cannot answer).
+    IReadOnlyList<AgentForm>? Forms = null)
 {
     // The tool shows no approval prompt, or no question, of its own while its hook waits on the island (AgentHook says which
     // tools, and how that is known). Such a one is answered on the island only when the user chose so (AgentAsks); otherwise
     // the island tells of it and the tool asks as it always does.
     public bool HoldsApprovals => Approvals && AgentHook.ApprovalHolds(Format, Id);
     public bool HoldsQuestions => Questions && AgentHook.QuestionHolds(Format, Id);
+
+    public IReadOnlyList<Func<string>> Steps => AfterInstall ?? [];
+
+    // The table's lines: its apps' own, or one for the whole tool. A tool has at most one choice in each column, which the
+    // settings keep by the tool's id (AgentApprovalsHeld, AgentQuestionsHeld).
+    public IReadOnlyList<AgentForm> Rows => Forms ?? [new(null, Answer(Approvals, HoldsApprovals), Answer(Questions, HoldsQuestions))];
+
+    private AgentAnswer Answer(bool answers, bool holds) => answers ? (holds ? AgentAnswer.Choice : AgentAnswer.Both) : Tells ? AgentAnswer.Notice : AgentAnswer.None;
 }
 
 // The folders the harnesses' settings are found from; the tests give their own.
@@ -178,9 +208,25 @@ public static class AgentHarnesses
     ];
 
     // A tool built on Claude Code that reads hooks from its own folder in Claude Code's format.
-    private static AgentHarness ClaudeLike(string id, string name, Func<string> components, string folder, string? variable, Func<AgentPaths, IEnumerable<string>> evidence)
+    private static AgentHarness ClaudeLike(string id, string name, Func<string> components, string folder, string? variable, Func<AgentPaths, IEnumerable<string>> evidence,
+        IReadOnlyList<AgentForm>? forms = null)
         => new(id, name, AgentHookFormats.Claude, components, p => Path.Combine(p.Under(variable, folder), "settings.json"), evidence,
-            HookFileShape.Nested, HookCommandStyle.Shell, ClaudeLikeHooks, Approvals: true, Questions: true, Async: false);
+            HookFileShape.Nested, HookCommandStyle.Shell, ClaudeLikeHooks, Approvals: true, Questions: true, Async: false, Forms: forms);
+
+    // Qoder and Qoder CN read one settings file for three apps that answer differently (AgentHook): the CLI's prompts work beside
+    // the island; the desktop app holds its question back while the hook waits, and the IDE its approval, and it only tells
+    // of its question.
+    private static AgentForm[] QoderForms() =>
+    [
+        new(() => Loc.T("命令行", "CLI"), AgentAnswer.Both, AgentAnswer.Both),
+        new(() => Loc.T("桌面版", "Desktop app"), AgentAnswer.Both, AgentAnswer.Choice),
+        new(() => "IDE", AgentAnswer.Choice, AgentAnswer.Notice)
+    ];
+
+    private static string QoderCovers() => Loc.T("命令行、桌面版、IDE", "CLI, desktop app, IDE");
+
+    // What to do in a tool that loads its hooks or plugins only when it starts.
+    private static Func<string>[] Restart(string name) => [() => Loc.T($"重新启动 {name}。", $"Restart {name}.")];
 
     // WorkBuddy: the CodeBuddy Code inside reads its hooks from the app's own folder and runs them through Git Bash, one at a
     // time. (WorkBuddy AI hands its CodeBuddy Code settings of its own making and reads no hooks from its folder.)
@@ -196,58 +242,66 @@ public static class AgentHarnesses
         => new(id, name, AgentHookFormats.Trae, components, p => Path.Combine(p.Home, folder, "hooks.json"),
             p => [Path.Combine(p.Roaming, data), Path.Combine(p.Home, folder, "argv.json")],
             HookFileShape.Nested, HookCommandStyle.PowerShell, TraeHooks, Approvals: false, Questions: false, Async: false, Versioned: true, Tells: true,
-            AfterInstall: () => Loc.T($"还需在 {name} 的“设置 › Hooks”中打开“已配置的 Hooks”，并把“Hooks 命令运行方式”改为“本地自动运行”",
-                $"In {name}'s Settings › Hooks, also turn on the configured global hooks and set hook commands to run locally, not in the sandbox"));
+            AfterInstall:
+            [
+                () => Loc.T($"打开 {name} 的“设置 › Hooks”，打开“已配置的 Hooks”。", $"Open Settings › Hooks in {name} and turn on the configured hooks."),
+                () => Loc.T("把“Hooks 命令运行方式”改为“本地自动运行”。", "Set how hook commands run to local, not sandboxed.")
+            ]);
 
     public static IReadOnlyList<AgentHarness> All { get; } =
     [
-        new("claude", "Claude Code", AgentHookFormats.Claude, () => Loc.T("Claude Code CLI、Claude 桌面版与 IDE 扩展", "Claude Code CLI, Claude desktop app and IDE extensions"),
+        new("claude", "Claude Code", AgentHookFormats.Claude, () => Loc.T("命令行、桌面版、IDE 扩展", "CLI, desktop app, IDE extensions"),
             p => Path.Combine(p.Under("CLAUDE_CONFIG_DIR", ".claude"), "settings.json"),
             p => [Path.Combine(p.Under("CLAUDE_CONFIG_DIR", ".claude"), "settings.json"), Path.Combine(p.Under("CLAUDE_CONFIG_DIR", ".claude"), "projects"), Path.Combine(p.Home, ".local", "bin", "claude.exe"), .. p.OnPath("claude.exe")],
             HookFileShape.Nested, HookCommandStyle.Exec, ClaudeHooks, Approvals: true, Questions: true),
-        new("codex", "Codex", AgentHookFormats.Codex, () => Loc.T("Codex CLI 与 Codex 桌面版", "Codex CLI and Codex desktop app"),
+        new("codex", "Codex", AgentHookFormats.Codex, () => Loc.T("命令行、桌面版", "CLI, desktop app"),
             p => Path.Combine(p.Under("CODEX_HOME", ".codex"), "hooks.json"),
             p => [Path.Combine(p.Under("CODEX_HOME", ".codex"), "config.toml"), Path.Combine(p.Under("CODEX_HOME", ".codex"), "sessions")],
             // Codex runs a hook's command through PowerShell (seen in its CLI and app, 2026-11-28): a quoted path alone is a string.
             HookFileShape.Nested, HookCommandStyle.PowerShell, CodexHooks, Approvals: true, Questions: false,
-            AfterInstall: () => Loc.T("在 Codex 中输入 /hooks，审阅并信任新钩子后才会生效", "In Codex, enter /hooks and trust the new hooks before they run")),
-        new("antigravity", "Antigravity", AgentHookFormats.Antigravity, () => Loc.T("Antigravity 桌面版、Antigravity IDE 与 Antigravity CLI", "Antigravity desktop app, Antigravity IDE and Antigravity CLI"),
+            AfterInstall: [() => Loc.T("在 Codex 中输入 /hooks（桌面版在“设置 › 钩子”），审阅并信任 BrimDeck 的 Hooks。", "In Codex, enter /hooks (desktop app: Settings › Hooks), then review and trust BrimDeck’s hooks.")],
+            // Its question (request_user_input, in plan mode) only reaches a hook that cannot answer it.
+            Forms: [new(null, AgentAnswer.Choice, AgentAnswer.Notice, () => Loc.T("计划模式下提问时岛上显示提醒，需在 Codex 中回答", "The island tells you when it asks in plan mode; answer in Codex"))]),
+        new("antigravity", "Antigravity", AgentHookFormats.Antigravity, () => Loc.T("桌面版、IDE、命令行", "Desktop app, IDE, CLI"),
             p => Path.Combine(p.Home, ".gemini", "config", "hooks.json"),
             p => [Path.Combine(p.Local, "agy", "bin", "agy.exe"), Path.Combine(p.Local, "Programs", "antigravity", "Antigravity.exe"), Path.Combine(p.Home, ".gemini", "antigravity"), Path.Combine(p.Home, ".gemini", "antigravity-ide"), Path.Combine(p.Home, ".gemini", "antigravity-cli")],
-            HookFileShape.Named, HookCommandStyle.Cmd, AntigravityHooks, Approvals: false, Questions: false),
-        new("cursor", "Cursor", AgentHookFormats.Cursor, () => Loc.T("Cursor 编辑器与 Cursor CLI", "Cursor editor and Cursor CLI"),
+            // It has no event for an approval; its question tool's hook only tells of the question.
+            HookFileShape.Named, HookCommandStyle.Cmd, AntigravityHooks, Approvals: false, Questions: false, Forms: [new(null, AgentAnswer.None, AgentAnswer.Notice)]),
+        new("cursor", "Cursor", AgentHookFormats.Cursor, () => Loc.T("编辑器、命令行", "Editor, CLI"),
             p => Path.Combine(p.Home, ".cursor", "hooks.json"),
             p => [Path.Combine(p.Local, "Programs", "cursor", "Cursor.exe"), Path.Combine(p.Home, ".cursor", "cli-config.json"), .. p.OnPath("cursor-agent.cmd"), .. p.OnPath("cursor-agent.exe"), .. p.OnPath("cursor.cmd")],
             HookFileShape.Flat, HookCommandStyle.PowerShell, CursorHooks, Approvals: false, Questions: false, Versioned: true),
-        ClaudeLike("codeagent", "CodeAgent", () => Loc.T("CodeAgent CLI", "CodeAgent CLI"), ".cac", "CODEAGENT3_CONFIG_DIR",
+        ClaudeLike("codeagent", "CodeAgent", () => Loc.T("命令行", "CLI"), ".cac", "CODEAGENT3_CONFIG_DIR",
             p => [Path.Combine(p.Under("CODEAGENT3_CONFIG_DIR", ".cac"), "settings.json"), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "CodeAgentCLI"), .. p.OnPath("codeagent.exe")]),
-        ClaudeLike("qoder", "Qoder", () => Loc.T("Qoder CLI 与 Qoder 桌面版", "Qoder CLI and Qoder desktop app"), ".qoder", "QODER_CONFIG_DIR",
-            p => [Path.Combine(p.Under("QODER_CONFIG_DIR", ".qoder"), "bin", "qodercli"), Path.Combine(p.Under("QODER_CONFIG_DIR", ".qoder"), "settings.json")]),
-        ClaudeLike("qoder-cn", "Qoder CN", () => Loc.T("Qoder CN CLI 与 Qoder CN 桌面版", "Qoder CN CLI and Qoder CN desktop app"), ".qoder-cn", "QODERCN_CONFIG_DIR",
-            p => [Path.Combine(p.Under("QODERCN_CONFIG_DIR", ".qoder-cn"), "bin"), Path.Combine(p.Under("QODERCN_CONFIG_DIR", ".qoder-cn"), "settings.json")]),
-        WorkBuddy("workbuddy", "WorkBuddy", () => Loc.T("WorkBuddy 桌面版（内置 CodeBuddy Code）", "WorkBuddy desktop app (with CodeBuddy Code)"), ".workbuddy"),
-        new("opencode", "OpenCode", AgentHookFormats.OpenCode, () => Loc.T("OpenCode CLI 与 OpenCode 桌面版（通过插件）", "OpenCode CLI and OpenCode desktop app (through a plugin)"),
+        ClaudeLike("qoder", "Qoder", QoderCovers, ".qoder", "QODER_CONFIG_DIR",
+            p => [Path.Combine(p.Under("QODER_CONFIG_DIR", ".qoder"), "bin", "qodercli"), Path.Combine(p.Under("QODER_CONFIG_DIR", ".qoder"), "settings.json")], QoderForms()),
+        ClaudeLike("qoder-cn", "Qoder CN", QoderCovers, ".qoder-cn", "QODERCN_CONFIG_DIR",
+            p => [Path.Combine(p.Under("QODERCN_CONFIG_DIR", ".qoder-cn"), "bin"), Path.Combine(p.Under("QODERCN_CONFIG_DIR", ".qoder-cn"), "settings.json")], QoderForms()),
+        WorkBuddy("workbuddy", "WorkBuddy", () => Loc.T("桌面版（内置 CodeBuddy Code）", "Desktop app (with CodeBuddy Code)"), ".workbuddy"),
+        new("opencode", "OpenCode", AgentHookFormats.OpenCode, () => Loc.T("命令行、桌面版", "CLI, desktop app"),
             p => Path.Combine(p.Under("XDG_CONFIG_HOME", ".config", "opencode", "plugins"), OpenCodePlugin.FileName),
             p => [p.Under("XDG_CONFIG_HOME", ".config", "opencode"), Path.Combine(p.Home, ".local", "share", "opencode", "opencode.db"), .. p.OnPath("opencode.cmd"), .. p.OnPath("opencode.exe")],
-            HookFileShape.PluginFile, HookCommandStyle.Exec, [], Approvals: true, Questions: true, Plugin: OpenCodePlugin.Plugin),
-        new("kimi", "Kimi Code", AgentHookFormats.Kimi, () => Loc.T("Kimi Code 桌面版与 Kimi Code CLI", "Kimi Code desktop app and Kimi Code CLI"),
+            // OpenCode 2.x shows its own question at once, which the plugin can only tell of (AgentHook).
+            HookFileShape.PluginFile, HookCommandStyle.Exec, [], Approvals: true, Questions: true, Plugin: OpenCodePlugin.Plugin, AfterInstall: Restart("OpenCode"),
+            Forms: [new(() => "1.x", AgentAnswer.Both, AgentAnswer.Both), new(() => "2.x", AgentAnswer.Both, AgentAnswer.Notice)]),
+        new("kimi", "Kimi Code", AgentHookFormats.Kimi, () => Loc.T("桌面版、命令行", "Desktop app, CLI"),
             p => Path.Combine(p.Under("KIMI_CODE_HOME", ".kimi-code"), "config.toml"),
             p => [Path.Combine(p.Under("KIMI_CODE_HOME", ".kimi-code"), "config.toml"), Path.Combine(p.Under("KIMI_CODE_HOME", ".kimi-code"), "sessions")],
             HookFileShape.Toml, HookCommandStyle.Cmd, KimiHooks, Approvals: false, Questions: false, Async: false, Tells: true,
-            AfterInstall: () => Loc.T("重新启动 Kimi Code 后生效", "They run once Kimi Code is restarted")),
-        new("commandcode", "Command Code", AgentHookFormats.Claude, () => Loc.T("Command Code 桌面版与 Command Code CLI（通过插件）", "Command Code desktop app and Command Code CLI (through a mod)"),
+            AfterInstall: Restart("Kimi Code")),
+        new("commandcode", "Command Code", AgentHookFormats.Claude, () => Loc.T("桌面版、命令行", "Desktop app, CLI"),
             p => Path.Combine(p.Home, ".commandcode", "mods", CommandCodeMod.FileName),
             p => [Path.Combine(p.Home, ".commandcode", "auth.json"), Path.Combine(p.Home, ".commandcode", "projects")],
             HookFileShape.PluginFile, HookCommandStyle.Exec, [], Approvals: true, Questions: true, Plugin: CommandCodeMod.Plugin,
-            AfterInstall: () => Loc.T("在新的会话中生效", "They run in new sessions")),
-        new("mimo", "MiMo Code", AgentHookFormats.OpenCode, () => Loc.T("MiMo Code CLI（通过插件）。Xiaomi MiMo 桌面版不加载用户插件", "MiMo Code CLI (through a plugin). The Xiaomi MiMo desktop app loads no user plugins"),
+            AfterInstall: [() => Loc.T("在 Command Code 中新开一个会话。", "Start a new session in Command Code.")]),
+        new("mimo", "MiMo Code", AgentHookFormats.OpenCode, () => Loc.T("命令行", "CLI"),
             p => Path.Combine(p.Variable("MIMOCODE_HOME") is { Length: > 0 } home ? Path.Combine(home, "config") : p.Under("XDG_CONFIG_HOME", ".config", "mimocode"), "plugins", OpenCodePlugin.FileName),
             p => [Path.Combine(p.Home, ".mimocode", "bin", "mimo.exe"), .. p.OnPath("mimo.exe")],
             HookFileShape.PluginFile, HookCommandStyle.Exec, [], Approvals: true, Questions: true, Plugin: OpenCodePlugin.MiMo,
-            AfterInstall: () => Loc.T("重新启动 MiMo Code 后生效", "They run once MiMo Code is restarted")),
-        Trae("trae", "TRAE",() => Loc.T("TRAE 与 TRAE SOLO", "TRAE and TRAE SOLO"), ".trae", "Trae"),
-        Trae("trae-cn", "TRAE CN", () => Loc.T("TRAE CN 与 TRAE SOLO CN", "TRAE CN and TRAE SOLO CN"), ".trae-cn", "Trae CN"),
-        new("zcode", "ZCode", AgentHookFormats.Claude, () => Loc.T("ZCode 桌面版自带的代理", "The ZCode desktop app's own agent"),
+            AfterInstall: Restart("MiMo Code")),
+        Trae("trae", "TRAE", () => Loc.T("TRAE、TRAE SOLO", "TRAE, TRAE SOLO"), ".trae", "Trae"),
+        Trae("trae-cn", "TRAE CN", () => Loc.T("TRAE CN、TRAE SOLO CN", "TRAE CN, TRAE SOLO CN"), ".trae-cn", "Trae CN"),
+        new("zcode", "ZCode", AgentHookFormats.Claude, () => Loc.T("桌面版", "Desktop app"),
             p => Path.Combine(p.Home, ".zcode", "cli", "config.json"),
             p => [Path.Combine(p.Home, ".zcode", "cli", "config.json"), Path.Combine(p.Home, ".zcode", "cli")],
             HookFileShape.Events, HookCommandStyle.Process, ZCodeHooks, Approvals: true, Questions: true, Async: false)
@@ -615,9 +669,10 @@ public static class AgentHookFiles
         {
             string? text = Read(file);
             if (text is null && missingIsDone) return null;
+            // The settings page shows the file's path beside the reason.
             if (change(text) is not { } changed)
-                return plugin ? Loc.T("同名文件不是 BrimDeck 写入的，未作修改：", "A file of the same name that BrimDeck did not write was left as it is: ") + file
-                    : Loc.T("设置文件不是有效的 JSON，未作修改：", "The settings file is not valid JSON and was left as it is: ") + file;
+                return plugin ? Loc.T("同名文件不是 BrimDeck 写入的，BrimDeck 没有修改它。", "A file of the same name that BrimDeck did not write was left as it is.")
+                    : Loc.T("设置文件不是有效的 JSON，BrimDeck 没有修改它。", "The settings file is not valid JSON, so BrimDeck left it as it is.");
             if (changed == text) return null;
             if (plugin && changed.Length == 0) { File.Delete(file); return null; }
             Directory.CreateDirectory(Path.GetDirectoryName(file)!);
@@ -626,6 +681,11 @@ public static class AgentHookFiles
             File.WriteAllText(temporary, changed, new System.Text.UTF8Encoding(false));
             File.Move(temporary, file, overwrite: true);
             return null;
+        }
+        // A file another program holds open (ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION) says what to do about it.
+        catch (IOException ex) when ((ex.HResult & 0xFFFF) is 32 or 33)
+        {
+            return Loc.T("文件正由另一进程使用，无法写入。请关闭占用它的程序后重新开启。", "The file is in use by another process. Close the program that holds it, then install again.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ex.Message; }
     }

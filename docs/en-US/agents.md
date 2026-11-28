@@ -8,11 +8,14 @@ With hooks installed in the agents (AI coding tools) on this PC, BrimDeck can:
 
 Everything stays on this PC: the hooks hand the session state to BrimDeck over a local named pipe, never over the network. The hooks of Claude Code, CodeAgent and Qoder name the file the session is recorded in; BrimDeck reads only what is added to it, on this PC, to learn that you refused an action or stopped the turn in the tool.
 
-## Installing the hooks
+## Turning tools on
 
 1. Open Settings › Notices › Agents.
 2. Choose "Find installed tools". BrimDeck looks for each tool's settings folder and program and lists the tools it finds.
-3. Choose "Install" or "Remove" for one tool, or "Install all" and "Remove all" for every tool found.
+3. Turn on the switch at the right of a tool's row, or use "Turn all on" and "Turn all off" for every tool found. Turning a tool on adds BrimDeck's hooks to the tool's settings file; turning it off removes them.
+4. Some tools need a step or two done in the tool afterwards: the status then says "One more step", and a click on it shows the steps. Once the tool's first session arrives, the status says "Connected".
+
+The table's "Approvals" and "Questions" columns say what the island can do: "On the island" means that both the island and the tool can answer, and the first answer counts; "Notice only" means that the island only tells you and you answer in the tool; "No notice" means that the tool does not report it. An item with an arrow can be changed to "Island only"; see "Approvals and questions" below.
 
 Apps that share one settings file count as one tool. For example, the Claude Code CLI, the Claude desktop app and the IDE extensions all read `%USERPROFILE%\.claude\settings.json`, so installing once covers them all.
 
@@ -22,7 +25,7 @@ Installing changes the tool's user settings file:
 - Before the first change, a copy is kept beside the file as `<file name>.brimdeck-backup`.
 - Removing deletes only the entries BrimDeck added.
 - A file that is not valid JSON is left as it is, and the settings page says so.
-- After BrimDeck moves to another folder, the list shows "Hooks need an update"; choose "Update".
+- After BrimDeck moves to another folder, the tool's status says "Needs update"; click it and choose "Update the hooks".
 
 ## Supported tools
 
@@ -81,7 +84,7 @@ When a tool asks for approval or asks a question, a notice that stays appears on
 
 This covers the approvals of Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, ZCode, OpenCode and MiMo Code, and the questions of Claude Code, the Qoder and Qoder CN CLIs and MiMo Code. The tool's own prompt shows as usual, the island can answer too, and the first answer counts:
 
-1. Hover over or click the island to open the notices page. An approval shows the command to run or the file to change, with "Allow" and "Deny". Where the tool offers other ways to allow, the island shows a button for each, with its scope, such as "Always allow echo OK * (this project)" or "Allow access to D:\Projects (this session)", and applies only the one you choose. Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, OpenCode and MiMo Code offer them; ZCode's "Always allow this command" and switching modes cannot be chosen by a hook, so pick them in ZCode's own prompt. A question shows each question with its options, and a box below for your own answer.
+1. Hover over or click the island to open the notices page. An approval shows the command to run or the file to change, with "Allow" and "Deny". Where the tool offers other ways to allow, the island shows a button for each, with its scope, such as "Always allow echo OK * (this project)" or "Allow access to D:\Projects (this session)", and applies only the one you choose. Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, OpenCode and MiMo Code offer them; while Claude Code is in default or accept-edits mode, you can also choose "Allow and switch to auto mode (this session)", and ZCode offers "Always allow <command> (this project)". ZCode's "Allow and switch to" cannot be chosen by a hook, so pick it in ZCode's own prompt. A question shows each question with its options, and a box below for your own answer.
 2. Once you answer on the island, the tool goes on at once.
 3. Answered in the tool first, the notice on the island closes by itself. For most tools that is when the action has run, you send a new prompt or the turn ends; when you refuse or stop in Claude Code, CodeAgent or Qoder, BrimDeck learns it from the session's record and closes the notice within seconds.
 
@@ -90,8 +93,9 @@ This covers the approvals of Claude Code, CodeAgent, the Qoder and Qoder CN desk
 This covers the approvals of Codex, WorkBuddy and the Qoder and Qoder CN IDEs, the approvals and questions of Command Code, and the questions of CodeAgent, the Qoder and Qoder CN desktop apps and ZCode. These tools wait for the hook to return before they show their own prompt.
 
 - By default the island only tells, without buttons or options; the tool shows its own prompt as usual, and the reminder closes once you answered there.
-- With the tool's "approve on the island" or "answer questions on the island" switched on in Settings › Notices › Agents › Approvals and questions, you answer on the island instead, and the tool shows no prompt of its own meanwhile. The tool asks as it always does when:
-  - The time set in "Wait on the island" runs out (5 minutes by default).
+- With the tool's "Approvals" or "Questions" item changed from "Notice only" to "Island only" in the table of Settings › Notices › Agents, you answer on the island instead, and the tool shows no prompt of its own meanwhile. The tool asks as it always does when:
+  - The notice leaves the island: its longest stay is over (with the general style, "Stays at most" under "Stay" in Settings › Notices › General, 60 seconds by default; with settings of its own, that moment's own longest stay). If the panel is open at that time, the tool asks once the panel has closed.
+  - The moment is set to "None" in the notice styles. The tool then shows its own prompt at once.
   - You close the notice, or choose "Handle in <tool>" or "Answer in <tool>", such as "Handle in Codex". Codex's "Allow similar commands" and Command Code's "Allow in this session / project" cannot be chosen by a hook; use this button to pick them in the tool.
   - BrimDeck is not running. The hook then ends at once, and the tool does not wait.
 
@@ -101,15 +105,27 @@ For WorkBuddy this comes from reading its code; it has not been checked in a rea
 
 The approvals and questions of Kimi Code, TRAE and TRAE CN, and the questions of Antigravity, OpenCode 2.x, Codex (plan mode) and the Qoder and Qoder CN IDEs, cannot be decided by a hook, or the answer's format is not confirmed yet: the island shows a reminder that stays, and closes it once you answered in the tool.
 
+## Notice styles
+
+"Notice styles" in Settings › Notices › Agents decides how each moment shows on the island. A style holds four moments: a session starts, a turn is finished, a tool needs approval, a tool asks a question. For each you choose:
+
+- None: nothing shows on the island. The notice still goes to the notices page.
+- General · Flash or General · Stay: as "Flash" or "Stay" is set in Settings › Notices › General.
+- Its own: its own way of showing, time, effect, glow color and sound.
+
+In the "Default" style a finished turn uses the general flash, an approval and a question use the general stay, and a session's start does not show. Each tool uses one style, and a tool that was just turned on uses "Default". To make one tool differ from the others, choose "New style" and add the tool under "Tools using this style". When a style is deleted, the tools that used it use "Default" again.
+
+"Send an example" sends the island an example notice of that moment, to see how it looks.
+
 ## Collapsed row
 
 The notch and the capsule's "Notices" part shows the agents' sessions too by default: a round icon for each active session, the tool's own program icon (its first letter when its desktop app is not installed); a tool with several sessions shows its icon once for each, at most 3 icons in all, the session that most needs you at the right. Each icon's ring shows its own session's state: turning blue while it works; yellow, with a small shake and a "!" or "?", while it waits for an approval or an answer; green with a tick once done. The words after them say what the sessions are doing: how long the only working session has run, or how many work or wait. Nothing shows without an active session. Clicking it opens the notices page.
 
-You can switch "Notices" off, or drag it to another place, in Settings › Collapsed view › Shown content; under Settings › Notices › How notices show › Notices you can switch off "Show agent sessions", or switch on "Stack as one group" to stack the sessions' icons with the unread notices' app icons in one group. A finished session shows for 10 minutes; a working session that sends nothing for 30 minutes counts as ended.
+You can switch "Notices" off, or drag it to another place, in Settings › Collapsed view › Shown content; under Settings › Notices › How notices show › Notices you can switch off "Show agents", or switch on "Stack as one group" to stack the sessions' icons with the unread notices' app icons in one group. A finished session shows for 10 minutes; a working session that sends nothing for 30 minutes counts as ended.
 
 ## Connecting other tools
 
-Tools that are not listed can be connected too. The "Other tools" section of the settings page gives the commands with the full path of `brim.exe`, ready to copy.
+Tools that are not listed can be connected too. In the "Other tools" section of the settings page, choose "How to connect" and pick one of the two ways below: once you have entered the tool's name, the window gives the settings or commands ready to copy, and says "connected" when the tool's first session arrives.
 
 ### Tools whose hooks work like Claude Code's
 
