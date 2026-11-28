@@ -162,10 +162,11 @@ public sealed partial class SettingsWindow
         {
             var next = new List<(string Sound, string Label)> { (NoticeSounds.None, Loc.T("无", "None")) };
             next.AddRange(NoticeSounds.BuiltIn.Where(sound => sound.Kind == kind).Select(sound => (sound.Id, sound.Name)));
-            var files = NoticeSounds.Files(center.SoundFolder);
-            next.AddRange(files.Select(file => (NoticeSounds.ForFile(file), file)));
+            // Only the files imported into this group: those of the other group are not offered.
+            var files = NoticeSounds.Files(NoticeSounds.GroupFolder(center.SoundFolder, kind));
+            next.AddRange(files.Select(file => (NoticeSounds.ForFile(kind, file), file)));
             // A chosen file that has left the folder stays listed, so that the row shows what is saved (the default plays meanwhile).
-            if (NoticeSounds.FileName(chosen) is { } gone && !files.Contains(gone, StringComparer.OrdinalIgnoreCase)) next.Add((chosen, gone + Loc.T("（文件不存在）", " (missing)")));
+            if (NoticeSounds.Imported(chosen) is { } gone && !files.Contains(gone.Name, StringComparer.OrdinalIgnoreCase)) next.Add((chosen, gone.Name + Loc.T("（文件不存在）", " (missing)")));
             if (next.SequenceEqual(choices)) return;
             choices.Clear(); choices.AddRange(next);
             var labels = choices.Select(choice => choice.Label).ToList();
@@ -190,7 +191,7 @@ public sealed partial class SettingsWindow
             }
             // "Import a file…" is not a choice to keep: the row shows the saved sound again while the file is picked.
             Show();
-            if (await ImportSoundAsync(center) is not { } imported) return;
+            if (await ImportSoundAsync(center, kind) is not { } imported) return;
             chosen = imported;
             center.Sounds.Once(imported);
             edit(s => s.Sound = imported);
@@ -200,14 +201,15 @@ public sealed partial class SettingsWindow
         return combo;
     }
 
-    // Lets the user pick an audio file and copies it into the sounds folder; the sound that names the copy, or null when nothing
-    // was imported (the status line says why). A file that is in the folder already, or was imported before, is not copied again.
-    private async Task<string?> ImportSoundAsync(NoticeCenter center)
+    // Lets the user pick an audio file and copies it into the folder of the group the sound is for; the sound that names the
+    // copy, or null when nothing was imported (the status line says why). A file that is in the group's folder already, or was
+    // imported into the group before, is not copied again.
+    private async Task<string?> ImportSoundAsync(NoticeCenter center, NoticeSoundKind group)
     {
         string kinds = string.Join(';', NoticeSounds.FileExtensions.Select(extension => "*" + extension));
         var dialog = new Microsoft.Win32.OpenFileDialog { Title = Loc.T("导入提示音", "Import a sound"), Filter = Loc.T("音频文件", "Audio files") + $" ({kinds})|{kinds}", CheckFileExists = true };
         if (dialog.ShowDialog(this) != true) return null;
-        string source = dialog.FileName, folder = center.SoundFolder;
+        string source = dialog.FileName, folder = NoticeSounds.GroupFolder(center.SoundFolder, group);
         try
         {
             long length = new FileInfo(source).Length;
@@ -220,12 +222,12 @@ public sealed partial class SettingsWindow
             SaveStatus("");
             string name = NoticeSounds.ImportName(source, []), target = Path.Combine(folder, name);
             bool inFolder = string.Equals(Path.GetFullPath(source), Path.GetFullPath(target), StringComparison.OrdinalIgnoreCase);
-            if (inFolder || File.Exists(target) && new FileInfo(target).Length == length) return NoticeSounds.ForFile(name);
+            if (inFolder || File.Exists(target) && new FileInfo(target).Length == length) return NoticeSounds.ForFile(group, name);
             Directory.CreateDirectory(folder);
             name = NoticeSounds.ImportName(source, NoticeSounds.Files(folder));
             target = Path.Combine(folder, name);
             await Task.Run(() => File.Copy(source, target));
-            return NoticeSounds.ForFile(name);
+            return NoticeSounds.ForFile(group, name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -240,8 +242,8 @@ public sealed partial class SettingsWindow
     private void NoticeSoundSection(NoticeCenter center)
     {
         SectionTitle(Loc.T("提示音", "Sounds"), ActionButton(Loc.T("打开文件夹", "Open folder"), () => OpenFolder(center.SoundFolder)),
-            () => Loc.T("闪动的提示音播放一次，常驻的提示音循环播放到提示消失，在上面两个分组中选择。导入的文件保存在这个文件夹中，删除文件即可移除。",
-                "Flash's sound plays once; Stay's loops until the notice goes. Choose them in the two groups above. Imported files are kept in this folder; delete a file there to remove it."));
+            () => Loc.T("闪动的提示音播放一次，常驻的提示音循环播放到提示消失，在上面两个分组中选择。导入的文件按分组保存在这个文件夹的 flash、stay 中，只能在导入它的分组中选用；删除文件即可移除。",
+                "Flash's sound plays once; Stay's loops until the notice goes. Choose them in the two groups above. Imported files are kept in this folder, in flash and stay by group, and can be chosen only in the group they were imported into; delete a file there to remove it."));
         // The volume is heard once the slider rests: the sound of level 2, or the default while that level has none.
         void Try()
         {

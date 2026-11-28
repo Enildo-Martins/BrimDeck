@@ -27,7 +27,7 @@ internal sealed class NoticeSoundPlayer : IDisposable
     // What plays or fades out; only the queued steps touch it.
     private Voice? _voice;
 
-    // folder: where the imported files are. volume: the settings' 0 to 100, read as each sound starts.
+    // folder: the sounds folder, which keeps the imported files in a folder per group. volume: the settings' 0 to 100, read as each sound starts.
     public NoticeSoundPlayer(Func<string> folder, Func<int> volume, Action<Exception> failed) { _folder = folder; _volume = volume; _failed = failed; }
 
     public bool Looping { get { lock (_gate) return _loop is not null; } }
@@ -111,9 +111,9 @@ internal sealed class NoticeSoundPlayer : IDisposable
     // sound of its kind instead, so that an alarm is not silent because a file was moved.
     private Source Open(string sound, bool loop, float gain)
     {
-        if (NoticeSounds.FileName(sound) is { } name)
+        if (NoticeSounds.Imported(sound) is { } file)
         {
-            try { return Source.FromFile(Path.Combine(_folder(), name), loop, gain); }
+            try { return Source.FromFile(Path.Combine(NoticeSounds.GroupFolder(_folder(), file.Kind), file.Name), loop, gain); }
             catch (Exception ex) when (Expected(ex)) { _failed(ex); }
             sound = NoticeSounds.Default(loop ? NoticeSoundKind.Loop : NoticeSoundKind.Short);
         }

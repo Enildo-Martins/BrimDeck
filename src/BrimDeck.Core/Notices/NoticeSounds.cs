@@ -3,6 +3,8 @@ namespace BrimDeck.Core.Notices;
 // A notice's sound (NoticeStyle.Sound). Level 1 has none. Level 2 plays a short one once as its notice shows. Level 3 plays a
 // loop for as long as its notice stays, the end joining the start without a seam. Either is a built-in sound (NoticeSoundSynth
 // makes it as it is needed: no audio file ships with BrimDeck) or a file the user imported into the data folder's "sounds".
+// Imported files are kept by group (闪动, 常驻), each in its own folder, and a file is offered only in the group it was imported
+// into (the user's call, 2026-11-28).
 public enum NoticeSoundKind { Short, Loop }
 
 public sealed record NoticeSoundInfo(string Id, NoticeSoundKind Kind, string Chinese, string English)
@@ -12,11 +14,11 @@ public sealed record NoticeSoundInfo(string Id, NoticeSoundKind Kind, string Chi
 
 public static class NoticeSounds
 {
-    // NoticeStyle.Sound: null is not chosen (the level's default), None plays nothing, a built-in sound's id, or FilePrefix and
-    // the name of a file in the sounds folder.
+    // NoticeStyle.Sound: null is not chosen (the level's default), None plays nothing, a built-in sound's id, or FilePrefix, the
+    // group and the name of a file in that group's folder ("file:flash/bell.mp3").
     public const string None = "", FilePrefix = "file:";
     public const string DefaultShort = "drop", DefaultLoop = "marimba";
-    // The folder of imported files, inside the data folder.
+    // The folder of imported files, inside the data folder; it holds one folder per group (Group).
     public const string Folder = "sounds";
     public const long MaxFileBytes = 50L * 1024 * 1024;
     public static readonly IReadOnlyList<string> FileExtensions = [".wav", ".mp3", ".m4a", ".aac", ".flac", ".wma"];
@@ -47,15 +49,20 @@ public static class NoticeSounds
 
     public static string Default(NoticeSoundKind kind) => kind == NoticeSoundKind.Loop ? DefaultLoop : DefaultShort;
 
-    // The sound a style names, as a level plays it: None, a built-in sound of the level's kind, or an imported file. A name
-    // that is neither (a sound of an older or a newer version, a file name that is not one) is the level's default.
+    // The folder, inside Folder, that a kind of sound's imported files are kept in: "flash" for 闪动 (played once), "stay" for 常驻.
+    public static string Group(NoticeSoundKind kind) => kind == NoticeSoundKind.Loop ? "stay" : "flash";
+    public static string GroupFolder(string folder, NoticeSoundKind kind) => Path.Combine(folder, Group(kind));
+
+    // The sound a style names, as a level plays it: None, a built-in sound of the level's kind, or a file imported into the
+    // level's group. A name that is none of these (a sound of an older or a newer version, another group's file, a file name
+    // that is not one) is the level's default.
     public static string Of(string? sound, NoticeLevel level)
     {
         if (KindOf(level) is not { } kind) return None;
         if (sound is null) return Default(kind);
         sound = sound.Trim();
         if (sound.Length == 0) return None;
-        if (FileName(sound) is not null) return sound;
+        if (Imported(sound) is { } file) return file.Kind == kind ? sound : Default(kind);
         return BuiltIn.Any(known => known.Id == sound && known.Kind == kind) ? sound : Default(kind);
     }
 
@@ -65,18 +72,27 @@ public static class NoticeSounds
     // own sound; the user's call, 2026-11-25: a notice of level 2 or 3 always plays.)
     public static string For(AttentionItem item) => !item.IsNotice || item.Subdued ? None : Of(item.Style?.Sound, item.Level);
 
-    // The imported file a sound names; null for any other sound.
-    public static string? FileName(string sound)
-        => sound.StartsWith(FilePrefix, StringComparison.Ordinal) && SafeFileName(sound[FilePrefix.Length..]) ? sound[FilePrefix.Length..] : null;
+    // The imported file a sound names, by its group's kind and its name in the group's folder; null for any other sound.
+    public static (NoticeSoundKind Kind, string Name)? Imported(string sound)
+    {
+        if (!sound.StartsWith(FilePrefix, StringComparison.Ordinal)) return null;
+        string rest = sound[FilePrefix.Length..];
+        int slash = rest.IndexOf('/');
+        if (slash < 0 || !SafeFileName(rest[(slash + 1)..])) return null;
+        string group = rest[..slash];
+        foreach (var kind in new[] { NoticeSoundKind.Short, NoticeSoundKind.Loop })
+            if (group == Group(kind)) return (kind, rest[(slash + 1)..]);
+        return null;
+    }
 
-    public static string ForFile(string name) => FilePrefix + name;
+    public static string ForFile(NoticeSoundKind kind, string name) => FilePrefix + Group(kind) + "/" + name;
 
-    // A plain file name with one of the extensions: never a path, so a sound can only name a file inside the sounds folder.
+    // A plain file name with one of the extensions: never a path, so a sound can only name a file inside its group's folder.
     public static bool SafeFileName(string name)
         => name.Length is > 0 and <= 120 && name.IndexOfAny(['/', '\\', ':']) < 0 && name.IndexOfAny(Path.GetInvalidFileNameChars()) < 0
            && name[0] != '.' && name.Trim() == name && FileExtensions.Contains(Path.GetExtension(name).ToLowerInvariant());
 
-    // The name an imported file gets in the sounds folder: its own, numbered when the folder has one of that name already.
+    // The name an imported file gets in its group's folder: its own, numbered when the folder has one of that name already.
     public static string ImportName(string source, IEnumerable<string> existing)
     {
         string extension = Path.GetExtension(source).ToLowerInvariant(), stem = Path.GetFileNameWithoutExtension(source).Trim().TrimStart('.');
@@ -89,7 +105,7 @@ public static class NoticeSounds
         return name;
     }
 
-    // The files of the sounds folder that can be chosen, by name.
+    // The files of a group's folder that can be chosen, by name.
     public static IReadOnlyList<string> Files(string folder)
     {
         try
