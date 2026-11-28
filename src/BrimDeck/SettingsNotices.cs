@@ -375,15 +375,6 @@ public sealed partial class SettingsWindow
 
     // ----- Apps (the page itself: SettingsNotices.Apps.cs) -----
 
-    // What brim notify list and remove may reach (NoticeEntries): without this, the notices of the command line and programs only.
-    private void NoticeCompatibilitySection()
-    {
-        SectionTitle(Loc.T("兼容性", "Compatibility"));
-        Group(Toggle(Loc.T("允许 brim 读取和删除所有通知", "Let brim list and remove all notices"), S.NoticeCommandAccess, value => Change(s => s.NoticeCommandAccess = value),
-            help: Loc.T("开启后，brim notify list 和 remove 可以读取、删除所有来源的通知，删除 Windows 应用的通知时同时从 Windows 通知中心删除。本机运行的任何程序都能使用 brim。",
-                "When on, brim notify list and remove reach the notices of every source, and removing a Windows app's notice also removes it from Windows' notification center. Any program on this PC can run brim.")));
-    }
-
     // The status lines follow the sources while the page is shown; the banner switches read Windows again whenever the settings
     // window comes forward, so one changed in Windows Settings meanwhile shows as it is.
     private void WatchNotices(NoticeCenter center)
@@ -591,13 +582,14 @@ public sealed partial class SettingsWindow
     }
 
     // Changes an application's rule, adding it for a source that had none; a source's rule that no longer differs from having none
-    // goes, so the list holds only what the user chose.
+    // goes, so the list holds only what the user chose. A rule is what lists a Windows application or a command-line source on
+    // the "应用" page, so theirs stays.
     private void EditRule(string key, string name, Action<NoticeAppRule> edit) => Change(s =>
     {
         var rule = s.NoticeRule(key);
         if (rule is null) { rule = new NoticeAppRule { Key = key, Name = name }; s.NoticeApps.Add(rule); }
         edit(rule);
-        if (!NoticeKeys.OnAppList(key) && rule.Enabled && rule.Level == NoticeLevel.Auto && rule.Styles is null) s.NoticeApps.Remove(rule);
+        if (!NoticeKeys.OnAppList(key) && !ProgramSource(key) && rule.Enabled && rule.Level == NoticeLevel.Auto && rule.Styles is null) s.NoticeApps.Remove(rule);
     });
 
     // An application's own looks: off follows the "提示方式" page; on, a copy of it to change. Shown is the look of level 2, at which
@@ -692,19 +684,24 @@ public sealed partial class SettingsWindow
         return holder;
     }
 
-    // The sources that send through the command line or a program (brim-notify, a hook in an AI tool), and WSL applications'
-    // desktop notifications: listed once their first message arrives, under the name the sender gives, each with its level.
+    // The sources that send through brim (a script or a program of the user's) and WSL applications' desktop notifications. Each
+    // is received without a row; one is listed to be set apart, chosen in "管理来源" from those that have sent, as a source is
+    // known only by the name its first notice gives. A coding agent's hook is not one of them (AgentSource). Last, what brim
+    // notify list and remove may reach.
     private void ProgramSourcesSection(NoticeCenter center)
     {
         // brim.exe, the command line; a copy without it (an older folder) has brim-notify's program in its place.
         var helper = BrimCommand.Installed ? BrimCommand.File : WslNoticeBridge.HelperPath;
         var copy = ActionButton(Loc.T("复制命令行路径", "Copy command line path"), () => { try { Clipboard.SetText(helper); } catch (System.Runtime.InteropServices.ExternalException) { } });
         copy.ToolTip = helper;
-        SectionTitle(Loc.T("命令行与程序", "Command line and programs"), copy, () => Loc.T("通过命令行或程序发来的提示，按发送方给出的名称列在这里，第一次发送后自动出现，按消息里指定的等级显示。用法见使用说明。",
-            "Notices sent through the command line or by a program are listed here under the name their sender gives, once the first one arrives. They show at the level the message asks for. See the documentation for how to send them."));
-        var sources = center.Hub.KnownApps.Where(app => ProgramSource(app.Key)).Select(app => (app.Key, app.Name))
-            .Concat(S.NoticeApps.Where(rule => ProgramSource(rule.Key) && center.Hub.KnownApps.All(app => app.Key != rule.Key)).Select(rule => (rule.Key, Name: rule.Name.Length > 0 ? rule.Name : rule.Key)))
-            .Take(60).ToList();
+        string manageName = Loc.T("管理来源", "Manage sources");
+        var manage = AddAppButton(manageName, ProgramSourceMenu, manageName);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(copy); actions.Children.Add(manage);
+        SectionTitle(Loc.T("命令行与程序", "Command line and programs"), actions, () => Loc.T(
+            "BrimDeck 自带命令行工具 brim。自己写的脚本或程序可以用它把提示发到岛上，用法见使用说明。\n程序第一次用 brim 发来提示后，才能在“管理来源”中选出它，单独关闭岛上提示或接收；取消选出后恢复默认设置。",
+            "BrimDeck comes with a command line tool, brim. Scripts and programs of your own can use it to show notices on the island; see the documentation for how.\nOnce a program has sent its first notice through brim, it can be chosen in Manage sources and kept off the island or not received; taking it off the list goes back to the default settings."));
+        var listed = S.NoticeApps.Where(rule => ProgramSource(rule.Key) && !AgentSource(center, rule.Key)).ToList();
         var rows = new List<FrameworkElement>();
         var pipe = StatusLine(() => center.PipeError is { } error ? (Loc.T("本地通道不可用：", "The local channel is unavailable: ") + error, true) : ("", false));
         var pipeRow = new Border { Child = pipe, Padding = new Thickness(0, 10, 0, 10) };
@@ -715,19 +712,36 @@ public sealed partial class SettingsWindow
         // work, or for a portable copy, this row says so and adds it for the current user. The registry is read when the page
         // is built and after the button, not with every refresh of the status lines.
         if (BrimCommand.Installed) rows.Add(PathRow());
-        if (sources.Count == 0)
+        if (listed.Count == 0)
         {
-            var none = TextLine(Loc.T("还没有程序发来提示。发送后，来源会按它给出的名称列在这里。", "No program has sent a notice yet. Once one does, it is listed here under the name it gives."), 12, TextSecondary);
-            none.TextWrapping = TextWrapping.Wrap;
+            // What brim is first, since most never use it; then why a program shows here only once it has sent.
+            var what = TextLine(Loc.T("BrimDeck 自带命令行工具 brim。自己写的脚本或程序可以用它把提示发到岛上，例如编译完成、备份结束时提醒你。通常无需使用，用法见",
+                "BrimDeck comes with a command line tool, brim. Scripts and programs of your own can use it to show notices on the island, such as when a build or a backup finishes. It is not needed otherwise; see "), 12, TextSecondary);
+            what.TextWrapping = TextWrapping.Wrap; what.LineHeight = 18;
+            what.Inlines.Add(InlineLink(Loc.T("使用说明 ↗", "the documentation ↗"), Updates.GitHubUpdates.RepositoryUrl + Loc.T("/blob/main/docs/zh-CN/notices.md#brim-命令", "/blob/main/docs/en-US/notices.md#the-brim-command")));
+            what.Inlines.Add(new System.Windows.Documents.Run(Loc.T("。", ".")));
+            var when = TextLine(Loc.T("程序第一次用 brim 发来提示后，这里才能列出它的名称。这些提示默认都会接收；要单独关闭或调整某个程序，请在“管理来源”中选出它。",
+                "A program can be listed here only once its first notice through brim has given its name. Its notices are received by default; to turn one off or set it apart, choose it in Manage sources."), 12, TextSecondary);
+            when.TextWrapping = TextWrapping.Wrap; when.LineHeight = 18; when.Margin = new Thickness(0, 6, 0, 0);
+            var none = new StackPanel(); none.Children.Add(what); none.Children.Add(when);
             rows.Add(new Border { Child = none, Padding = new Thickness(0, 13, 0, 13) });
         }
         else
         {
             rows.Add(AppColumns(windows: false));
-            foreach (var (key, name) in sources) rows.Add(NoticeAppRow(center, key, SourceName(key, name), windows: false));
+            foreach (var rule in listed) rows.Add(NoticeAppRow(center, rule.Key, SourceName(rule.Key, AppName(center, rule)), windows: false));
         }
+        // What brim notify list and remove may reach (NoticeEntries): without this, the notices the command line sent only.
+        rows.Add(Toggle(Loc.T("允许命令行读取和删除所有通知", "Let the command line list and remove all notices"), S.NoticeCommandAccess, value => Change(s => s.NoticeCommandAccess = value),
+            help: Loc.T("关闭时，命令行只能读取和删除它自己发来的提示。\n开启后，可以读取和删除 BrimDeck 收到的所有通知，包括微信、QQ 等应用的通知；删除 Windows 应用的通知时，Windows 通知中心里的也会删除。本机的任何程序都可以使用命令行。",
+                "When off, the command line lists and removes only the notices it sent.\nWhen on, it lists and removes every notice BrimDeck receives, WeChat's, QQ's and other apps' included; removing a Windows app's notice also removes it from Windows' notification center. Any program on this PC can use the command line.")));
         GroupShown([.. rows]);
     }
+
+    // A source a coding agent's hook sends under: its tool is set on the "AI 编程工具" page, not among the command line's sources.
+    // Known by its notices (NoticeKnownApp.Agent), and a built-in tool by its name before it has sent.
+    private static bool AgentSource(NoticeCenter center, string key)
+        => center.Hub.KnownApps.Any(app => app.Key == key && app.Agent) || BrimDeck.Core.Agents.AgentHarnesses.All.Any(harness => key == NoticeKeys.Cli(null, harness.Name));
 
     // A WSL source is named with its distribution, as the same name may send from Windows and from each distribution.
     private static string SourceName(string key, string name)

@@ -34,6 +34,7 @@ public static class SettingsMigrations
         MemoryModeFromSwitch(root);
         DateFromTwoLineClock(root);
         NoticeSwitchesPerProfile(root);
+        AgentNoticeRules(root);
         var settings = root.Deserialize<DeckSettings>() ?? new();
         settings.Normalize();
         return settings;
@@ -152,6 +153,17 @@ public static class SettingsMigrations
     // profile starts with the switches as they read, so each screen shows what it showed. The screens a notice showed on
     // (NoticeScreen) are now the profiles' switches. Not a step: it changed after 1.3.3 was released, while the builds still count
     // as 1.3.3. It runs on any file that has NoticesEnabled, which later versions no longer write.
+    // The notice rules of the sources a coding agent's hook sends under ("cli:" and the tool's name, AgentHarnesses.Arguments).
+    // Those tools are set on the "AI 编程工具" page and the "应用" page no longer lists them, so a rule kept from before would act
+    // where it cannot be seen. Not a step, for the reason NoticeSwitchesPerProfile gives; nothing writes such a rule any more.
+    private static void AgentNoticeRules(JsonObject root)
+    {
+        if (root[nameof(DeckSettings.NoticeApps)] is not JsonArray rules) return;
+        var keys = Agents.AgentHarnesses.All.Select(harness => Notices.NoticeKeys.Cli(null, harness.Name)).ToHashSet(StringComparer.Ordinal);
+        foreach (var rule in rules.OfType<JsonObject>().Where(rule => rule["Key"] is NodeValue key && key.TryGetValue(out string? text) && keys.Contains(text!)).ToList())
+            rules.Remove(rule);
+    }
+
     private static void NoticeSwitchesPerProfile(JsonObject root)
     {
         if (root["NoticesEnabled"] is not NodeValue enabled) return;

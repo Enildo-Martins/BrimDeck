@@ -532,6 +532,9 @@ public sealed class NoticeHub
         var merged = _notices.Concat(saved).OrderByDescending(n => n.ReceivedAt).ToList();
         _notices.Clear(); _notices.AddRange(merged);
         foreach (var app in apps.Where(a => a is not null && !string.IsNullOrEmpty(a.Key))) _apps.TryAdd(app.Key, app);
+        // A history saved before the sources knew they were a coding agent's: its notices say so.
+        foreach (var notice in _notices)
+            if (BrimDeck.Core.Agents.AgentKeys.Harness(notice.ReplaceKey) is not null && _apps.TryGetValue(notice.AppKey, out var agent)) agent.Agent = true;
         while (_apps.Count > MaxKnownApps) _apps.Remove(_apps.Values.MinBy(known => known.LastSeen)!.Key);
         Reindex();
         Prune(now, notify: false);
@@ -552,6 +555,7 @@ public sealed class NoticeHub
             _apps[input.AppKey] = app = new NoticeKnownApp { Key = input.AppKey, Origin = input.Origin };
         }
         app.Name = input.AppName; app.LastSeen = now; app.IconRef = input.IconRef ?? app.IconRef;
+        if (BrimDeck.Core.Agents.AgentKeys.Harness(input.ReplaceKey) is not null) app.Agent = true;
     }
 
     private void ForgetEvents(DateTimeOffset now)

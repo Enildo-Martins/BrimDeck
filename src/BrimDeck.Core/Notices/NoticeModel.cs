@@ -203,6 +203,9 @@ public sealed class NoticeKnownApp
     public NoticeOrigin Origin { get; set; }
     public string? IconRef { get; set; }
     public DateTimeOffset LastSeen { get; set; }
+    // A coding agent's hook sends under this name (AgentKeys.Harness of a notice's replace key): its settings are on the "AI 编程工具"
+    // page, so the "应用" page does not list it among the command line's sources.
+    public bool Agent { get; set; }
 }
 
 public static class NoticeKeys

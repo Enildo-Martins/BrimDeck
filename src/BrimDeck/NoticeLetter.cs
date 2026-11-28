@@ -57,11 +57,15 @@ internal static class NoticeLetter
         grounds.AddRange(palette.SurfaceStops.Select(stop => glow.Over(stop)));
         var plateOver = grounds.Select(ground => new ThemeColor(tint, accent.R, accent.G, accent.B).Over(ground)).ToList();
         var ink = new ThemeColor(255, accent.R, accent.G, accent.B).EnsureContrast(plateOver, fontSize >= 24 ? PanelThemes.GraphicContrast : PanelThemes.TextContrast);
-        plate.Children.Add(new TextBlock
-        {
-            Text = letter, FontFamily = UI.DisplayFont, FontSize = fontSize, FontWeight = FontWeights.Bold, Foreground = new SolidColorBrush(PanelTheme.ToColor(ink)),
-            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
-        });
+        // Drawn as the letter's outline, centred on the outline's own bounds: a TextBlock centres its line box, whose room above
+        // and below the letter differs, so the letter sat off the plate's middle.
+        var fill = new SolidColorBrush(PanelTheme.ToColor(ink));
+        var text = new FormattedText(letter, Loc.Culture, FlowDirection.LeftToRight, new Typeface(UI.DisplayFont, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal),
+            fontSize, fill, 1.0);
+        var outline = text.BuildGeometry(new Point(0, 0));
+        var bounds = outline.Bounds;
+        if (!bounds.IsEmpty) outline.Transform = new TranslateTransform(size / 2 - (bounds.X + bounds.Width / 2), size / 2 - (bounds.Y + bounds.Height / 2));
+        plate.Children.Add(new System.Windows.Shapes.Path { Data = outline, Fill = fill, Width = size, Height = size, Stretch = Stretch.None });
         return plate;
     }
 }

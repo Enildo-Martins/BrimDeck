@@ -15,7 +15,8 @@ namespace BrimDeck;
 // shows at a glance; each row says how it goes (receiving, nothing yet, off in Windows) and opens to the steps that turn its
 // notifications on, in the app's own words, or for WeChat to its two ways of being noticed. Any other application's notices are
 // received without a row; one is listed to be set apart, from the applications that have sent notices (the sender itself), or
-// from the running programs or a chosen file (the sender most likely, NoticeSenderIds). The command-line and WSL sources follow.
+// from the running programs or a chosen file (the sender most likely, NoticeSenderIds). WSL follows, then the command line's
+// sources, which include what WSL sends.
 public sealed partial class SettingsWindow
 {
     private void NoticeAppsPage()
@@ -27,9 +28,8 @@ public sealed partial class SettingsWindow
         WindowsAccessSection(center);
         CommonAppsSection(center);
         OtherAppsSection(center);
-        ProgramSourcesSection(center);
         WslSection(center);
-        NoticeCompatibilitySection();
+        ProgramSourcesSection(center);
         WatchNotices(center);
     }
 
@@ -146,7 +146,7 @@ public sealed partial class SettingsWindow
 
     // One application or source: its icon, its name with the arrow that opens it, a line on how it goes, its island and receive
     // switches, for a Windows application Windows' own banner switch, and for one set apart the cross that takes it off the list
-    // (back to the defaults; a common app stays listed, and a source of the command line shows again with its next message).
+    // (back to the defaults; a common app stays listed).
     // Opened, a common app shows what to do in it (or WeChat's two ways) above its own looks; any other its own looks.
     private FrameworkElement NoticeAppRow(NoticeCenter center, string key, string name, bool windows, CommonApp? common = null)
     {
@@ -180,17 +180,14 @@ public sealed partial class SettingsWindow
         });
         receive.HorizontalAlignment = HorizontalAlignment.Center;
         Grid.SetColumn(receive, 3); row.Children.Add(receive);
-        if (windows)
+        if (windows && key.StartsWith("windows:", StringComparison.Ordinal) && BannerSwitch(center, key["windows:".Length..], name) is { } banner)
         {
-            if (key.StartsWith("windows:", StringComparison.Ordinal) && BannerSwitch(center, key["windows:".Length..], name) is { } banner)
-            {
-                Grid.SetColumn(banner, 4); row.Children.Add(banner);
-            }
-            if (common is null)
-            {
-                var cross = RemoveButton(name, () => { Change(s => s.NoticeApps.RemoveAll(r => r.Key == key)); _noticeAppsOpen.Remove(key); ShowPage(_page); });
-                Grid.SetColumn(cross, 5); row.Children.Add(cross);
-            }
+            Grid.SetColumn(banner, 4); row.Children.Add(banner);
+        }
+        if (common is null)
+        {
+            var cross = RemoveButton(name, () => { Change(s => s.NoticeApps.RemoveAll(r => r.Key == key)); _noticeAppsOpen.Remove(key); ShowPage(_page); });
+            Grid.SetColumn(cross, 5); row.Children.Add(cross);
         }
         if (!open) return row;
         var stack = new StackPanel(); stack.Children.Add(row);
@@ -396,10 +393,7 @@ public sealed partial class SettingsWindow
             string? icon = sender.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? "exe:" + sender.Path : null;
             running.Add((new NoticeKnownApp { Key = key, Name = sender.Name, Origin = NoticeOrigin.Windows, IconRef = icon }, System.IO.Path.GetFileName(sender.Path)));
         }
-        // The title of each application's latest notice still in the history (codes hidden), by key.
-        var lastTitles = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var notice in center.Hub.Notices.OrderByDescending(notice => notice.CreatedAt))
-            if (!lastTitles.ContainsKey(notice.AppKey) && LastWords(notice) is { Length: > 0 } words) lastTitles[notice.AppKey] = words;
+        var lastTitles = LastTitles(center);
         void Add(string key, string name)
         {
             close();
@@ -457,14 +451,118 @@ public sealed partial class SettingsWindow
         search.TextChanged += (_, _) => Fill();
         Fill();
         return (menu, search);
+    }
 
-        // The words that tell a notice apart in the menu: its title, else the first line of its body.
-        static string LastWords(Notice notice)
+    // The words of each source's latest notice still in the history, by key: its title, else the first line of its body (codes
+    // hidden). They tell the sources apart in the menus that list them.
+    private static Dictionary<string, string> LastTitles(NoticeCenter center)
+    {
+        var titles = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var notice in center.Hub.Notices.OrderByDescending(notice => notice.CreatedAt))
         {
+            if (titles.ContainsKey(notice.AppKey)) continue;
             var (title, summary) = NoticeText.Presented(notice, CodeMask.Dots);
-            string words = notice.Title.Length > 0 ? title : summary;
-            return words.Split('\n')[0].Trim();
+            string words = (notice.Title.Length > 0 ? title : summary).Split('\n')[0].Trim();
+            if (words.Length > 0) titles[notice.AppKey] = words;
         }
+        return titles;
+    }
+
+    // "管理来源": the command line's sources that have sent notices, latest first, each with when and the words of its last notice;
+    // a coding agent's hook is not among them (AgentSource). Choosing one lists it on the page, or takes a listed one (ticked) off.
+    // Typing filters by name; the list scrolls past what fits. Opened under the button, its right edge on the button's.
+    private void ProgramSourceMenu(Button anchor)
+    {
+        var popup = new Popup { PlacementTarget = anchor, Placement = PlacementMode.Custom, StaysOpen = false, AllowsTransparency = true };
+        popup.CustomPopupPlacementCallback = (size, target, _) => [new CustomPopupPlacement(new Point(target.Width - size.Width, target.Height + 4), PopupPrimaryAxis.Horizontal)];
+        var (content, search) = ProgramSourcePicker(() => popup.IsOpen = false);
+        popup.Child = content;
+        popup.Opened += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => { search.Focus(); Keyboard.Focus(search); });
+        popup.IsOpen = true;
+    }
+
+    // The menu's content, apart from its popup so that the rendering of this page for checking can draw it. close runs before a
+    // source is listed or taken off.
+    private (Border Content, TextBox Search) ProgramSourcePicker(Action close)
+    {
+        var center = _app.Notices;
+        var search = new TextBox { Style = (Style)FindResource("SettingsField"), Height = 28, FontSize = 12.5, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(2, 2, 2, 6) };
+        AutomationProperties.SetName(search, Loc.T("搜索来源", "Search sources"));
+        var items = new StackPanel { Width = 340 };
+        var list = new ScrollViewer { Style = (Style)FindResource("SettingsScrollViewer"), Content = items, Focusable = false, MaxHeight = 340,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var footer = TextLine(Loc.T("程序用 brim 发来提示后，才会出现在这里。", "A program shows here once it has sent a notice through brim."), 11, TextTertiary);
+        footer.TextWrapping = TextWrapping.Wrap; footer.Width = 324;
+        var foot = new Border { Child = footer, BorderBrush = UI.Brush(_palette.RowDivider), BorderThickness = new Thickness(0, 1, 0, 0), Margin = new Thickness(4, 5, 4, 0), Padding = new Thickness(6, 7, 6, 3) };
+        var body = new StackPanel(); body.Children.Add(search); body.Children.Add(list); body.Children.Add(foot);
+        var menu = new Border { Child = body, Background = UI.Brush(_palette.Popup), BorderBrush = UI.Brush(_palette.Border), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(5) };
+        var now = DateTimeOffset.UtcNow;
+        var sent = center.Hub.KnownApps.Where(app => ProgramSource(app.Key) && !AgentSource(center, app.Key)).ToList();
+        var lastTitles = LastTitles(center);
+        void Flip(NoticeKnownApp app)
+        {
+            close();
+            Change(s =>
+            {
+                if (s.NoticeApps.RemoveAll(rule => rule.Key == app.Key) == 0) s.NoticeApps.Add(new NoticeAppRule { Key = app.Key, Name = app.Name });
+            });
+            _noticeAppsOpen.Remove(app.Key);
+            ShowPage(_page);
+        }
+        void Note(string text)
+        {
+            var none = TextLine(text, 12, TextTertiary);
+            none.TextWrapping = TextWrapping.Wrap; none.Margin = new Thickness(10, 4, 10, 6);
+            items.Children.Add(none);
+        }
+        void Fill()
+        {
+            items.Children.Clear();
+            string filter = search.Text.Trim();
+            var shown = sent.Where(app => filter.Length == 0 || SourceName(app.Key, app.Name).Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
+            if (filter.Length > 0 && shown.Count == 0) { Note(Loc.T($"没有找到“{filter}”。", $"Nothing called \"{filter}\".")); return; }
+            var header = TextLine(Loc.T("发来过提示的来源", "Sources that have sent notices"), 10.5, TextTertiary); header.Margin = new Thickness(10, 4, 10, 3);
+            items.Children.Add(header);
+            if (shown.Count == 0) { Note(Loc.T("还没有程序用 brim 发来提示。", "No program has sent a notice through brim yet.")); return; }
+            foreach (var app in shown)
+                items.Children.Add(SourceEntry(app, SourceName(app.Key, app.Name), lastTitles.GetValueOrDefault(app.Key, ""), NoticeText.Relative(app.LastSeen, now), S.NoticeRule(app.Key) is not null, () => Flip(app)));
+        }
+        search.TextChanged += (_, _) => Fill();
+        Fill();
+        return (menu, search);
+    }
+
+    // One source in "管理来源": icon, name and when, and under them its last notice's words; a listed one ticked at the end.
+    private Button SourceEntry(NoticeKnownApp app, string name, string words, string when, bool listed, Action flip)
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition());
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        grid.RowDefinitions.Add(new RowDefinition()); grid.RowDefinitions.Add(new RowDefinition());
+        var icon = NoticeAppIcon(app.Name, app.IconRef ?? AppBrandIcons.Fallback(app.Key), 16, _app.Notices); icon.Margin = new Thickness(0, 1, 9, 0); icon.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetRowSpan(icon, 2); grid.Children.Add(icon);
+        var title = TextLine(name, 12.5, TextPrimary); title.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(title, 1); grid.Children.Add(title);
+        var time = TextLine(when, 11, TextTertiary); time.Margin = new Thickness(12, 0, 0, 0); time.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(time, 2); grid.Children.Add(time);
+        if (words.Length > 0)
+        {
+            var sample = TextLine(words, 11, TextTertiary); sample.TextTrimming = TextTrimming.CharacterEllipsis; sample.Margin = new Thickness(0, 1, 0, 0);
+            Grid.SetColumn(sample, 1); Grid.SetColumnSpan(sample, 2); Grid.SetRow(sample, 1); grid.Children.Add(sample);
+        }
+        if (listed)
+        {
+            // Drawn in a fixed 16 by 16 box, its points set about the box's middle, so that it sits where the box does.
+            var tick = new System.Windows.Shapes.Path { Data = Geometry.Parse("M3.5,8.2 L6.6,11.2 L12.5,5"), Stroke = UI.Brush(_palette.Accent), StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round, Width = 16, Height = 16, Stretch = Stretch.None,
+                HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(tick, 3); Grid.SetRowSpan(tick, 2); grid.Children.Add(tick);
+        }
+        var item = ActionButton("", flip); item.Content = grid;
+        item.HorizontalContentAlignment = HorizontalAlignment.Stretch; item.Padding = new Thickness(10, 6, 6, 6); item.Margin = new Thickness(0, 1, 0, 1);
+        item.ToolTip = words.Length > 0 ? name + "\n" + words : name;
+        AutomationProperties.SetName(item, (listed ? Loc.T("取消选出 ", "Take off ") : Loc.T("选出 ", "Choose ")) + name);
+        return item;
     }
 
     // One application in "添加应用": icon, name and when, and under them its last notice's words (a running program's file); an

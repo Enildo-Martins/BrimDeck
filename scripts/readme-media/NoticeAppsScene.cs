@@ -47,6 +47,22 @@ internal sealed partial class Renderer
         Add("Claude", "Claude", Loc.T("已完成：重构设置页面", "Done: settings page rework"), 18);
         Add("Microsoft.VisualStudioCode", "Visual Studio Code", Loc.T("任务“build”已完成", "Task \"build\" finished"), 10);
         Add("QQ", "QQ", Loc.T("产品群", "Product team"), 3);
+        // The command line's sources: scripts of the user's, one from WSL, and two coding agents' hooks, which neither the section
+        // nor its menu lists.
+        void Cli(string? distro, string name, string title, int minutesAgo, string? agent = null)
+            => hub.Receive(new NoticeInput
+            {
+                Origin = NoticeOrigin.Cli, AppKey = NoticeKeys.Cli(distro, name), AppName = name, Distro = distro, InstanceKey = "cli:" + distro + ":" + name + ":" + ++serial,
+                ReplaceKey = agent is null ? null : "agent-done:" + agent + ":s" + serial, Title = title, Body = "", Category = NoticeCategory.Info, CreatedAt = _now.AddMinutes(-minutesAgo)
+            }, _now.AddMinutes(-minutesAgo).ToUniversalTime());
+        string backup = "nightly-backup-and-sync-to-remote-storage";
+        Cli(null, Loc.T("打包脚本", "packaging script"), Loc.T("安装程序已生成", "The installer is ready"), 60 * 16);
+        Cli("Ubuntu-24.04", backup, Loc.T("备份完成：已上传 12.4 GB 到远程存储，用时 41 分钟，跳过 3 个正在使用的文件", "Backup finished: 12.4 GB uploaded to remote storage in 41 minutes, 3 files in use skipped"), 60 * 13);
+        Cli(null, "BrimDeck-selftest", Loc.T("测试通知", "Test notice"), 60 * 2);
+        Cli("Ubuntu-24.04", "build-notifier", Loc.T("编译完成：0 个错误，0 个警告", "Build finished: 0 errors, 0 warnings"), 35);
+        Cli(null, Loc.T("服务器监控", "server monitor"), Loc.T("磁盘使用率超过 90%", "Disk usage is over 90%"), 2);
+        Cli(null, "Codex", Loc.T("已完成", "Done"), 1, agent: "codex");
+        Cli(null, "My agent", Loc.T("已完成", "Done"), 1, agent: "myagent");
         string wechat = WeChatRows.AppKey, qq = NoticeKeys.Windows("QQ"), dingtalk = DingTalkPopups.AppKey, feishu = FeishuBanners.AppKey;
         Action<SettingsWindow> Installed(bool dingTalk, params string[] open) => window =>
         {
@@ -75,10 +91,21 @@ internal sealed partial class Renderer
         _settings.NoticeApps.RemoveAll(rule => rule.Key is "windows:Claude" || rule.Key.StartsWith("windows:" + edge, StringComparison.Ordinal) || rule.Key == "windows:" + adobe
             || rule.Key == NoticeKeys.Windows("Microsoft.WindowsAlarms_8wekyb3d8bbwe!App"));
         await SettingsPage("notice-apps-empty", 20, height: 1100, theme: SettingsTheme.Light, prepare: Installed(true));
+        // Three of the command line's sources chosen: one as it is, one not received, one off the island; and a rule kept for a
+        // coding agent's hook, which the section does not list.
+        _settings.NoticeApps.Add(new NoticeAppRule { Key = NoticeKeys.Cli("Ubuntu-24.04", "build-notifier"), Name = "build-notifier" });
+        _settings.NoticeApps.Add(new NoticeAppRule { Key = "cli:BrimDeck-selftest", Name = "BrimDeck-selftest", Enabled = false });
+        _settings.NoticeApps.Add(new NoticeAppRule { Key = NoticeKeys.Cli("Ubuntu-24.04", backup), Name = backup, Level = NoticeLevel.Silent });
+        _settings.NoticeApps.Add(new NoticeAppRule { Key = "cli:My agent", Name = "My agent", Enabled = false });
+        await SettingsPage("notice-apps-cli", 20, height: 1500, theme: SettingsTheme.Light, prepare: Installed(true));
+        await SettingsPage("notice-apps-cli-dark", 20, height: 1500, width: 840, theme: SettingsTheme.Dark, prepare: Installed(true));
+        await Picker("notice-apps-cli-picker", "", SettingsTheme.Light, "ProgramSourcePicker");
+        await Picker("notice-apps-cli-picker-dark", "", SettingsTheme.Dark, "ProgramSourcePicker");
+        await Picker("notice-apps-cli-picker-none", "backup-weekly", SettingsTheme.Light, "ProgramSourcePicker");
     }
 
-    // The menu of "添加应用" as it opens, drawn without its popup.
-    private async Task Picker(string name, string filter, SettingsTheme theme)
+    // The menu of "添加应用" (or of "管理来源": ProgramSourcePicker) as it opens, drawn without its popup.
+    private async Task Picker(string name, string filter, SettingsTheme theme, string method = "NoticeAppPicker")
     {
         const double scale = 1.5;
         _settings.Theme = theme;
@@ -90,7 +117,7 @@ internal sealed partial class Renderer
             ("md.obsidian", "Obsidian", @"C:\Users\Public\Obsidian\Obsidian.exe")
         ]));
         window.ShowPage(20);
-        var (menu, search) = ((Border, TextBox))Program.Call(window, "NoticeAppPicker", [typeof(Action)], (Action)(() => { }))!;
+        var (menu, search) = ((Border, TextBox))Program.Call(window, method, [typeof(Action)], (Action)(() => { }))!;
         search.Text = filter;
         var resources = window.Resources;
         window.Content = null;

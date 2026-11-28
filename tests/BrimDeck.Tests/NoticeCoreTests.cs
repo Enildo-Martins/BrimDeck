@@ -15,6 +15,7 @@ internal static class NoticeCoreTests
         Coordinator(check);
         History(root, check);
         Switches(check);
+        AgentSources(check);
         Intake(check);
         Pages(check);
         SettingsValues(root, check);
@@ -515,6 +516,31 @@ internal static class NoticeCoreTests
             && Profiles.For(never, b) is { NoticeIsland: false, NoticesPage: false } && Profiles.For(never, c) is { NoticeIsland: false, NoticesPage: false });
         var later = Read("""{"AppVersion":"1.3.3","NoticeIsland":false,"NoticesPage":true}""");
         check("Migration: a file written without the shared switch is left as it is", later.NoticesPage && !later.NoticeIsland && later.NoticesEnabled);
+    }
+
+    // The command line's sources a coding agent's hook sends under (NoticeKnownApp.Agent), which the "应用" page leaves to the
+    // "AI 编程工具" page, and the rules kept for them from before (SettingsMigrations.AgentNoticeRules).
+    private static void AgentSources(Action<string, bool> check)
+    {
+        var hub = new NoticeHub(_ => null);
+        hub.Receive(Input("a", app: "cli:Codex", replace: "agent-done:codex:s1"), T0);
+        hub.Receive(Input("b", app: "cli:deploy"), T0);
+        hub.Receive(Input("c", app: "cli:Codex"), T0.AddSeconds(1));
+        bool Agent(NoticeHub from, string key) => from.KnownApps.Single(app => app.Key == key).Agent;
+        check("Agent sources: a hook's notice marks its source, and a later plain one does not unmark it", Agent(hub, "cli:Codex") && !Agent(hub, "cli:deploy"));
+        var loaded = new NoticeHub(_ => null);
+        var asked = Input("d", app: "cli:My tool", replace: "agent:mytool:s2");
+        var notice = new NoticeHub(_ => null).Receive(asked, T0).Notice!;
+        loaded.Load([notice], [new NoticeKnownApp { Key = "cli:My tool", Name = "My tool", LastSeen = T0 }, new NoticeKnownApp { Key = "cli:deploy", Name = "deploy", LastSeen = T0 }], T0);
+        check("Agent sources: a history saved before the mark gets it from its notices", Agent(loaded, "cli:My tool") && !Agent(loaded, "cli:deploy"));
+
+        var read = SettingsMigrations.Read("""
+            {"AppVersion":"1.3.3","NoticeApps":[{"Key":"cli:Codex","Name":"Codex","Enabled":false},{"Key":"cli:deploy","Name":"deploy","Enabled":false},
+             {"Key":"cli:Ubuntu:Codex","Name":"Codex","Enabled":false},{"Key":"windows:Codex","Name":"Codex","Enabled":false}]}
+            """, new Version(1, 3, 3), out _);
+        var keys = read.NoticeApps.Select(rule => rule.Key).ToHashSet(StringComparer.Ordinal);
+        check("Agent sources: a rule kept for a built-in tool's hook goes, every other stays",
+            !keys.Contains("cli:Codex") && keys.Contains("cli:deploy") && keys.Contains("cli:Ubuntu:Codex") && keys.Contains("windows:Codex"));
     }
 
     private static void Intake(Action<string, bool> check)
