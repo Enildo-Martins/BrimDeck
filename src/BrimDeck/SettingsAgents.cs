@@ -9,7 +9,7 @@ using BrimDeck.Native;
 
 namespace BrimDeck;
 
-// "AI 编程工具" (AgentsSettingsPage): finds the coding agents installed on this PC and adds BrimDeck's hooks to their settings,
+// "Agent" (AgentsSettingsPage): finds the coding agents installed on this PC and adds BrimDeck's hooks to their settings,
 // or takes them out again, one tool at a time or all at once. With the hooks, each session's state shows on the collapsed row,
 // a finished turn comes as a notice, and approvals and questions can be answered on the island. A tool BrimDeck does not know
 // can be connected by hand; the page shows the two commands and links the guide.
@@ -27,8 +27,8 @@ public sealed partial class SettingsWindow
 
     private void AgentsSettings()
     {
-        var intro = TextLine(Loc.T("为本机的 AI 编程工具安装钩子后，会话状态显示在收起的岛上；完成、需要审批和提问时收到通知，并可以直接在岛上允许、拒绝或回答。",
-            "With hooks installed in the AI coding tools on this PC, their sessions' state shows on the collapsed island; you get a notice when one finishes, needs approval or asks a question, and can allow, deny or answer on the island."), 12.5, TextSecondary);
+        var intro = TextLine(Loc.T("为本机的 Agent（AI 编程工具）安装钩子后，会话状态显示在收起的岛上；完成、需要审批和提问时收到通知，并可以直接在岛上允许、拒绝或回答。",
+            "With hooks installed in the agents (AI coding tools) on this PC, their sessions' state shows on the collapsed island; you get a notice when one finishes, needs approval or asks a question, and can allow, deny or answer on the island."), 12.5, TextSecondary);
         intro.TextWrapping = TextWrapping.Wrap; intro.Margin = new Thickness(0, 0, 0, 24);
         intro.Inlines.Add(new Run(" "));
         intro.Inlines.Add(InlineLink(Loc.T("使用说明 ↗", "How it works ↗"), Updates.GitHubUpdates.RepositoryUrl + Loc.T("/blob/main/docs/zh-CN/agents.md", "/blob/main/docs/en-US/agents.md")));
@@ -53,7 +53,7 @@ public sealed partial class SettingsWindow
             rows.Add(Note(Loc.T("BrimDeck 目录中没有 brim.exe，无法安装钩子。请重新安装 BrimDeck。", "brim.exe is missing from BrimDeck's folder, so hooks cannot be installed. Reinstall BrimDeck."), true));
         if (found.Count == 0)
             rows.Add(Note(_agentsLooked ? Loc.T("没有找到支持的工具。可以按下方“其他工具”的方法自行连接。", "No supported tool was found. You can connect one yourself as \"Other tools\" below describes.")
-                : Loc.T("点“查找已安装的工具”，列出本机安装的 AI 编程工具。", "Choose \"Find installed tools\" to list the AI coding tools on this PC."), false));
+                : Loc.T("点“查找已安装的工具”，列出本机安装的 Agent。", "Choose \"Find installed tools\" to list the agents on this PC."), false));
         else
         {
             var states = found.ToDictionary(h => h.Id, h => AgentHookFiles.State(h, paths, BrimFile));

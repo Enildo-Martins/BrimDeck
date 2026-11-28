@@ -1,19 +1,29 @@
 namespace BrimDeck.Core.Notices;
 
-// What the recent notices page lists: today's notices unless earlier ones were asked for ("查看更早的通知"), and only the
-// unseen ones under the "未读" filter.
-public readonly record struct NoticeListFilter(bool Earlier, bool UnreadOnly);
+// What the recent notices page lists: today's notices unless earlier ones were asked for ("查看更早的通知"), only the unseen
+// ones under the "未读" filter, only one family under the source filter (NoticeFamilies). A search (Query) looks through all kept
+// notices, earlier ones too, within the family and "未读"; CodesHidden: hidden codes are searched as the dots the row shows.
+public readonly record struct NoticeListFilter(bool Earlier, bool UnreadOnly, NoticeFamily Family = NoticeFamily.All, string Query = "", bool CodesHidden = false)
+{
+    public IReadOnlyList<string> Terms => NoticeSearch.Terms(Query);
+}
 
 // Which notice the recent notices page puts in front as it comes into view, and where its list starts.
 // - The panel opened for a notice (the one showing on the island, a planner reminder): that notice, always listed; a filter
 //   that would hide it gives way.
 // - Otherwise the notice picked last (in the list, or by opening the panel from the island) stays in front from one opening to
-//   the next, while the list still shows it. One that only "查看更早的通知" or the unread filter would bring back gives way to
-//   the newest.
+//   the next, while the list still shows it. One that only "查看更早的通知", the unread filter, the source filter or the search
+//   would bring back gives way to the newest.
 public static class NoticePageFocus
 {
-    public static bool Listed(Notice notice, NoticeListFilter filter, DateTime today, IReadOnlySet<string> fresh)
-        => (filter.Earlier || notice.ReceivedAt.ToLocalTime().Date == today) && (!filter.UnreadOnly || fresh.Contains(notice.Id));
+    // terms: the filter's Terms, when the caller has them already (a list asks once, not once per notice).
+    public static bool Listed(Notice notice, NoticeListFilter filter, DateTime today, IReadOnlySet<string> fresh, IReadOnlyList<string>? terms = null)
+    {
+        terms ??= filter.Terms;
+        bool searching = terms.Count > 0;
+        return (searching || filter.Earlier || notice.ReceivedAt.ToLocalTime().Date == today) && (!filter.UnreadOnly || fresh.Contains(notice.Id))
+            && NoticeFamilies.In(notice, filter.Family) && (!searching || NoticeSearch.Matches(notice, terms, filter.CodesHidden));
+    }
 
     // picked: the notice picked last; openedFor: the notice the panel is opening for. Returns the picked notice to keep (null:
     // none, so the newest leads) and the filter the list takes.
@@ -22,7 +32,13 @@ public static class NoticePageFocus
     {
         if (picked is null || notices.FirstOrDefault(n => n.Id == picked) is not { } notice) return (null, filter);
         if (openedFor == picked)
-            return (picked, new NoticeListFilter(filter.Earlier || notice.ReceivedAt.ToLocalTime().Date != today, filter.UnreadOnly && fresh.Contains(picked)));
+            return (picked, filter with
+            {
+                Earlier = filter.Earlier || notice.ReceivedAt.ToLocalTime().Date != today,
+                UnreadOnly = filter.UnreadOnly && fresh.Contains(picked),
+                Family = NoticeFamilies.In(notice, filter.Family) ? filter.Family : NoticeFamily.All,
+                Query = NoticeSearch.Matches(notice, filter.Terms, filter.CodesHidden) ? filter.Query : ""
+            });
         return Listed(notice, filter, today, fresh) ? (picked, filter) : (null, filter);
     }
 

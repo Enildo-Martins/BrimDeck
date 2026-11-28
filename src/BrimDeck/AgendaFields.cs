@@ -150,15 +150,20 @@ internal static class AgendaDraw
     }
 
     // A segmented switch: a track, and on it the chosen segment's fill. The other segments take no fill under the pointer; their
-    // content turns brighter (brighten), so the switch reads as one control. The segments are equally wide.
+    // content turns brighter (brighten), so the switch reads as one control. The segments are equally wide, or each as wide as its
+    // content with gap between them when fit (the notices page's source filter, whose words differ in length).
     //
     // The fill lies under the segments and is placed on the chosen one once they are laid out. from: the segment chosen before,
     // when the switch is drawn anew for another choice (the page draws its head again on each choice); the fill then glides from
     // it to the chosen one, as the panel's page switch does (Soft.Choose, Soft.Follow), unless animate is false.
-    public static Border Segments(PanelLook look, IReadOnlyList<Button> segments, int chosen, int? from, bool animate)
+    public static Border Segments(PanelLook look, IReadOnlyList<Button> segments, int chosen, int? from, bool animate, bool fit = false, double gap = 0)
     {
-        var row = new UniformGrid { Rows = 1 };
-        foreach (var segment in segments) row.Children.Add(segment);
+        Panel row = fit ? new StackPanel { Orientation = Orientation.Horizontal } : new UniformGrid { Rows = 1 };
+        for (int i = 0; i < segments.Count; i++)
+        {
+            if (fit && i > 0) segments[i].Margin = new Thickness(gap, 0, 0, 0);
+            row.Children.Add(segments[i]);
+        }
         var shift = new TranslateTransform();
         var fill = new Border { Background = UI.Brush(look.FillSelected), CornerRadius = new CornerRadius(look.Corner(SegmentRadius)), HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Stretch, RenderTransform = shift, IsHitTestVisible = false, Visibility = Visibility.Hidden };
@@ -179,6 +184,12 @@ internal static class AgendaDraw
             {
                 shift.X = segments[was].TranslatePoint(new Point(), row).X;
                 Soft.Glide(shift, TranslateTransform.XProperty, x, true, Soft.Choose);
+                // Segments of their own widths: the fill takes the new width on the way, from the one it leaves.
+                if (fit && segments[was].ActualWidth > 0)
+                {
+                    fill.Width = segments[was].ActualWidth;
+                    Soft.Glide(fill, FrameworkElement.WidthProperty, target.ActualWidth, true, Soft.Choose);
+                }
             }
             else if (!placed || shift.HasAnimatedProperties == false) shift.X = x;
             placed = true;

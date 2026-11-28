@@ -6,9 +6,8 @@ namespace BrimDeck;
 // A coding tool's own icon, wherever it shows: the collapsed row's sessions, an approval on the island, and the tool's notices
 // on the notices page. One reference, "agent:<harness>", stands for the tool; NoticeIcons reads it from the first of the tool's
 // sources that gives an icon: the Start menu entry of its desktop application ("aumid:<id>", as the Start menu shows it), of its
-// IDE, its installed program ("exe:<path>"), and last the icon built into BrimDeck ("brand:agent-<id>", Assets\Agents). The ids
-// are those the applications register; each was checked on a machine with the application installed (2026-11-25; Qoder, Qoder
-// CN, the Antigravity IDE and CodeAgent 2026-11-28).
+// IDE (the ids in AgentApps), its installed program ("exe:<path>"), and last the icon built into BrimDeck ("brand:agent-<id>",
+// Assets\Agents). CodeAgent's program was checked 2026-11-28.
 //
 // A tool that may be installed as a command line alone has its icon built in, since its program carries none of its own (the
 // Codex and Antigravity CLIs carry none, OpenCode's and MiMo Code's carry the Bun runtime's, checked 2026-11-28). The Qoder CLIs
@@ -22,33 +21,34 @@ internal static class AgentIcons
 {
     private const string Prefix = "agent:", BrandPrefix = "agent-";
 
+    // The Start menu entries of the tool's desktop applications come first (AgentApps), then what is listed here.
     private static readonly Dictionary<string, Func<string[]>> s_sources = new(StringComparer.Ordinal)
     {
-        ["claude"] = () => [Aumid("Claude_pzs8sxrjxfjjc!Claude"), Brand("claude")],
-        ["codex"] = () => [Aumid("OpenAI.Codex_2p2nqsd0c76g0!App"), Brand("codex")],
-        ["cursor"] = () => [Aumid("Anysphere.Cursor"), Brand("cursor")],
-        ["antigravity"] = () => [Aumid("electron.app.Antigravity"), Aumid("Google.AntigravityIDE"), Brand("antigravity")],
+        ["claude"] = () => [.. Aumids("claude"), Brand("claude")],
+        ["codex"] = () => [.. Aumids("codex"), Brand("codex")],
+        ["cursor"] = () => [.. Aumids("cursor"), Brand("cursor")],
+        ["antigravity"] = () => [.. Aumids("antigravity"), Brand("antigravity")],
         // CodeAgent has no desktop application; its Start menu entry runs cmd with the program's icon, under an id Windows makes
         // up from the entry's path, so the program itself is read.
         ["codeagent"] = () => [Exe(Environment.SpecialFolder.ProgramFiles, "CodeAgentCLI", "bin", "codeagentcli.exe")],
-        // The Qoder IDE reads the Qoder app's settings and reports as the same tool. The CLIs carry the Qoder icon themselves.
-        ["qoder"] = () => [Aumid("com.qoder.app"), Aumid("AlibabaCloud.Qoder"), Home("QODER_CONFIG_DIR", ".qoder", "bin", "qodercli", "qodercli.exe")],
-        ["qoder-cn"] = () => [Aumid("com.qodercn.app"), Aumid("AlibabaCloud.QoderCN"), Home("QODERCN_CONFIG_DIR", ".qoder-cn", "bin", "qoderclicn", "qoderclicn.exe")],
-        ["kimi"] = () => [Aumid("com.kimi.code.desktop"), Brand("kimi")],
-        ["trae"] = () => [Aumid("ByteDance.Trae")],
-        ["trae-cn"] = () => [Aumid("ByteDance.TraeCN")],
-        ["opencode"] = () => [Aumid("ai.opencode.desktop"), Brand("opencode")],
-        ["workbuddy"] = () => [Aumid("WorkBuddy.WorkBuddy")],
-        ["workbuddy-ai"] = () => [Aumid("WorkBuddy.WorkBuddyAI")],
-        ["zcode"] = () => [Aumid("dev.zcode.app")],
-        ["mimo"] = () => [Aumid("com.xiaomi.mimo.desktop")],
-        ["commandcode"] = () => [Aumid("ai.commandcode.desktop"), Aumid("electron.app.Command Code"), Brand("commandcode")],
+        // The CLIs carry the Qoder icon themselves.
+        ["qoder"] = () => [.. Aumids("qoder"), Home("QODER_CONFIG_DIR", ".qoder", "bin", "qodercli", "qodercli.exe")],
+        ["qoder-cn"] = () => [.. Aumids("qoder-cn"), Home("QODERCN_CONFIG_DIR", ".qoder-cn", "bin", "qoderclicn", "qoderclicn.exe")],
+        ["kimi"] = () => [.. Aumids("kimi"), Brand("kimi")],
+        ["trae"] = () => [.. Aumids("trae")],
+        ["trae-cn"] = () => [.. Aumids("trae-cn")],
+        ["opencode"] = () => [.. Aumids("opencode"), Brand("opencode")],
+        ["workbuddy"] = () => [.. Aumids("workbuddy")],
+        ["workbuddy-ai"] = () => [.. Aumids("workbuddy-ai")],
+        ["zcode"] = () => [.. Aumids("zcode")],
+        ["mimo"] = () => [.. Aumids("mimo")],
+        ["commandcode"] = () => [.. Aumids("commandcode"), Brand("commandcode")],
     };
 
     // The tools whose icon is built in (Assets\Agents\<id>.png).
     private static readonly HashSet<string> s_brands = new(StringComparer.Ordinal) { "claude", "codex", "cursor", "antigravity", "kimi", "opencode", "commandcode" };
 
-    private static string Aumid(string id) => "aumid:" + id;
+    private static IEnumerable<string> Aumids(string harness) => AgentApps.Ids(harness).Select(id => "aumid:" + id);
 
     private static string Exe(Environment.SpecialFolder folder, params string[] parts) => "exe:" + Path.Combine([Environment.GetFolderPath(folder), .. parts]);
 
