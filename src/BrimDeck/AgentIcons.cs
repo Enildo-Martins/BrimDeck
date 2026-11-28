@@ -14,7 +14,7 @@ namespace BrimDeck;
 // and CodeAgent carry their own and need none. Where the built-in icons come from (2026-11-28): Claude, Antigravity and Cursor,
 // their installed applications (Cursor's resources\app\resources\win32\code.ico, the rounded dark square its program shows; the
 // dark icon of its site draws the cube smaller); Codex, the icon of openai.com (the mark on its white plate: the Codex app's own
-// is a white mark alone, which a light theme's plate would hide); OpenCode and Command Code, the icons of their official sites; Kimi Code, the
+// is a white mark alone, which a light theme's plate would hide, so Codex shows the built-in icon even with its app installed); OpenCode and Command Code, the icons of their official sites; Kimi Code, the
 // logo in its official repository (MoonshotAI/kimi-code). MiMo Code publishes no square icon, only the wide "Xiaomi MiMo"
 // wordmark, which is not cut down into one: without its desktop application it shows its letter.
 internal static class AgentIcons
@@ -25,7 +25,9 @@ internal static class AgentIcons
     private static readonly Dictionary<string, Func<string[]>> s_sources = new(StringComparer.Ordinal)
     {
         ["claude"] = () => [.. Aumids("claude"), Brand("claude")],
-        ["codex"] = () => [.. Aumids("codex"), Brand("codex")],
+        // Not the desktop application's Start menu entry: Windows gives its white mark on a transparent square, which the light
+        // plates hide (checked 2026-11-29).
+        ["codex"] = () => [Brand("codex")],
         ["cursor"] = () => [.. Aumids("cursor"), Brand("cursor")],
         ["antigravity"] = () => [.. Aumids("antigravity"), Brand("antigravity")],
         // CodeAgent has no desktop application; its Start menu entry runs cmd with the program's icon, under an id Windows makes

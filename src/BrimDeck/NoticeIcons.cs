@@ -92,8 +92,10 @@ internal sealed class NoticeIcons(System.Windows.Threading.Dispatcher dispatcher
             foreach (var source in sources)
             {
                 // The built-in icon, the last source, is not kept: it is there whenever asked for, and a tool installed later
-                // reads its own again.
-                if (source.StartsWith("brand:", StringComparison.Ordinal)) return (stored is not null ? ReadImageFile(stored) : null) ?? AppBrandIcons.Read(source[6..]);
+                // reads its own again. A copy kept from an earlier source comes before it (the tool removed since); a tool whose
+                // only source is the built-in icon shows that, not a copy an earlier version kept (Codex's white mark).
+                if (source.StartsWith("brand:", StringComparison.Ordinal))
+                    return (stored is not null && sources.Length > 1 ? ReadImageFile(stored) : null) ?? AppBrandIcons.Read(source[6..]);
                 var bytes = source.StartsWith("aumid:", StringComparison.Ordinal) ? await windowsLogo(source[6..])
                     : source.StartsWith("exe:", StringComparison.Ordinal) ? await ReadProgram(source[4..]) : null;
                 if (bytes is null) continue;
