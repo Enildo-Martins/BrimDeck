@@ -72,7 +72,7 @@ internal static partial class AgentHookTests
         var plan = Tool("qoder", suggested);
         var actions = plan.Ask!.Actions!;
         check("Offers: each suggestion is a button of its own with what it allows and where it is kept; a rule that denies is not offered",
-            actions.Select(a => a.Key).SequenceEqual([AgentHook.Allow, AgentHook.Deny, AgentHook.AlwaysAllow, AgentHook.AlwaysAllow + ":1", AgentHook.AlwaysAllow + ":2", AgentHook.Terminal])
+            actions.Select(a => a.Key).SequenceEqual([AgentHook.Allow, AgentHook.Deny, AgentHook.AlwaysAllow, AgentHook.AlwaysAllow + ":1", AgentHook.AlwaysAllow + ":2"])
             && actions[2].Label == "总是允许 echo OK *（本项目）" && actions[3].Label == "允许访问 D:\\t（本会话）" && actions[4].Label == "切换到 acceptEdits 模式（本会话）");
         JsonElement Updated(string key) => JsonDocument.Parse(plan.Reply(Chosen(key))!).RootElement.GetProperty("hookSpecificOutput").GetProperty("decision");
         check("Offers: the button picked gives back its own suggestion alone, as the tool gave it",

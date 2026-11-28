@@ -49,7 +49,7 @@ Installing changes the tool's user settings file:
 Notes:
 
 - **Claude Code** asks a question through its approval hook, as it asks for an approval: Claude Code's own prompt shows as usual, the island can answer too, and the first answer counts.
-- **Codex** runs only hooks you have reviewed. After installing, enter `/hooks` in Codex (in the desktop app, Settings › Hooks) and trust BrimDeck's hooks before they run. Changed hooks (after "Update", for example) need another review. "Allow similar commands" in Codex's prompt cannot be chosen by a hook; choose "Use the terminal" and pick it in Codex. The requests the Codex desktop app sends by itself after a turn do not show as sessions.
+- **Codex** runs only hooks you have reviewed. After installing, enter `/hooks` in Codex (in the desktop app, Settings › Hooks) and trust BrimDeck's hooks before they run. Changed hooks (after "Update", for example) need another review. "Allow similar commands" in Codex's prompt cannot be chosen by a hook; with "approve on the island" switched on, choose "Handle in Codex" on the island and pick it in Codex. The requests the Codex desktop app sends by itself after a turn do not show as sessions.
 - **Antigravity**'s desktop app, IDE and CLI read one hooks file, so they count as one tool. Its hooks have no approval event, so approvals stay in Antigravity; for a question the island shows a reminder, which closes once you answered in Antigravity.
 - **Cursor** hooks have no approval event of their own, so Cursor's approvals stay in Cursor.
 - **Cursor** also runs the hooks in Claude Code's settings file by default. BrimDeck shows a Cursor session only from Cursor's own hooks, so install the hooks of the Cursor row to see its sessions.
@@ -81,7 +81,7 @@ When a tool asks for approval or asks a question, a notice that stays appears on
 
 This covers the approvals of Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, ZCode, OpenCode and MiMo Code, and the questions of Claude Code, the Qoder and Qoder CN CLIs and MiMo Code. The tool's own prompt shows as usual, the island can answer too, and the first answer counts:
 
-1. Hover over or click the island to open the notices page. An approval shows the command to run or the file to change, with "Allow", "Deny" and "Use the terminal". Where the tool offers other ways to allow, the island shows a button for each, with its scope, such as "Always allow echo OK * (this project)" or "Allow access to D:\Projects (this session)", and applies only the one you choose. Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, OpenCode and MiMo Code offer them; Codex's "Allow similar commands", ZCode's "Always allow this command" and switching modes cannot be chosen by a hook, so choose "Use the terminal" for those. A question shows each question with its options, and a box below for your own answer.
+1. Hover over or click the island to open the notices page. An approval shows the command to run or the file to change, with "Allow" and "Deny". Where the tool offers other ways to allow, the island shows a button for each, with its scope, such as "Always allow echo OK * (this project)" or "Allow access to D:\Projects (this session)", and applies only the one you choose. Claude Code, CodeAgent, the Qoder and Qoder CN desktop apps and CLIs, OpenCode and MiMo Code offer them; ZCode's "Always allow this command" and switching modes cannot be chosen by a hook, so pick them in ZCode's own prompt. A question shows each question with its options, and a box below for your own answer.
 2. Once you answer on the island, the tool goes on at once.
 3. Answered in the tool first, the notice on the island closes by itself. For most tools that is when the action has run, you send a new prompt or the turn ends; when you refuse or stop in Claude Code, CodeAgent or Qoder, BrimDeck learns it from the session's record and closes the notice within seconds.
 
@@ -92,7 +92,7 @@ This covers the approvals of Codex, WorkBuddy and the Qoder and Qoder CN IDEs, t
 - By default the island only tells, without buttons or options; the tool shows its own prompt as usual, and the reminder closes once you answered there.
 - With the tool's "approve on the island" or "answer questions on the island" switched on in Settings › Notices › AI coding tools › Approvals and questions, you answer on the island instead, and the tool shows no prompt of its own meanwhile. The tool asks as it always does when:
   - The time set in "Wait on the island" runs out (5 minutes by default).
-  - You close the notice, or choose "Use the terminal" or "Answer in the terminal".
+  - You close the notice, or choose "Handle in <tool>" or "Answer in <tool>", such as "Handle in Codex". Codex's "Allow similar commands" and Command Code's "Allow in this session / project" cannot be chosen by a hook; use this button to pick them in the tool.
   - BrimDeck is not running. The hook then ends at once, and the tool does not wait.
 
 For WorkBuddy this comes from reading its code; it has not been checked in a real session yet.

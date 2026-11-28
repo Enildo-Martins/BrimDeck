@@ -210,13 +210,14 @@ internal static partial class AgentHookTests
             {"hook_event_name":"PermissionRequest","session_id":"s1","cwd":"C:\\x\\app","tool_name":"Bash","tool_input":{"command":"dotnet test","description":"Run the tests"},
             "permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"dotnet test"}],"behavior":"allow","destination":"localSettings"}]}
             """);
-        check("Hook plan: an approval waits with allow, deny, always allow and the terminal, and shows the command",
+        check("Hook plan: an approval waits with allow, deny and always allow, and shows the command; Claude Code's own prompt shows beside it, so nothing hands it back",
             approval.Report?.State == "approval" && approval.Ask is { Wait: true, Title: "请求运行命令", Code: "dotnet test", Body: "Run the tests", ReplaceId: "agent:claude:s1", Category: "warning" } a
-            && a.Actions!.Select(x => x.Key).SequenceEqual([AgentHook.Allow, AgentHook.Deny, AgentHook.AlwaysAllow, AgentHook.Terminal]) && a.Actions![0].Style == NoticeActionTypes.Primary
+            && a.Actions!.Select(x => x.Key).SequenceEqual([AgentHook.Allow, AgentHook.Deny, AgentHook.AlwaysAllow]) && a.Actions![0].Style == NoticeActionTypes.Primary
             && approval.Answered?.State == "working");
         var codex = AgentHook.Plan(AgentHookFormats.Codex, "codex", "Codex", Input("""{"hook_event_name":"PermissionRequest","session_id":"t","tool_name":"Bash","tool_input":{"command":"rm x"},"permission_suggestions":[{}]}"""), chinese: false);
         check("Hook plan: Codex takes no always allow, and English words follow the system's language",
-            codex.Ask is { Title: "Wants to run a command" } c && !c.Actions!.Any(x => x.Key == AgentHook.AlwaysAllow) && c.Actions![0].Label == "Allow");
+            codex.Ask is { Title: "Wants to run a command" } c && !c.Actions!.Any(x => x.Key == AgentHook.AlwaysAllow) && c.Actions![0].Label == "Allow"
+            && c.Actions![^1] is { Key: AgentHook.Terminal, Label: "Handle in Codex" });
         check("Hook plan: a file change and another tool are named by what they touch",
             Claude("""{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"Write","tool_input":{"file_path":"C:\\a.txt","content":"x"}}""").Ask is { Title: "请求修改文件", Code: "C:\\a.txt" }
             && Claude("""{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"mcp__x","tool_input":{"q":1}}""").Ask is { Title: "请求使用 mcp__x", Code: "{\"q\":1}" });
@@ -274,10 +275,12 @@ internal static partial class AgentHookTests
             {"question":"Which checks?","header":"Checks","options":[{"label":"Lint"},{"label":"Tests"},{"label":"Types"}],"multiSelect":true}]}}
             """;
         var question = Claude(twoQuestions);
-        check("Hook plan: a question waits with each question, its options and room for words of the user's own",
+        check("Hook plan: a question waits with each question, its options and room for words of the user's own; Claude Code asks it beside the hook, so it has no button",
             question.Report?.State == "question" && question.Ask is { Wait: true, Title: "Framework", Questions: { Count: 2 } qs, ReplaceId: "agent:claude:s1" }
             && qs[0] is { Id: "0", Header: "Framework", MultiSelect: false, AllowOther: true, Options: { Count: 2 } o } && o[1] is { Key: "1", Label: "Vue", Description: "Progressive" }
-            && qs[1].MultiSelect == true && question.Ask.Actions!.Single().Key == AgentHook.Terminal);
+            && qs[1].MultiSelect == true && question.Ask.Actions is null);
+        check("Hook plan: a tool that holds its question back while the island waits has the button that hands it back, named after the tool",
+            Tool("codeagent", Asking("PreToolUse")).Ask is { Holds: true, Actions: [{ Key: AgentHook.Terminal, Label: "在 codeagent 中回答" }] });
         var answered = new NoticeMessage
         {
             Type = NoticeTypes.Result, Result = NoticeWaits.Action, ActionKey = "answer",

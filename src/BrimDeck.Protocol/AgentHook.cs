@@ -59,7 +59,7 @@ public sealed record AgentCallWatch(string File, string Tool, string Call, Notic
 // answer here prints nothing, which leaves the tool to its own dialog.
 public static class AgentHook
 {
-    // The keys of an approval's buttons, and of the button that hands it back to the terminal.
+    // The keys of an approval's buttons, and of the button that hands it back to the tool's own prompt.
     public const string Allow = "allow", AlwaysAllow = "always", Deny = "deny", Terminal = "terminal";
     // The tool that asks the user a question, as every tool with Claude Code's hooks names it, and as Codex names it.
     private const string QuestionTool = "AskUserQuestion", CodexQuestionTool = "request_user_input";
@@ -380,12 +380,15 @@ public static class AgentHook
                 offered[key] = suggestion;
                 actions.Add(new() { Key = key, Label = label });
             }
-        actions.Add(new() { Key = Terminal, Label = T("在终端处理", "Use the terminal") });
+        // A tool that holds its own prompt back while the island waits shows it once the hook returned with nothing: this button
+        // hands the approval back to it. A tool whose prompt shows beside the hook can be answered there at any time, so it has none.
+        bool holds = ApprovalHolds(format, scope.Id, scope.Ide);
+        if (holds) actions.Add(new() { Key = Terminal, Label = T($"在 {scope.Name} 中处理", $"Handle in {scope.Name}") });
         var ask = new NoticeMessage
         {
             AppName = scope.Name, Context = scope.Context, ReplaceId = scope.Key, Category = "warning",
             Title = title, Body = Text(args, "description") is { Length: > 0 } why ? Cut(why, MessageLimit) : null, Code = Cut(code, NoticeProtocol.MaxCode),
-            Actions = actions, Wait = true, Holds = ApprovalHolds(format, scope.Id, scope.Ide) ? true : null
+            Actions = actions, Wait = true, Holds = holds ? true : null
         };
         string? call = Stamp(tool, args);
         return new()
@@ -507,12 +510,14 @@ public static class AgentHook
         }
         if (questions.Count == 0) return new();
         string title = questions[0].Header is { Length: > 0 } header ? header : T("需要你选择", "Needs your choice");
+        // As with approvals, only a tool that holds its own question back has the button that hands it back.
+        bool holds = !atPermission && QuestionHolds(format, scope.Id);
         var ask = new NoticeMessage
         {
             AppName = scope.Name, Context = scope.Context, ReplaceId = scope.Key, Category = "info",
             Title = title, Body = questions.Count == 1 ? questions[0].Question : string.Join("\n", questions.Select(q => "· " + q.Question)),
-            Questions = questions, Actions = [new() { Key = Terminal, Label = T("在终端回答", "Answer in the terminal") }], Wait = true,
-            Holds = !atPermission && QuestionHolds(format, scope.Id) ? true : null
+            Questions = questions, Actions = holds ? [new() { Key = Terminal, Label = T($"在 {scope.Name} 中回答", $"Answer in {scope.Name}") }] : null, Wait = true,
+            Holds = holds ? true : null
         };
         var original = args.Clone();
         string? call = Stamp(QuestionTool, args);

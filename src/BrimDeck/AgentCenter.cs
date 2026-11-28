@@ -28,7 +28,7 @@ internal sealed class AgentCenter
     {
         _notices = notices;
         notices.AgentReport = Report;
-        // Answered on the island: the session works again at once, before its next hook says so. "Use the terminal" hands the
+        // Answered on the island: the session works again at once, before its next hook says so. "Handle in <tool>" hands the
         // ask back to the tool, which then asks in its own window: the session still waits.
         notices.Answered += (notice, key) => { if (key != AgentHook.Terminal) Moved(notice); };
         // The hook went away before an answer here: the tool ended it, having been answered in its own window.

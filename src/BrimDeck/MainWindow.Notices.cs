@@ -1002,7 +1002,7 @@ public partial class MainWindow
         var own = center.Buttons(notice).Take(NoticeIntake.MaxButtons).ToList();
         var mainAction = PageMainAction(notice, center);
         // A coding agent's approval keeps its main answer and the first other one ("允许", "拒绝") in the row; what else the tool
-        // offers ("总是允许 …（本项目）", "允许访问 …（本会话）", "在终端处理") is listed by "更多" beside the main one, as the tools
+        // offers ("总是允许 …（本项目）", "允许访问 …（本会话）", "在 Codex 中处理") is listed by "更多" beside the main one, as the tools
         // list it under the arrow of their own "允许". In the row they took a line each, and pushed the main one below the column's
         // foot and the command out of sight.
         var choices = BrimDeck.Core.Agents.AgentKeys.Ask(notice.ReplaceKey) is not null && !AgendaReminders.Owns(notice)
