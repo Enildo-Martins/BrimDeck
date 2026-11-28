@@ -10,7 +10,8 @@ public sealed class MailAccount
     // A MailProviders id; an id this version does not know reads as the mailbox's own server (MailProviders.Custom).
     public string Provider { get; set; } = "";
     public string Address { get; set; } = "";
-    // The IMAP server of a mailbox with its own server (MailProviders.Custom); the listed providers have theirs.
+    // The IMAP server of a mailbox with its own server (MailProviders.Custom). The listed providers have theirs; for one with
+    // several (MailProvider.OtherHosts), the one that let this mailbox in.
     public string Host { get; set; } = "";
     // The sign-in name where it is not the one the provider takes by rule (MailProviders.UserFor); empty follows the rule.
     public string UserName { get; set; } = "";
@@ -27,7 +28,8 @@ public sealed class MailAccount
     public MailEndpoint? Endpoint()
     {
         var provider = MailProviders.Find(Provider);
-        string host = provider.Id == MailProviders.Custom ? Host.Trim() : MailProviders.HostFor(provider, Address);
+        string host = provider.Id == MailProviders.Custom ? Host.Trim()
+            : MailProviders.HostsFor(provider, Address) is var hosts && hosts.Contains(Host.Trim()) ? Host.Trim() : hosts[0];
         string user = UserName.Trim().Length > 0 ? UserName.Trim() : MailProviders.UserFor(provider, Address);
         return host.Length == 0 || user.Length == 0 ? null : new MailEndpoint(host, MailProviders.Port, user);
     }

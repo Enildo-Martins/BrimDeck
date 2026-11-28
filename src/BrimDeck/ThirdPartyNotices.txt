@@ -1891,6 +1891,8 @@ These icons and the names they stand for are trademarks of their respective owne
 applications in BrimDeck's settings and notices, and are not covered by BrimDeck's license.
 
 
-Mail service icons in Assets\Mail (QQ Mail, NetEase Mail, Tencent Exmail, Sina Mail, iCloud Mail, Gmail, Outlook)
+Mail service icons in Assets\Mail (QQ Mail, NetEase Mail, Tencent Exmail, Sina Mail, iCloud Mail, Gmail, Outlook, 139 Mail,
+189 Mail, Sohu Mail, Alibaba Cloud Mail, Alibaba Mail, 263 Mail, Feishu and Lark Mail, Yahoo Mail, AOL Mail, Yandex Mail,
+Mail.ru, Fastmail)
 These icons and the names they stand for are trademarks of their respective owners. They are shown only to identify these
 mail services in BrimDeck's settings and notices, and are not covered by BrimDeck's license.

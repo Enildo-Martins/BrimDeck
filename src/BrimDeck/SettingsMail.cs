@@ -617,7 +617,7 @@ public sealed partial class SettingsWindow
             Grid.SetColumn(arrow, 2); grid.Children.Add(arrow);
         }
         var tile = new Button { Style = (Style)FindResource("SettingsOutlineButton"), Content = grid, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(10, 8, 10, 8), MinHeight = 52, ToolTip = provider.Name + "\n" + domains };
+            Padding = new Thickness(10, 8, 10, 8), MinHeight = 52 };
         AutomationProperties.SetName(tile, provider.Name); AutomationProperties.SetHelpText(tile, domains);
         tile.Click += (_, _) => open();
         return tile;
@@ -746,12 +746,13 @@ public sealed partial class SettingsWindow
         lockMark.StrokeThickness = 1.2; lockMark.VerticalAlignment = VerticalAlignment.Top; lockMark.Margin = new Thickness(0, 2, 6, 0);
         var privacyLine = new DockPanel(); DockPanel.SetDock(lockMark, Dock.Left); privacyLine.Children.Add(lockMark); privacyLine.Children.Add(privacy);
         shell.Body.Children.Add(new Border { Child = privacyLine, BorderBrush = UI.Brush(_palette.RowDivider), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 12, 0, 0), Margin = new Thickness(0, 16, 0, 0) });
-        // Where the code goes: the server of the address as typed (NetEase and Sina have one per domain), or the one the user gives.
+        // Where the code goes: the server of the address as typed (NetEase and Sina have one per domain; NetEase's business mail
+        // has two that are both tried), or the one the user gives.
         void Privacy()
         {
             const string zhRead = "只读取新到的邮件，不改变已读状态。", enRead = " Only new mail is read, and nothing is marked as read.";
             if (microsoft) { privacy.Text = Loc.T("只保存 Microsoft 给出的登录凭据，不保存账户密码。" + zhRead, "Only the sign-in credential Microsoft gives is saved, never the account password." + enRead); return; }
-            string server = MailProviders.HostFor(provider, addressBox.Text);
+            string server = string.Join(Loc.T(" 或 ", " or "), MailProviders.HostsFor(provider, addressBox.Text));
             privacy.Text = custom
                 ? Loc.Joined(Loc.T($"{secretName}加密保存在本机，只发往你填写的服务器。" + zhRead, $"The {secretName.ToLowerInvariant()} is stored encrypted on this PC and sent only to the server you enter." + enRead))
                 : Loc.T($"{secretName}加密保存在本机，只发往 {server}。" + zhRead, $"The {secretName.ToLowerInvariant()} is stored encrypted on this PC and sent only to {server}." + enRead);
@@ -773,7 +774,9 @@ public sealed partial class SettingsWindow
         {
             if (busy) return;
             bool Added(string mail) => existing is null && S.MailAccounts.Any(a => string.Equals(a.Address, mail, StringComparison.OrdinalIgnoreCase));
-            var draft = new MailAccount { Id = existing?.Id ?? Guid.NewGuid(), Provider = provider.Id, Address = addressBox.Text.Trim(), Enabled = true, Secret = Guid.NewGuid() };
+            // Connected again, a service with several servers starts with the one that let the mailbox in before.
+            var draft = new MailAccount { Id = existing?.Id ?? Guid.NewGuid(), Provider = provider.Id, Address = addressBox.Text.Trim(), Enabled = true, Secret = Guid.NewGuid(),
+                Host = custom ? "" : existing?.Host ?? "" };
             if (!microsoft)
             {
                 if (MailProviders.Domain(draft.Address) is null) { Say(Loc.T("请填写完整的邮箱地址，例如 name@example.com。", "Enter the whole address, such as name@example.com."), true); return; }
@@ -815,11 +818,25 @@ public sealed partial class SettingsWindow
                     Wait(Loc.T($"正在连接 {draft.Endpoint()!.Host}…", $"Connecting to {draft.Endpoint()!.Host}…"));
                     saved = code.Read().Trim();
                     failed = await MailWatch.CheckAsync(draft.Endpoint()!, new MailSecret(saved), token);
-                    // Apple names the part before "@" as the sign-in name and the whole address as the one to try next.
+                    // Apple and Yandex name the part before "@" as the sign-in name; the whole address is the one to try next.
                     if (failed is { Refused: true } && provider.LocalUser)
                     {
                         draft.UserName = draft.Address;
                         failed = await MailWatch.CheckAsync(draft.Endpoint()!, new MailSecret(saved), token);
+                    }
+                    // A service with several servers: a mailbox on another one is refused by this one, so the others are tried.
+                    // When none lets it in, the first one's answer is the one shown.
+                    if (failed is { Refused: true } first && MailProviders.HostsFor(provider, draft.Address) is { Count: > 1 } hosts)
+                    {
+                        string tried = draft.Endpoint()!.Host;
+                        foreach (string other in hosts.Where(other => other != tried))
+                        {
+                            draft.Host = other;
+                            Wait(Loc.T($"正在连接 {other}…", $"Connecting to {other}…"));
+                            failed = await MailWatch.CheckAsync(draft.Endpoint()!, new MailSecret(saved), token);
+                            if (failed is null) break;
+                        }
+                        if (failed is not null) { failed = first; draft.Host = tried; }
                     }
                 }
                 if (token.IsCancellationRequested) { if (!stop.IsCancellationRequested) Say(""); return; }

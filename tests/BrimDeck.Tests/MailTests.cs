@@ -29,8 +29,42 @@ internal static class MailTests
         check("Mail: NetEase and Sina have one server per domain", MailProviders.HostFor(netease, "a@126.com") == "imap.126.com" && MailProviders.HostFor(netease, "a@yeah.net") == "imap.yeah.net"
             && MailProviders.HostFor(netease, "a@163.com") == "imap.163.com" && MailProviders.HostFor(MailProviders.Find(MailProviders.Sina), "a@vip.sina.com") == "imap.vip.sina.com"
             && MailProviders.HostFor(MailProviders.Find(MailProviders.Qq), "a@foxmail.com") == "imap.qq.com");
-        check("Mail: iCloud signs in with the part before the at sign, the others with the address",
-            MailProviders.UserFor(MailProviders.Find(MailProviders.ICloud), "john@icloud.com") == "john" && MailProviders.UserFor(MailProviders.Find(MailProviders.Gmail), " john@gmail.com ") == "john@gmail.com");
+        check("Mail: the added services are named by their endings, NetEase's paid mailboxes apart from its free ones",
+            MailProviders.ForAddress("13800000000@139.com")?.Id == MailProviders.Mobile139 && MailProviders.ForAddress("a@189.cn")?.Id == MailProviders.Telecom189
+            && MailProviders.ForAddress("a@sohu.com")?.Id == MailProviders.Sohu && MailProviders.ForAddress("a@aliyun.com")?.Id == MailProviders.Aliyun
+            && MailProviders.ForAddress("a@vip.163.com")?.Id == MailProviders.NetEaseVip && MailProviders.ForAddress("a@188.com")?.Id == MailProviders.NetEaseVip
+            && MailProviders.ForAddress("a@163.com")?.Id == MailProviders.NetEase && MailProviders.ForAddress("a@yahoo.com")?.Id == MailProviders.Yahoo
+            && MailProviders.ForAddress("a@aol.com")?.Id == MailProviders.Aol && MailProviders.ForAddress("a@yandex.ru")?.Id == MailProviders.Yandex
+            && MailProviders.ForAddress("a@inbox.ru")?.Id == MailProviders.MailRu && MailProviders.ForAddress("a@fastmail.com")?.Id == MailProviders.Fastmail);
+        var vip = MailProviders.Find(MailProviders.NetEaseVip);
+        check("Mail: NetEase's paid mailboxes have one server per domain too", MailProviders.HostFor(vip, "a@vip.163.com") == "imap.vip.163.com"
+            && MailProviders.HostFor(vip, "a@vip.126.com") == "imap.vip.126.com" && MailProviders.HostFor(vip, "a@188.com") == "imap.188.com");
+        check("Mail: no two services share a domain or an id", MailProviders.All.SelectMany(p => p.Domains).GroupBy(d => d).All(g => g.Count() == 1)
+            && MailProviders.All.Select(p => p.Id).Distinct().Count() == MailProviders.All.Count);
+        check("Mail: a business mail service has no domain of its own and says so",
+            new[] { MailProviders.Exmail, MailProviders.Alimail, MailProviders.NetEaseWork, MailProviders.Feishu, MailProviders.Lark, MailProviders.Mail263 }.Select(MailProviders.Find)
+                .All(p => p.Domains.Length == 0 && !MailProviders.DomainNote(p).Contains('.')));
+        string[] order = [.. MailProviders.Listed.Select(p => p.Id)];
+        int At(string id) => Array.IndexOf(order, id);
+        check("Mail: the services of one company are next to each other in the list, a pair of them on one row",
+            At(MailProviders.Exmail) == At(MailProviders.Qq) + 1 && At(MailProviders.NetEaseVip) == At(MailProviders.NetEase) + 1 && At(MailProviders.NetEaseWork) == At(MailProviders.NetEase) + 2
+            && At(MailProviders.Alimail) == At(MailProviders.Aliyun) + 1 && At(MailProviders.Lark) == At(MailProviders.Feishu) + 1 && At(MailProviders.Aol) == At(MailProviders.Yahoo) + 1
+            && new[] { MailProviders.Qq, MailProviders.Aliyun, MailProviders.Feishu }.All(id => At(id) % 2 == 0));
+        check("Mail: Feishu and Lark say which of the two each is", MailProviders.DomainNote(MailProviders.Find(MailProviders.Feishu)) != MailProviders.DomainNote(MailProviders.Find(MailProviders.Lark)));
+        var work = MailProviders.Find(MailProviders.NetEaseWork);
+        check("Mail: a service with several servers names them all, the usual one first; the others have one",
+            MailProviders.HostsFor(work, "a@company.com").SequenceEqual(["imaphz.qiye.163.com", "imap.qiye.163.com"])
+            && MailProviders.HostsFor(netease, "a@126.com").SequenceEqual(["imap.126.com"]) && MailProviders.HostsFor(MailProviders.Find(MailProviders.Qq), "a@qq.com").SequenceEqual(["imap.qq.com"]));
+        check("Mail: a mailbox of such a service is reached on the server kept with it, and on the usual one when none or another's is kept",
+            new MailAccount { Provider = MailProviders.NetEaseWork, Address = "a@company.com" }.Endpoint()?.Host == "imaphz.qiye.163.com"
+            && new MailAccount { Provider = MailProviders.NetEaseWork, Address = "a@company.com", Host = "imap.qiye.163.com" }.Endpoint()?.Host == "imap.qiye.163.com"
+            && new MailAccount { Provider = MailProviders.NetEaseWork, Address = "a@company.com", Host = "imap.example.com" }.Endpoint()?.Host == "imaphz.qiye.163.com"
+            && new MailAccount { Provider = MailProviders.Qq, Address = "a@qq.com", Host = "imap.example.com" }.Endpoint()?.Host == "imap.qq.com");
+        check("Mail: every server of a listed service is a host name", MailProviders.Listed.All(p => (p.OtherHosts ?? []).All(h => MailProviders.Host(h) == h)));
+        check("Mail: where the code is made is a website or nowhere", MailProviders.All.All(p => p.CodePage.Length == 0 || p.CodePage.StartsWith("https://")));
+        check("Mail: iCloud and Yandex sign in with the part before the at sign, the others with the address",
+            MailProviders.UserFor(MailProviders.Find(MailProviders.ICloud), "john@icloud.com") == "john" && MailProviders.UserFor(MailProviders.Find(MailProviders.Gmail), " john@gmail.com ") == "john@gmail.com"
+            && MailProviders.UserFor(MailProviders.Find(MailProviders.Yandex), "ivan@yandex.ru") == "ivan" && MailProviders.UserFor(MailProviders.Find(MailProviders.Mobile139), "13800000000@139.com") == "13800000000@139.com");
         check("Mail: a server is a host name only", MailProviders.Host(" IMAP.Example.com ") == "imap.example.com" && MailProviders.Host("imap.example.com:993") is null
             && MailProviders.Host("https://imap.example.com") is null && MailProviders.Host("imap example") is null && MailProviders.Host("") is null);
         check("Mail: every service has its steps and the name of its secret", MailProviders.All.All(p => MailProviders.Steps(p).Length >= 2 && MailProviders.SecretName(p).Length > 0));
@@ -44,7 +78,7 @@ internal static class MailTests
         check("Mail: every service says what addresses it takes, and what its steps lead to",
             MailProviders.All.All(p => MailProviders.DomainNote(p).Length > 0 && MailProviders.StepsHeading(p).Length > 0)
             && MailProviders.DomainNote(MailProviders.Find(MailProviders.Qq)) == "qq.com · foxmail.com" && MailProviders.DomainNote(MailProviders.Find(MailProviders.Gmail)) == "gmail.com"
-            && MailProviders.DomainNote(MailProviders.Find(MailProviders.NetEase)) == "163.com · 126.com · yeah.net" && !MailProviders.DomainNote(MailProviders.Find(MailProviders.Exmail)).Contains('.'));
+            && MailProviders.DomainNote(MailProviders.Find(MailProviders.NetEase)) == "163.com · 126.com" && !MailProviders.DomainNote(MailProviders.Find(MailProviders.Exmail)).Contains('.'));
 
         var recognized = MailProviders.Choose(" Someone@Foxmail.com ");
         check("Mail picker: a whole address is recognized and every service stays listed",
@@ -54,9 +88,12 @@ internal static class MailTests
         check("Mail picker: an address still being typed is not yet an address", MailProviders.Choose("name@qq") is { Address: false, Match: null } && MailProviders.Choose("name@") is { Address: false }
             && MailProviders.Choose("name@qq").Shown.Count == MailProviders.All.Count - 1);
         check("Mail picker: words find services by either name and by domain",
-            MailProviders.Choose("网易").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase]) && MailProviders.Choose("netease").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase])
-            && MailProviders.Choose("126").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase]) && MailProviders.Choose("HOTMAIL").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Outlook])
-            && MailProviders.Choose("企业").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Exmail]) && MailProviders.Choose("mail").Shown.Count > 3);
+            MailProviders.Choose("网易").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase, MailProviders.NetEaseVip, MailProviders.NetEaseWork])
+            && MailProviders.Choose("netease").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase, MailProviders.NetEaseVip, MailProviders.NetEaseWork])
+            && MailProviders.Choose("126").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEase, MailProviders.NetEaseVip]) && MailProviders.Choose("HOTMAIL").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Outlook])
+            && MailProviders.Choose("腾讯").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Exmail]) && MailProviders.Choose("188").Shown.Select(p => p.Id).SequenceEqual([MailProviders.NetEaseVip])
+            && MailProviders.Choose("企业").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Exmail, MailProviders.NetEaseWork, MailProviders.Alimail, MailProviders.Mail263])
+            && MailProviders.Choose("yandex").Shown.Select(p => p.Id).SequenceEqual([MailProviders.Yandex]) && MailProviders.Choose("mail").Shown.Count > 3);
         check("Mail picker: words that find nothing leave the list empty, and nothing typed shows every service",
             MailProviders.Choose("zzz-nothing").Shown.Count == 0 && MailProviders.Choose("  ").Shown.Count == MailProviders.All.Count - 1 && MailProviders.Choose(null) is { Address: false, Match: null });
         check("Mail picker: the other mailbox is never in the list", !MailProviders.Choose("其他").Shown.Any(p => p.Id == MailProviders.Custom) && !MailProviders.Choose("imap").Shown.Any(p => p.Id == MailProviders.Custom));
