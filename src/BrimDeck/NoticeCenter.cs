@@ -406,7 +406,7 @@ internal sealed partial class NoticeCenter : IDisposable
     private NoticeMessage ListReply(NoticeMessage message)
     {
         bool all = Settings.NoticeCommandAccess;
-        var entries = NoticeEntries.Of(Hub.Notices, all, message.AppName, Settings.NoticeCodes, Shown, Awaits);
+        var entries = NoticeEntries.Of(Hub.Notices, all, message.AppName, Settings.CodesHidden, Shown, Awaits);
         return NoticeProtocol.ListPage(entries, message.Cursor, all ? NoticeScopes.All : NoticeScopes.Cli, message.EventId);
     }
 
@@ -1263,7 +1263,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (_history is not { } history || !CanSave) return;
         if (_saving) { _savePending = true; return; }
         _saving = true;
-        bool codes = Settings.NoticeCodes;
+        bool codes = Settings.CodesHidden;
         var notices = Hub.Notices.Select(n => NoticeCodes.ForHistory(n, codes).Copy()).ToList();
         var apps = Hub.KnownApps.ToList();
         long order = history.NextOrder();
@@ -1291,7 +1291,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (!_saveTimer.IsEnabled && !_savePending && !_saving) return;
         _saveTimer.Stop(); _savePending = false;
         if (_history is not { } history || !CanSave) return;
-        try { if (history.Save(Hub.Notices.Select(n => NoticeCodes.ForHistory(n, Settings.NoticeCodes)).ToList(), Hub.KnownApps)) Retire(history); }
+        try { if (history.Save(Hub.Notices.Select(n => NoticeCodes.ForHistory(n, Settings.CodesHidden)).ToList(), Hub.KnownApps)) Retire(history); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
     }
 

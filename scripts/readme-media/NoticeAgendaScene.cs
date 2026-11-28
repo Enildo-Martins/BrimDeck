@@ -104,6 +104,11 @@ internal sealed partial class Renderer
             await Shot("4-long-two-times", longer);
             await Shot("5-narrow-two-times", longer, 460, 280);
             await Shot("6-narrow-code", code, 460, 280);
+            // Recognised but not hidden (DeckSettings.NoticeCodes off): the strip shows the code itself.
+            _settings.NoticeCodes = false;
+            await Shot("6b-code-shown", code);
+            await Shot("6c-narrow-code-shown", code, 460, 280);
+            _settings.NoticeCodes = true;
             await FormShot("form-1-event", meeting, () => TimeForm(meeting));
             await FormShot("form-2-event-narrow", meeting, () => TimeForm(meeting), 460, 280);
             AddEvent(meeting);

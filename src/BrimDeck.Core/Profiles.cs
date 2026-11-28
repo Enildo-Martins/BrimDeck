@@ -79,7 +79,7 @@ public static class Profiles
         nameof(DeckSettings.Profiles), nameof(DeckSettings.CurrentProfile), nameof(DeckSettings.ReturnProfile), nameof(DeckSettings.ProfileRules),
         nameof(DeckSettings.FullscreenExceptions), nameof(DeckSettings.MouseWheelPages),
         nameof(DeckSettings.NoticeWslDistros), nameof(DeckSettings.NoticeCommandAccess), nameof(DeckSettings.NoticeStyles), nameof(DeckSettings.NoticeStaySeconds), nameof(DeckSettings.NoticeSoundVolume), nameof(DeckSettings.NoticeStripIcons), nameof(DeckSettings.NoticeStripAgents), nameof(DeckSettings.NoticeAgentsMerged),
-        nameof(DeckSettings.NoticeCodes), nameof(DeckSettings.NoticeRespectFocus), nameof(DeckSettings.NoticesPausedUntil),
+        nameof(DeckSettings.NoticeCodeCopy), nameof(DeckSettings.NoticeCodes), nameof(DeckSettings.NoticeRespectFocus), nameof(DeckSettings.NoticesPausedUntil),
         nameof(DeckSettings.NoticeHistory), nameof(DeckSettings.NoticeHistoryHours), nameof(DeckSettings.NoticeHotkey),
         nameof(DeckSettings.NoticeApps), nameof(DeckSettings.NoticeAppsListed), nameof(DeckSettings.NoticeClockUnlisted), nameof(DeckSettings.AgentWaitMinutes), nameof(DeckSettings.AgentHarnessesFound), nameof(DeckSettings.AgentApprovalsHeld), nameof(DeckSettings.AgentQuestionsHeld), nameof(DeckSettings.MailAccounts),
         nameof(DeckSettings.AgendaStripMode), nameof(DeckSettings.AgendaStripEvents), nameof(DeckSettings.AgendaStripTodos), nameof(DeckSettings.AgendaStripNote), nameof(DeckSettings.AgendaStripEventForm), nameof(DeckSettings.AgendaStripTodoForm),

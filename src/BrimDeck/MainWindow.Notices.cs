@@ -729,7 +729,7 @@ public partial class MainWindow
         var source = SelectableWords(notice.AppName + (notice.Context.Length > 0 ? " · " + notice.Context : "") + " · " + NoticeText.Relative(notice.ReceivedAt, now), 12, 17, UI.Secondary, line: true);
         who.Children.Add(TrimmedLine(source));
         // A verification code is hidden wherever the notice shows its words, and a screen reader is told so instead of hearing dots.
-        var shown = NoticeCodes.Words(notice, Settings.NoticeCodes);
+        var shown = NoticeCodes.Words(notice, Settings.CodesHidden);
         var title = SelectableWords(shown.Title.Length > 0 ? shown.Title : notice.AppName, 19, 25, UI.Primary, line: true, FontWeights.SemiBold);
         title.Margin = new Thickness(0, 2, 0, 0);
         if (shown.HasCode && notice.Title.Length > 0) AutomationProperties.SetName(title, shown.SpokenTitle);
@@ -829,7 +829,7 @@ public partial class MainWindow
     // One earlier message of the focus's conversation under its newest: its words, wrapped, and when it came on the right.
     private void AddOtherWords(Panel words, Notice other, DateTimeOffset now)
     {
-        var otherWords = NoticeCodes.Words(other, Settings.NoticeCodes);
+        var otherWords = NoticeCodes.Words(other, Settings.CodesHidden);
         if (otherWords.Body.Length == 0) return;
         var line = new DockPanel { Margin = new Thickness(0, 6, 0, 0) };
         var when = UI.Fixed(NoticeText.Relative(other.ReceivedAt, now), 11, 20, UI.Tertiary);
@@ -1144,8 +1144,8 @@ public partial class MainWindow
     // own button), and under them the other messages of the conversation, oldest first.
     private string CopyText(Notice notice, IReadOnlyList<Notice> group)
     {
-        var lines = group.Where(n => n.Body.Length > 0).OrderBy(n => n.ReceivedAt).Select(n => NoticeCodes.Words(n, Settings.NoticeCodes).Body).ToList();
-        if (lines.Count == 0) lines.Add(NoticeCodes.Words(notice, Settings.NoticeCodes).Title);
+        var lines = group.Where(n => n.Body.Length > 0).OrderBy(n => n.ReceivedAt).Select(n => NoticeCodes.Words(n, Settings.CodesHidden).Body).ToList();
+        if (lines.Count == 0) lines.Add(NoticeCodes.Words(notice, Settings.CodesHidden).Title);
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -1175,7 +1175,7 @@ public partial class MainWindow
     private static void CopyCode(Button button, string text, string label)
     {
         bool done = NoticeCodeClipboard.Copy(text);
-        string said = done ? Loc.T($"已复制，{CodeClipboardGuard.ClearAfter.TotalSeconds:0} 秒后清除", $"Copied; cleared in {CodeClipboardGuard.ClearAfter.TotalSeconds:0} s") : Loc.T("复制失败，请再点一次", "Copy failed; click again");
+        string said = done ? Loc.T("已复制", "Copied") : Loc.T("复制失败，请再点一次", "Copy failed; click again");
         void Say(string words) { if (((Border)button.Content).Child is TextBlock block) block.Text = words; AutomationProperties.SetName(button, words); }
         Say(said);
         var back = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
@@ -1470,7 +1470,7 @@ public partial class MainWindow
         // The title, the time and a line of preview; the time moves under a title it would leave too short (NoticeRowTexts).
         var texts = new NoticeRowTexts { Opacity = ShownPresent(notice) ? 1 : .78 };
         Grid.SetColumn(texts, 1); grid.Children.Add(texts);
-        var codeWords = NoticeCodes.Words(notice, Settings.NoticeCodes);
+        var codeWords = NoticeCodes.Words(notice, Settings.CodesHidden);
         var title = IslandNotice.Directed(UI.Fixed(codeWords.Title.Length > 0 ? codeWords.Title : notice.AppName, 12.5, NoticeLines.RowTitleLine, UI.Primary, FontWeights.SemiBold));
         title.TextTrimming = TextTrimming.CharacterEllipsis;
         if (codeWords.HasCode && notice.Title.Length > 0) AutomationProperties.SetName(title, codeWords.SpokenTitle);
@@ -1528,7 +1528,7 @@ public partial class MainWindow
 
     // Everything a row shows.
     private string RowKey(Notice notice, DateTimeOffset now)
-        => string.Join('\u0001', Settings.NoticeCodes, notice.Title, notice.Body, notice.AppName, notice.IconRef, notice.Picture, notice.SourcePresent, notice.Category, notice.Call,
+        => string.Join('\u0001', Settings.CodesHidden, notice.Title, notice.Body, notice.AppName, notice.IconRef, notice.Picture, notice.SourcePresent, notice.Category, notice.Call,
             NoticeClock.Live(notice.Timing, now, TimeZoneInfo.Local), NoticeText.Relative(notice.ReceivedAt, now), ConversationOf(notice), NoticeAgendaRowKey(notice, now));
 
     // The notice whose row last had the keyboard focus, to keep it there when the page is built again.

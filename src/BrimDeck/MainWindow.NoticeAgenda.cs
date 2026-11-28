@@ -33,7 +33,7 @@ public partial class MainWindow
     private bool _agendaSubscribed, _agendaRenderQueued;
 
     // What the page offers for a notice at a moment: its read with the past times dropped, the times not added yet, what it added,
-    // and its verification code (hidden on the page, so it can be copied from the strip).
+    // and its verification code to copy from the strip.
     private sealed record NoticeOffer(NoticeAgendaRead Open, IReadOnlyList<NoticeAgendaTime> NotAdded, AgendaFromNotice? Added, VerificationCodeHit? Code)
     {
         public bool Todo => Open.Kind == NoticeAgendaKind.Text && Added is not { Any: true };
@@ -93,7 +93,7 @@ public partial class MainWindow
 
     private NoticeOffer OfferOf(Notice notice, DateTime now)
     {
-        var code = NoticeCodes.Words(notice, Settings.NoticeCodes).Hit;
+        var code = NoticeCodes.Code(notice, Settings.NoticeCodeCopy);
         var read = AgendaRead(notice);
         // A strip the user closed is not offered again (StripClose); the verification code still is. A planner reminder is about an
         // event the planner has already.
@@ -108,7 +108,7 @@ public partial class MainWindow
     {
         var offer = OfferOf(notice, DateTime.Now);
         var (item, todo) = offer.Added is { } added ? NoticeAgenda.Latest(added) : (null, null);
-        return string.Join('\u0002', offer.Code is not null, offer.Open.Kind, offer.Todo,
+        return string.Join('\u0002', offer.Code is not null, Settings.CodesHidden, offer.Open.Kind, offer.Todo,
             string.Join(',', offer.Open.Times.Select(time => time.Moment.Start.Ticks + (offer.Added is { } from && NoticeAgenda.Added(time.Moment, from) is not null ? "+" : ""))),
             offer.NotAdded.FirstOrDefault()?.Moment.Start.Ticks, item?.Id, item?.Title, item?.Start, item?.End, item?.AllDay, todo?.Id, todo?.Day);
     }
@@ -211,20 +211,20 @@ public partial class MainWindow
         return frame;
     }
 
-    // The code, hidden, and how long it stays on the clipboard once copied (CodeClipboardGuard); a click copies it.
+    // The code (dots while codes are hidden); a click copies it.
     private FrameworkElement CodeStrip(VerificationCodeHit code)
     {
         var (frame, texts, actions) = StripFrame(StripGlyph(KeyIcon, 16, UI.Accent, keyHole: true));
         var line = StripLine(12.5, 18, UI.Primary, FontWeights.SemiBold);
-        line.Inlines.Add(new Run(Loc.T("验证码", "Code")));
-        int dots = Math.Clamp(code.Code.Count(char.IsLetterOrDigit), 4, 8);
-        var hidden = new Run(" " + new string('•', dots)) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontWeight = FontWeights.Normal };
+        string named = Loc.T("验证码", "Code");
+        var label = new Run(named);
+        line.Inlines.Add(label);
+        bool masked = Settings.CodesHidden;
+        string shown = " " + (masked ? new string('•', Math.Clamp(code.Code.Count(char.IsLetterOrDigit), 4, 8)) : code.CopyText);
+        var hidden = new Run(shown) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontWeight = masked ? FontWeights.Normal : FontWeights.SemiBold };
         line.Inlines.Add(hidden);
-        AutomationProperties.SetName(line, Loc.T("验证码（已隐藏）", "Verification code (hidden)"));
+        if (masked) AutomationProperties.SetName(line, Loc.T("验证码（已隐藏）", "Verification code (hidden)"));
         texts.Children.Add(line);
-        double seconds = CodeClipboardGuard.ClearAfter.TotalSeconds;
-        var detail = StripDetail(Loc.T($"复制后 {seconds:0} 秒从剪贴板清除", $"Cleared from the clipboard {seconds:0} s after copying"));
-        texts.Children.Add(detail);
         string full = Loc.T("复制验证码", "Copy code"), shortName = Loc.T("复制", "Copy");
         bool compact = false;
         Button? copy = null;
@@ -234,9 +234,9 @@ public partial class MainWindow
         FitStrip(frame, narrow =>
         {
             compact = narrow;
-            // Narrow, the dots give way to the button's word.
-            hidden.Text = narrow ? "" : " " + new string('•', dots);
-            detail.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+            // Narrow, the dots give way to the button's word; a code that is shown stays whole, without the word before it.
+            hidden.Text = narrow ? (masked ? "" : code.CopyText) : shown;
+            label.Text = narrow && !masked ? "" : named;
             SetStripButtonText(copy, narrow ? shortName : full, narrow);
         });
         return frame;

@@ -38,9 +38,11 @@ public sealed partial class SettingsWindow
         _noticeStatusLines.Clear();
         NoticeIslandOffRow();
         SectionTitle(Loc.T("通用", "General"));
-        Group(Toggle(Loc.T("遮住验证码", "Hide verification codes"), S.NoticeCodes, value => Change(s => s.NoticeCodes = value),
-                help: Loc.T("识别通知里的验证码，用圆点遮住，并在通知页提供“复制验证码”按钮。复制 60 秒后自动清除剪贴板。",
-                    "Recognizes a verification code in a notice, hides it with dots and offers a \"Copy code\" button on the notices page. The clipboard is cleared 60 seconds after copying.")));
+        Group(Toggle(Loc.T("识别验证码", "Recognize verification codes"), S.NoticeCodeCopy, value => { Change(s => s.NoticeCodeCopy = value); ShowPage(NoticesSettingsPage); },
+                help: Loc.T("识别通知里的验证码，在岛上和通知页提供“复制验证码”按钮。",
+                    "Recognizes a verification code in a notice and offers a \"Copy code\" button on the island and the notices page.")),
+            Toggle(Loc.T("遮住验证码", "Hide verification codes"), S.NoticeCodes, value => Change(s => s.NoticeCodes = value), enabled: S.NoticeCodeCopy,
+                help: Loc.T("用圆点遮住识别到的验证码，只能用按钮复制。", "Hides a recognized code with dots; it can only be copied with the button.")));
         foreach (var level in Levels)
         {
             var test = ActionButton(Loc.T("试一下", "Try it"), () => center.SendTest(level));

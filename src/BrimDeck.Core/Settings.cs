@@ -939,9 +939,13 @@ public sealed class DeckSettings
     // The sessions' icons and the applications' icons stack in one group, the one that most needs the user in front, with one
     // word or number after it; off, two groups side by side, each with its own words.
     public bool NoticeAgentsMerged { get; set; }
-    // Recognises a verification code in a notice, hides it wherever the notice is shown and offers a button that copies it (see
-    // NoticeCodes). Off by default: it reads the notices' words and, on a click, writes the clipboard.
+    // Recognises a verification code in a notice and offers a button that copies it, on the island and on the notices page (see
+    // NoticeCodes). On by default: the words are read on this machine only, and only a click writes the clipboard.
+    public bool NoticeCodeCopy { get; set; } = true;
+    // With NoticeCodeCopy on, the code is also hidden behind dots wherever the notice is shown. Off by default.
     public bool NoticeCodes { get; set; }
+    // Whether a recognised code is hidden: both switches on.
+    [JsonIgnore] public bool CodesHidden => NoticeCodeCopy && NoticeCodes;
     // Holds notices back during a Windows focus session or presentation mode.
     public bool NoticeRespectFocus { get; set; } = true;
     // Notices are held back until this time (BrimDeck's own pause); null when not paused.

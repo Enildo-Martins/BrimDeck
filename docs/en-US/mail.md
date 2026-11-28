@@ -4,7 +4,7 @@ With a mailbox connected, BrimDeck sends a notice when new mail arrives:
 
 - The notice shows the sender, the subject and the start of the text, on the island and on the notices page like any other notice.
 - It carries the mail service's icon; mail from an "Other mailbox" shows an envelope, under the domain of its address (company.com, for example).
-- A verification code in the mail can be copied with the "Copy code" button (turn on Settings › Notices › How notices show › Hide verification codes).
+- A verification code in the mail can be copied with the "Copy code" button (Settings › Notices › How notices show › Recognize verification codes, on by default).
 - "Open mailbox" opens the mailbox's website in the browser.
 
 If you already use a mail app such as Outlook, Foxmail or Thunderbird, or have turned on notifications for webmail in the browser, you do not need to connect a mailbox: those Windows notifications already show on the notices page (see [Notices](notices.md)). Connecting a mailbox is for when you would rather not keep a mail app running.

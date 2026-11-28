@@ -1013,7 +1013,7 @@ internal sealed partial class IslandNotice : Window
             return (NoticeText.Count(count), Loc.T("在 BrimDeck 安静期间收到", "Arrived while BrimDeck kept quiet"));
         if (Track is { } track) return (track.Title, track.Artist);
         if (Notice is not { } notice) return ("", "");
-        var (title, summary) = NoticeText.Presented(notice, !Settings.NoticeCodes ? CodeMask.Off : spoken ? CodeMask.Spoken : CodeMask.Dots);
+        var (title, summary) = NoticeText.Presented(notice, !Settings.CodesHidden ? CodeMask.Off : spoken ? CodeMask.Spoken : CodeMask.Dots);
         if (NoticeClock.Live(notice.Timing, DateTimeOffset.UtcNow, TimeZoneInfo.Local) is { } live) summary = live;
         if (title.Length == 0) title = notice.AppName;
         if (_item is { Count: > 1 } item) summary = (summary.Length > 0 ? summary + " · " : "") + NoticeText.Count(item.Count);
@@ -1059,7 +1059,7 @@ internal sealed partial class IslandNotice : Window
         line.Inlines.Add(new Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(_look.Primary) });
         if (summary.Length > 0) line.Inlines.Add(new Run("  " + summary) { Foreground = UI.Brush(_look.Secondary), FontSize = 12 * scale });
         Directed(line, title + summary);
-        var (said, saidSummary) = Settings.NoticeCodes ? Texts(spoken: true) : (title, summary);
+        var (said, saidSummary) = Settings.CodesHidden ? Texts(spoken: true) : (title, summary);
         string spoken = (Notice?.AppName is { Length: > 0 } app ? app + ": " : "") + (saidSummary.Length > 0 ? said + ", " + saidSummary : said);
         AutomationProperties.SetName(line, spoken);
         AutomationProperties.SetLiveSetting(line, AutomationLiveSetting.Polite);
@@ -1124,7 +1124,7 @@ internal sealed partial class IslandNotice : Window
     private double BuildButtons(double scale, double inset, double available)
     {
         if (_item is not { Kind: AttentionKind.Notice } || Notice is not { } notice || !NoticeActions.OnIsland(Settings.ClickToExpand, Settings.OpenDelay, Form, _part is not null)) return 0;
-        bool hasCode = NoticeCodes.Words(notice, Settings.NoticeCodes).Hit is not null;
+        bool hasCode = NoticeCodes.Code(notice, Settings.NoticeCodeCopy) is not null;
         var picked = NoticeActions.Pick(Center.Buttons(notice), hasCode, Center.CanOpen(notice));
         if (picked.Count == 0) return 0;
         double height = Math.Round(Math.Min(22 * scale, Math.Max(12, _island.Height - 8 * scale))), gap = Math.Round(6 * scale), side = Math.Round(9 * scale);
@@ -1202,7 +1202,7 @@ internal sealed partial class IslandNotice : Window
                     break;
                 case NoticeActions.ButtonKind.CopyCode:
                     // Only this click puts the code on the clipboard, as the notices page's button does.
-                    if (NoticeCodes.Words(notice, Settings.NoticeCodes).Hit is { } code && NoticeCodeClipboard.Copy(code.CopyText)) { Center.Hub.MarkViewed(notice.Id); Center.Withdraw(notice.Id); }
+                    if (NoticeCodes.Code(notice, Settings.NoticeCodeCopy) is { } code && NoticeCodeClipboard.Copy(code.CopyText)) { Center.Hub.MarkViewed(notice.Id); Center.Withdraw(notice.Id); }
                     break;
                 case NoticeActions.ButtonKind.OpenApp:
                     bool opened = await Center.OpenAsync(notice);
