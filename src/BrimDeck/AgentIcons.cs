@@ -12,10 +12,10 @@ namespace BrimDeck;
 //
 // A tool that may be installed as a command line alone has its icon built in, since its program carries none of its own (the
 // Codex and Antigravity CLIs carry none, OpenCode's and MiMo Code's carry the Bun runtime's, checked 2026-11-28). The Qoder CLIs
-// and CodeAgent carry their own and need none. Where the built-in icons come from (2026-11-28): Claude and Antigravity, their
-// installed applications; Codex, the icon of openai.com (the mark on its white plate: the Codex app's own is a white mark alone,
-// which a light theme's plate would hide); Cursor, the dark icon of its site (icon-192x192.png, as its app shows it; not the
-// light one); OpenCode and Command Code, the icons of their official sites; Kimi Code, the
+// and CodeAgent carry their own and need none. Where the built-in icons come from (2026-11-28): Claude, Antigravity and Cursor,
+// their installed applications (Cursor's resources\app\resources\win32\code.ico, the rounded dark square its program shows; the
+// dark icon of its site draws the cube smaller); Codex, the icon of openai.com (the mark on its white plate: the Codex app's own
+// is a white mark alone, which a light theme's plate would hide); OpenCode and Command Code, the icons of their official sites; Kimi Code, the
 // logo in its official repository (MoonshotAI/kimi-code). MiMo Code publishes no square icon, only the wide "Xiaomi MiMo"
 // wordmark, which is not cut down into one: without its desktop application it shows its letter.
 internal static class AgentIcons
