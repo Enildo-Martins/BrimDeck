@@ -202,6 +202,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("notice-call")) await NoticeCallScene();
             // The notices' "Apps" settings page in each state, and the menu that adds an app from the notice history; for checking.
             if (scenes.Contains("notice-apps")) await NoticeAppsScene();
+            // The notices' "通用" page and the group titles' spacing on several pages; for checking.
+            if (scenes.Contains("notice-general-check")) await NoticeGeneralCheckScene();
             // The windows that ask before DingTalk's and WeChat's messages are read, beside NetEase's full control; for checking.
             if (scenes.Contains("chat-read")) await ChatReadScene();
             // What one frame of dragging the panel's edges costs on the notices page, beside the system monitor; for checking.

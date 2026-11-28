@@ -74,14 +74,14 @@ public sealed partial class SettingsWindow
     private void OtherAppsSection(NoticeCenter center)
     {
         var add = AddAppButton(Loc.T("添加应用", "Add app"), AddNoticeAppMenu, Loc.T("添加应用", "Add app"));
-        SectionTitle(Loc.T("其他应用", "Other apps"), add, () => Loc.T("通知开启时，BrimDeck 接收所有应用发送的 Windows 通知，并按“提示方式”中的设置在岛上提示。不发送 Windows 通知的应用不会在岛上提示。\n添加应用后，可以单独关闭它的岛上提示、接收或系统横幅；移除后恢复默认设置。",
-            "While notices are on, BrimDeck receives the Windows notifications every app sends and shows them on the island as How notices show sets. An app that sends no Windows notifications does not show on the island.\nOnce added, an app can be kept off the island, stop being received or have its system banner switched; removing it goes back to the default settings."));
+        SectionTitle(Loc.T("其他应用", "Other apps"), add, () => Loc.T("通知开启时，BrimDeck 接收所有应用发送的 Windows 通知，并按“通知 › 通用”中的设置在岛上提示。不发送 Windows 通知的应用不会在岛上提示。\n添加应用后，可以单独关闭它的岛上提示、接收或系统横幅；移除后恢复默认设置。",
+            "While notices are on, BrimDeck receives the Windows notifications every app sends and shows them on the island as Notices › General sets. An app that sends no Windows notifications does not show on the island.\nOnce added, an app can be kept off the island, stop being received or have its system banner switched; removing it goes back to the default settings."));
         var listed = S.NoticeApps.Where(rule => NoticeKeys.OnAppList(rule.Key) && !IsCommonApp(rule.Key)).ToList();
         var rows = new List<FrameworkElement>();
         if (listed.Count == 0)
         {
-            var none = TextLine(Loc.T("其他应用发送的 Windows 通知都会接收，并按“提示方式”中的设置显示。要单独关闭或调整某个应用，请点击“添加应用”。",
-                "The Windows notifications other apps send are all received and show as How notices show sets. To turn one off or set it apart, click Add app."), 12, TextSecondary);
+            var none = TextLine(Loc.T("其他应用发送的 Windows 通知都会接收，并按“通知 › 通用”中的设置显示。要单独关闭或调整某个应用，请点击“添加应用”。",
+                "The Windows notifications other apps send are all received and show as Notices › General sets. To turn one off or set it apart, click Add app."), 12, TextSecondary);
             none.TextWrapping = TextWrapping.Wrap;
             rows.Add(new Border { Child = none, Padding = new Thickness(0, 13, 0, 13) });
         }
@@ -160,7 +160,7 @@ public sealed partial class SettingsWindow
         void Flip() { if (!_noticeAppsOpen.Remove(key)) _noticeAppsOpen.Add(key); ShowPage(_page); }
         var title = TextLine(name, 13, receives ? TextPrimary : TextSecondary); title.TextTrimming = TextTrimming.CharacterEllipsis; title.VerticalAlignment = VerticalAlignment.Center; title.ToolTip = name;
         var heading = new DockPanel { LastChildFill = false };
-        var arrow = ChevronButton((common is null ? Loc.T("单独设置样子：", "Own looks: ") : Loc.T("展开：", "Open: ")) + name, Flip);
+        var arrow = ChevronButton((common is null ? Loc.T("单独设置样式：", "Own looks: ") : Loc.T("展开：", "Open: ")) + name, Flip);
         PointArrow(arrow, open); arrow.Margin = new Thickness(2, 0, 0, 0);
         title.MaxWidth = 200;
         heading.Children.Add(title); heading.Children.Add(arrow);
@@ -209,7 +209,7 @@ public sealed partial class SettingsWindow
         if (!S.NoticeReceives(key)) return (Joined(Loc.T("已关闭接收", "Receiving is off")), false);
         if (appId.Length > 0 && NoticeTimeSources.ForApp(appId) is { Role: NoticeTimeRole.Clock }) return (Loc.T("闹钟、计时器结束", "Alarms and finished timers"), false);
         if (key.StartsWith("flash:", StringComparison.Ordinal)) return (Loc.T("任务栏图标闪烁时提示“有新消息”", "\"New message\" when its taskbar button flashes"), false);
-        if (rule?.Styles is not null) return (Joined(Loc.T("已单独设置样子", "Has its own looks")), false);
+        if (rule?.Styles is not null) return (Joined(Loc.T("已单独设置样式", "Has its own looks")), false);
         return (last, false);
     }
 
