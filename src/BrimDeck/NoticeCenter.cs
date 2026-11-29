@@ -880,9 +880,11 @@ internal sealed partial class NoticeCenter : IDisposable
         if (notice.Origin == NoticeOrigin.Windows)
         {
             if (notice.AppId.Length == 0) return false;
-            // Opening leads to the notice's own conversation, by what a click on its toast does (WindowsNoticeSource.Remember keeps
-            // it for a toast its sender withdrew). Where there is none or it is not supported, the application alone is opened (LaunchAsync).
-            WindowsNoticeSource.Replay? replay = ToastActivation.NotificationId(notice.InstanceKey, notice.AppId) is { } id ? new WindowsNoticeSource.Replay(id) : null;
+            // Opening leads to the notice's own conversation, by what a click on its toast does: the toast as Windows still holds
+            // it, else as the notice kept it (Notice.Launch: its sender withdrew the toast, or BrimDeck restarted). Where there is
+            // none or it is not supported, the application alone is opened (LaunchAsync).
+            uint? id = ToastActivation.NotificationId(notice.InstanceKey, notice.AppId);
+            WindowsNoticeSource.Replay? replay = id is not null || notice.Launch is not null ? new WindowsNoticeSource.Replay(id, notice.Launch) : null;
             return await _windows.LaunchAsync(notice.AppId, replay);
         }
         if (notice.Actions.Any(action => action.Key == "default")) return Invoke(notice, "default");

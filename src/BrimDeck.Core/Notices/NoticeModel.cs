@@ -108,6 +108,9 @@ public sealed record NoticeInput
     public IReadOnlyList<BrimDeck.Protocol.NoticeQuestion> Questions { get; init; } = [];
     // A command or a path it is about (NoticeMessage.Code), shown as code.
     public string Code { get; init; } = "";
+    // What a click on the Windows toast does (its launch and activationType, ToastActivation.Kept), read as it arrives; null for
+    // every other notice. Set by WindowsNoticeSource; never taken from a sender.
+    public ToastLaunch? Launch { get; init; }
 }
 
 // A notice BrimDeck keeps. Id is BrimDeck's own; Revision counts updates, so a view can tell a changed notice apart.
@@ -167,6 +170,10 @@ public sealed class Notice
     // NoticeInput.Questions: answered only while the sender waits, so not saved either.
     [JsonIgnore] public IReadOnlyList<BrimDeck.Protocol.NoticeQuestion> Questions { get; set; } = [];
     public string Code { get; set; } = "";
+    // NoticeInput.Launch, saved with the notice: opening it leads to its conversation after its sender withdrew the toast (QQ
+    // keeps few of its notifications in the notification center) and after BrimDeck restarted. The saved notices are encrypted
+    // (NoticeHistory) and hold the notice's words already; the link names no more than they do. An older BrimDeck skips it.
+    public ToastLaunch? Launch { get; set; }
     [JsonIgnore] public bool HasProgress => Progress is not null;
     [JsonIgnore] public NoticeTimeKind TimeKind => Timing?.Kind ?? NoticeTimeKind.None;
     public Notice Copy() { var copy = (Notice)MemberwiseClone(); copy.Actions = [.. Actions]; copy.Timing = Timing?.Copy(); return copy; }
