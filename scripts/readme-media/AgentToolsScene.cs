@@ -43,6 +43,8 @@ internal sealed partial class Renderer
         await Shot("agent-tools-off", all, none, [], 1500, tips: true);
         var mixed = On("claude", "codex", "antigravity", "qoder", "opencode", "commandcode", "trae", "zcode");
         await Shot("agent-tools-mixed", all, mixed, ["claude", "antigravity", "qoder", "commandcode", "zcode"], 1500, approvals: ["qoder", "commandcode"], questions: ["commandcode"]);
+        // Every tool on, as on a computer with all of them: "Connected", "No session yet" and the steps left side by side, the words of each status ending at the same place.
+        await Shot("agent-tools-on", all, On(all), ["claude", "antigravity", "codeagent", "workbuddy"], 1500);
         await Shot("agent-tools-two", ["claude", "cursor"], On("claude", "cursor"), ["claude", "cursor"], 560);
         await Shot("agent-tools-steps-two", ["claude", "trae"], On("claude", "trae"), ["claude"], 640, flyout: "trae");
         await Shot("agent-tools-steps-one", ["claude", "codex"], On("claude", "codex"), ["claude"], 640, flyout: "codex");

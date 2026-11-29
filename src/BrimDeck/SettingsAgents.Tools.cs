@@ -301,7 +301,8 @@ public sealed partial class SettingsWindow
         ? new Ellipse { Width = 7, Height = 7, Fill = UI.Brush(color) }
         : new Ellipse { Width = 7, Height = 7, Stroke = UI.Brush(color), StrokeThickness = 1.5, Fill = Brushes.Transparent };
 
-    // The small downward arrow after a choice's or a status's words, drawn in a fixed 9 DIP box by its center.
+    // The small downward arrow after a choice's or a status's words, drawn in a fixed 9 DIP box by its center (StatusLabel keeps
+    // a box of this size empty where a status has no arrow).
     private static FrameworkElement SmallChevron(string color)
     {
         var path = Stroke("M 1.5,3 L 4.5,6 L 7.5,3", 9, 9, color); path.StrokeThickness = 1.3;
@@ -367,10 +368,12 @@ public sealed partial class SettingsWindow
         return (holder, card);
     }
 
+    // A status without a card keeps the arrow's room empty, so that every status's words end at the same place, the arrows
+    // standing in a column of their own after them.
     private FrameworkElement StatusLabel(string words, Ellipse dot, string color, FrameworkElement? arrow)
     {
         var text = TextLine(words, 11.5, color);
-        var mark = new AgentMark(new StepLine(dot, text, 6), dot, arrow, 5, hang: false) { VerticalAlignment = VerticalAlignment.Center };
+        var mark = new AgentMark(new StepLine(dot, text, 6), dot, arrow ?? new Border { Width = 9, Height = 9 }, 5, hang: false) { VerticalAlignment = VerticalAlignment.Center };
         if (arrow is null) AutomationProperties.SetName(mark, words);
         return mark;
     }
