@@ -215,9 +215,9 @@ public partial class MainWindow
         WeatherCityButton.MaxWidth = room;
         // 按钮里除名字之外还占着左右内边距、定位标和右侧箭头，名字只能用剩下的那一段。
         double textRoom = room - glyphRoom;
-        string full = _weatherView.CityLabel;
-        double width = TextWidth(full, WeatherCityLabel.FontSize, FontWeights.Normal, WeatherCityLabel.FontFamily);
-        WeatherCityLabel.Text = width <= textRoom ? full : width <= textRoom + 17 ? _weatherView.CityLabelShort : "";
+        double Measure(string text) => TextWidth(text, WeatherCityLabel.FontSize, FontWeights.Normal, WeatherCityLabel.FontFamily);
+        string full = _weatherView.CityLabel, shortName = _weatherView.CityLabelShort;
+        WeatherCityLabel.Text = Measure(full) <= textRoom ? full : Measure(shortName) <= textRoom ? shortName : "";
     }
 
     // 定位标与摘要的地点行用同一份几何：这里只负责缩到工具栏的字号，描边跟随按钮的前景色。

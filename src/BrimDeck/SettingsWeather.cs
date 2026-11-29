@@ -135,6 +135,7 @@ public sealed partial class SettingsWindow
                 var local = await WeatherData.LocateAsync(state.Schedule, lifetime.Token);
                 if (!active || version != locationVersion || local is null || source != state.Schedule.SourceFor(null)) return;
                 state.LocatedCity = local;
+                WeatherLive.Located(local);
                 autoName = local.Name;
                 Fill();
                 FillCollapsedPreview();

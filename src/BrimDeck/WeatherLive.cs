@@ -38,11 +38,13 @@ internal sealed class WeatherLive
     internal static event Action? PreviewChanged;
 
     // 设置页的收起态预览只读这份缓存：城市与来源一致、且没过收起面板的过期线才可用。
-    // city 为空表示自动定位，缓存自带的城市就是上次验证过的定位身份，本次定位失败也能继续用。
+    // city 为空表示自动定位，用最近一次定位成功的城市比对；详情请求改写 _recent 不会串到别的城市。
     internal static Reading? Preview(City? city, string source)
     {
         Restore();
-        if (_recent is not { } recent || recent.Source != source || (city is not null && recent.City != city)) return null;
+        if (_recent is not { } recent || recent.Source != source) return null;
+        var identity = city ?? _lastLocation?.City;
+        if (identity is null || recent.City != identity) return null;
         var limit = TimeSpan.FromMinutes(source == "hefeng" ? 20 : 30);
         return DateTimeOffset.UtcNow - recent.Value.At >= limit ? null : recent.Value;
     }
