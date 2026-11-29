@@ -25,7 +25,7 @@ public static class Gs3104T
     public const int Page = 0xFFB5;
 
     // The level query: the output report, report id first, echoed back with the level in byte 3.
-    public static byte[] Request() => [0xB5, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+    public static byte[] Request() => new byte[] { 0xB5, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
 
     // The answer: [0xB5, 0x01, flags, percent, ...]. Percent 0 is the asleep marker (the level the firmware caches while
     // the keyboard sleeps), over 100 does not happen; both go back as "no answer", never as a level. No charge bit.
@@ -42,22 +42,29 @@ public static class Gs3104T
         => shape.Vendor == Vendor && shape.Product == Product && UsagePages.Is(shape.UsagePage, Page)
             && shape.Usage == 0x0001 && shape.InputLength == 8 && shape.OutputLength == 8;
 
-    public static IEnumerable<BrandFamily> Families =>
-    [
-        new("GANSS GS3104T", Takes, _ =>
-        [
-            new BrandWay("gs3104t.battery", WayTransport.Output, Request(), Battery)
-            {
-                TimeoutMs = 1000,
-                // One query per read, no immediate second one: the receiver answers only while the keyboard is awake, and
-                // when it is asleep the request simply times out — a retry inside the same pass would send the frame twice
-                // within one MinIntervalMs window (CodeRabbit's note on PR #421).
-                Attempts = 1,
-                // The keyboard is asked at most once in half a minute; between, the last level stands (the link is a 2.4 GHz
-                // one and the firmware caches the level anyway, so asking more often buys nothing).
-                MinIntervalMs = 30_000,
-            },
-        ])
-        { Kind = _ => DeviceKind.Keyboard, Prefix = "gs3104t", DisplayName = _ => "GS3104T (2.4G)" },
-    ];
+    // Explicit arrays and named methods instead of collection expressions and lambdas: a collection expression
+    // targeting IEnumerable<T> emits a private helper type (<>z__ReadOnlySingleElementList`1) and a lambda emits a
+    // display class (<>c) with compiler-generated methods, all inside this assembly — any tool that copies the type
+    // into another assembly would leave them behind and the copied type would fail at runtime. Named static methods
+    // and plain arrays carry everything with the type itself.
+    private static BrandWay Way() => new BrandWay("gs3104t.battery", WayTransport.Output, Request(), Battery)
+    {
+        TimeoutMs = 1000,
+        // One query per read, no immediate second one: the receiver answers only while the keyboard is awake, and
+        // when it is asleep the request simply times out — a retry inside the same pass would send the frame twice
+        // within one MinIntervalMs window (CodeRabbit's note on PR #421).
+        Attempts = 1,
+        // The keyboard is asked at most once in half a minute; between, the last level stands (the link is a 2.4 GHz
+        // one and the firmware caches the level anyway, so asking more often buys nothing).
+        MinIntervalMs = 30_000,
+    };
+
+    private static BrandFamily Family() => new BrandFamily("GANSS GS3104T", Takes, WaysOf)
+    { Kind = KindOf, Prefix = "gs3104t", DisplayName = DisplayNameOf };
+
+    private static BrandWay[] WaysOf(HidShape _) => new BrandWay[] { Way() };
+    private static DeviceKind? KindOf(HidShape _) => DeviceKind.Keyboard;
+    private static string? DisplayNameOf(HidShape _) => "GS3104T (2.4G)";
+
+    public static IEnumerable<BrandFamily> Families => new BrandFamily[] { Family() };
 }
