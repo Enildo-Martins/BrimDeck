@@ -171,10 +171,10 @@ internal sealed class WeatherLive
             if (city is not null && source?.CanServe(city, settings) == true)
             {
                 var app = System.Windows.Application.Current as App;
-                bool warnings = app?.Settings.NoticesEnabled == true && source.Info.Domains.Contains(WeatherDomain.Warning);
+                bool warnings = app?.Settings.NoticesEnabled == true && settings.WarningsEnabled(_selection.City) && source.Info.Domains.Contains(WeatherDomain.Warning);
                 var part = await source.FetchAsync(city, settings, warnings ? [WeatherDomain.Current, WeatherDomain.Warning] : [WeatherDomain.Current], request.Token);
                 request.Token.ThrowIfCancellationRequested();
-                if (app is not null && part?.Warnings is { } alerts) WeatherNotices.PostWarnings(app, city, alerts);
+                if (app is not null && part?.Warnings is { } alerts) WeatherNotices.PostWarnings(app, city, _selection.City, alerts);
                 if (part?.Current is { Temperature: double temp } current && double.IsFinite(temp))
                 {
                     var at = current.ObservedAt ?? now;

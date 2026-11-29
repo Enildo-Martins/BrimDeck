@@ -44,7 +44,7 @@ public sealed partial class SettingsWindow
         Grid CityGrid()
         {
             var grid=new Grid();
-            foreach(double width in new[]{24.0,12.0,0.0,16.0,48.0,12.0,68.0,14.0,132.0,12.0,28.0})
+            foreach(double width in new[]{24.0,12.0,0.0,16.0,(Loc.IsEnglish ? 98.0 : 74.0),6.0,(Loc.IsEnglish ? 72.0 : 40.0),14.0,112.0,8.0,66.0,4.0,28.0})
                 grid.ColumnDefinitions.Add(new ColumnDefinition {Width=width==0 ? new GridLength(1,GridUnitType.Star) : new GridLength(width)});
             return grid;
         }
@@ -88,11 +88,26 @@ public sealed partial class SettingsWindow
                 var title=TextLine(name,13,TextPrimary,FontWeights.SemiBold);title.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(title);
                 if(subtitle is not null){var detail=TextLine(subtitle,11,TextSecondary);detail.TextTrimming=TextTrimming.CharacterEllipsis;labels.Children.Add(detail);}
                 Grid.SetColumn(labels,2);grid.Children.Add(labels);
-                var glyph=new WeatherGlyph(code,day) {Width=30,Height=30,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,IsHitTestVisible=false};
-                Grid.SetColumn(glyph,4);grid.Children.Add(glyph);
-                var temperatureLabel=TextLine(temperature ?? "",14,TextPrimary,FontWeights.SemiBold);
-                temperatureLabel.HorizontalAlignment=HorizontalAlignment.Right;temperatureLabel.VerticalAlignment=VerticalAlignment.Center;temperatureLabel.Margin=new Thickness(0,0,8,0);
-                Grid.SetColumn(temperatureLabel,6);grid.Children.Add(temperatureLabel);
+                var conditions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                if (code >= 0)
+                {
+                    conditions.Children.Add(new WeatherGlyph(code, day) { Width = 24, Height = 24, IsHitTestVisible = false });
+                    string description = code == 0 && !day ? Loc.T("晴", "Clear") : WeatherVisuals.Condition(code);
+                    var label = TextLine(description, 12, TextPrimary);
+                    label.MaxWidth = Loc.IsEnglish ? 70 : 46;
+                    label.TextWrapping = TextWrapping.NoWrap;
+                    label.TextTrimming = TextTrimming.CharacterEllipsis;
+                    label.VerticalAlignment = VerticalAlignment.Center;
+                    label.Margin = new Thickness(4, 0, 0, 0);
+                    label.ToolTip = description;
+                    conditions.Children.Add(label);
+                }
+                var temperatureLabel = TextLine(temperature ?? "--", 14, TextPrimary, FontWeights.SemiBold);
+                temperatureLabel.HorizontalAlignment = HorizontalAlignment.Center;
+                temperatureLabel.VerticalAlignment = VerticalAlignment.Center;
+                Grid.SetColumn(temperatureLabel, 6);
+                grid.Children.Add(temperatureLabel);
+                Grid.SetColumn(conditions, 4); grid.Children.Add(conditions);
                 var picker=new ComboBox {Width=108,Height=28,FontSize=11,Margin=new Thickness(0),HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center,Style=(Style)FindResource("SettingsCombo"),
                     ItemsSource=sources.Select(source=>source.Info.Name).ToArray(),SelectedIndex=Array.FindIndex(sources,source=>source.Info.Id==state.Schedule.SourceFor(city))};
                 PopupMotion.Attach(picker);
@@ -104,13 +119,29 @@ public sealed partial class SettingsWindow
                     _=RefreshCityWeatherAsync(city);
                 };
                 Grid.SetColumn(picker,8);grid.Children.Add(picker);
+                bool supportsWarnings = WeatherSources.Find(state.Schedule.SourceFor(city))?.Info.Domains.Contains(WeatherDomain.Warning) == true;
+                var warningToggle = NoticeToggle(name + " · " + Loc.T("预警通知", "Alert notifications"),
+                    supportsWarnings && state.Schedule.WarningsEnabled(city), enabled =>
+                    {
+                        var key = city?.StorageKey() ?? "auto";
+                        if (enabled) state.Schedule.MutedWarningCities.Remove(key);
+                        else state.Schedule.MutedWarningCities.Add(key);
+                        Save();
+                    }, supportsWarnings);
+                warningToggle.Padding = new Thickness(0);
+                warningToggle.HorizontalAlignment = HorizontalAlignment.Center;
+                if (!supportsWarnings) {
+                    warningToggle.ToolTip = Loc.T("当前数据源不提供天气预警", "This source does not provide weather alerts");
+                    ToolTipService.SetShowOnDisabled(warningToggle, true);
+                }
+                Grid.SetColumn(warningToggle,10);grid.Children.Add(warningToggle);
                 if(city is not null){
                     var remove=new Button {Style=(Style)FindResource("SettingsGlyphButton"),ToolTip=Loc.T("删除城市","Remove city"),Width=22,Height=24,Padding=new Thickness(0),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,0,10,0)};
                     var cross=Stroke("M 0,0 L 8,8 M 8,0 L 0,8",8,8,TextSecondary);
                     cross.SetBinding(Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});
                     remove.Content=cross;
                     remove.Click+=(_,_)=>{int at=state.Cities.IndexOf(city);if(at<0)return;state.Cities.RemoveAt(at);if(fetchCts.TryGetValue(city,out var dropped)){dropped.Cancel();dropped.Dispose();fetchCts.Remove(city);}if(state.Selected==at)state.Selected=-1;else if(state.Selected>at)state.Selected--;Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();UpdateAdd();};
-                    Grid.SetColumn(remove,10);grid.Children.Add(remove);
+                    Grid.SetColumn(remove,12);grid.Children.Add(remove);
                 }
                 void Select(){state.Selected=city is null ? -1 : state.Cities.IndexOf(city);Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();}
                 var frame=new Border {Child=grid,Height=cityRowHeight,Tag=city,RenderTransform=new TranslateTransform(),
@@ -121,7 +152,7 @@ public sealed partial class SettingsWindow
                 frame.KeyDown += (_, e) => { if (frame.IsKeyboardFocused && e.Key is Key.Enter or Key.Space) { Select(); e.Handled = true; } };
                 frame.MouseLeftButtonUp+=(_,e)=>{
                     bool overGrip=grid.Children.OfType<GripHandle>().Any(handle=>handle.IsMouseOver);
-                    if(!picker.IsMouseOver && !overGrip && e.OriginalSource is not Button)Select();
+                    if(!picker.IsMouseOver && !warningToggle.IsMouseOver && !overGrip && e.OriginalSource is not Button)Select();
                 };
                 if(city is null) { cityRows.Children.Add(frame); continue; }
                 movable.Children.Add(frame);
@@ -297,7 +328,7 @@ public sealed partial class SettingsWindow
             if(right>0||left>0)label.Margin=new Thickness(left,0,right,0);
             Grid.SetColumn(label,column);cityHeader.Children.Add(label);
         }
-        Head(Loc.T("城市","City"),2);Head(Loc.T("天气","Weather"),4,TextAlignment.Center);Head(Loc.T("温度","Temperature"),6,TextAlignment.Right,8);Head(Loc.T("数据源","Source"),8,TextAlignment.Center);
+        Head(Loc.T("城市","City"),2);Head(Loc.T("天气","Weather"),4,TextAlignment.Center);Head(Loc.T("温度","Temperature"),6,TextAlignment.Center);Head(Loc.T("数据源","Source"),8,TextAlignment.Center);Head(Loc.T("预警通知","Alerts"),10,TextAlignment.Center);
         var headBorder=new Border {Child=cityHeader,Height=30,BorderBrush=UI.Brush(_palette.RowDivider),BorderThickness=new Thickness(0,0,0,1)};
         var cityList=new StackPanel();cityList.Children.Add(headBorder);cityList.Children.Add(cityRows);cityList.Children.Add(footBorder);
         var cityCard=new Border {Child=cityList,CornerRadius=new CornerRadius(8),BorderThickness=new Thickness(1),Margin=new Thickness(0,0,0,28)};
@@ -501,7 +532,7 @@ public sealed partial class SettingsWindow
             {
                 var city = cityToLoad ?? await WeatherData.LocateAsync(state.Schedule, token);
                 if (city is null) return;
-                var snapshot = await WeatherData.CurrentAsync(city, state.Schedule, sourceId, token);
+                var snapshot = await WeatherData.CurrentAsync(city, state.Schedule, sourceId, token, cityToLoad);
                 if (!active || token.IsCancellationRequested || sourceId != state.Schedule.SourceFor(cityToLoad)
                     || (cityToLoad is not null && !state.Cities.Contains(cityToLoad))) return;
                 if (locating) { state.LocatedCity = city; autoName = city.Name; }

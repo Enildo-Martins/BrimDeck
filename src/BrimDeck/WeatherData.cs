@@ -303,7 +303,7 @@ internal static class WeatherData
     // 天气聚合入口：当前、24 小时、24 天（历史 10 + 今天 + 未来 13）、日升日落与空气质量由 WeatherAggregator 统一拼装。
     // 历史单独一轮，progress 让界面先画不含历史的版本，历史到了再用返回值整体替换。
     internal static string CacheKey(City city, string sourceId) => WeatherKeys.CacheKey(city, sourceId);
-    internal static async Task<WeatherSnapshot> CurrentAsync(City city, WeatherSettings schedule, string sourceId, CancellationToken token, Action<WeatherSnapshot>? progress = null)
+    internal static async Task<WeatherSnapshot> CurrentAsync(City city, WeatherSettings schedule, string sourceId, CancellationToken token, City? warningSelection, Action<WeatherSnapshot>? progress = null)
     {
         var snapshot = await WeatherAggregator.FetchAsync(city, schedule, sourceId, token, progress is null ? null : partial =>
         {
@@ -313,7 +313,7 @@ internal static class WeatherData
         });
         token.ThrowIfCancellationRequested();
         if (System.Windows.Application.Current is App app && snapshot.Sources.ContainsKey(nameof(WeatherDomain.Warning)))
-            WeatherNotices.PostWarnings(app, city, snapshot.Warnings);
+            WeatherNotices.PostWarnings(app, city, warningSelection, snapshot.Warnings);
         WeatherLive.FromDetails(city, sourceId, snapshot);
         if (HasWeather(snapshot)) return snapshot;
         // 预警返回有效空列表也是成功，但不能因此把同城上次成功的实况/预报当成缺测覆盖掉。

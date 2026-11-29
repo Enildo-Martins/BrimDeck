@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -168,6 +168,8 @@ public sealed class WeatherSettings
     public List<LifestyleSlot> LifestyleIndices { get; set; } = DefaultIndices.Select(type => new LifestyleSlot(type)).ToList();
     public List<WeatherChip> Chips { get; set; } = ChipMetrics.Select(metric => new WeatherChip(metric)).ToList();
     public Dictionary<string, string> CitySources { get; set; } = [];
+    public HashSet<string> MutedWarningCities { get; set; } = [];
+    public bool WarningsEnabled(City? city) => !MutedWarningCities.Contains(city?.StorageKey() ?? "auto");
     public string SourceFor(City? city) => CitySources.GetValueOrDefault(city?.StorageKey() ?? "auto") ?? (HeFengKeyConfigured && HeFengHost.Trim().Length > 0 ? "hefeng" : "openmeteo");
     public int HeFengDailyLimit { get; set; } = 1500;
     public int HeFengMonthlyLimit { get; set; } = 50000;
@@ -204,6 +206,7 @@ public sealed class WeatherSettings
         Chips = [.. Chips],
         LifestyleIndices = [.. LifestyleIndices ?? []],
         CitySources = new(CitySources ?? []),
+        MutedWarningCities = new(MutedWarningCities ?? []),
         HeFengDailyLimit = HeFengDailyLimit,
         HeFengMonthlyLimit = HeFengMonthlyLimit,
         HeFengKeyConfigured = HeFengKeyConfigured,
@@ -220,6 +223,7 @@ public sealed class WeatherSettings
             .Concat(DefaultIndices.Select(type => new LifestyleSlot(type))).DistinctBy(slot => slot.Type).ToList();
         Chips = (Chips ?? []).Where(chip => chip is not null && ChipMetrics.Contains(chip.Metric))
             .Concat(ChipMetrics.Select(metric => new WeatherChip(metric))).DistinctBy(chip => chip.Metric).ToList();
+        MutedWarningCities ??= [];
         CitySources = (CitySources ?? []).Where(pair => pair.Value is "hefeng" or "openmeteo")
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         HeFengHost = (HeFengHost ?? "").Trim();

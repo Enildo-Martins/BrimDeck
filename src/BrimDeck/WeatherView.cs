@@ -578,7 +578,7 @@ internal sealed partial class WeatherView : UserControl
             key = WeatherData.CacheKey(city, sourceId);
             // 定位后可能换成另一座城市：同样走切城逻辑，没缓存就清空旧画面，别等数据到了才发现城市标签不对。
             ShowKey(key);
-            var snapshot = await WeatherData.CurrentAsync(city, state.Schedule, sourceId, token, partial => { if (StillSelected() && (_shownKey != key || _last is null)) QueuePartial(partial, key, StillSelected); });
+            var snapshot = await WeatherData.CurrentAsync(city, state.Schedule, sourceId, token, selected < 0 ? null : city, partial => { if (StillSelected() && (_shownKey != key || _last is null)) QueuePartial(partial, key, StillSelected); });
             if (!StillSelected())
             {
                 if (!token.IsCancellationRequested && WeatherData.HasWeather(snapshot)) WeatherData.SaveSnapshot(key, snapshot);
