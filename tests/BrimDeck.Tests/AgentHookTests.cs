@@ -215,6 +215,12 @@ internal static partial class AgentHookTests
             approval.Report?.State == "approval" && approval.Ask is { Wait: true, Title: "请求运行命令", Code: "dotnet test", Body: "Run the tests", ReplaceId: "agent:claude:s1", Category: "warning" } a
             && a.Actions!.Select(x => x.Key).SequenceEqual([AgentHook.Allow, AgentHook.Deny, AgentHook.AlwaysAllow]) && a.Actions![0].Style == NoticeActionTypes.Primary
             && approval.Answered?.State == "working");
+        const string bypassed = """{"hook_event_name":"PermissionRequest","session_id":"s","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"rm -rf D:/w"}}""";
+        check("Hook plan: Claude Code skipping its permission prompts is left to decide alone, with nothing on the island; other modes and the tools built on its hooks still wait",
+            Claude(bypassed) is { Ask: null, Report: null, Notice: null, Quiet: null }
+            && Claude(bypassed.Replace("bypassPermissions", "default")).Ask is { Wait: true }
+            && Tool("qoder", bypassed).Ask is { Wait: true }
+            && Claude(Asking("PermissionRequest").Replace("\"session_id\":\"s\"", "\"session_id\":\"s\",\"permission_mode\":\"bypassPermissions\"")).Ask is { Questions.Count: 1 });
         var codex = AgentHook.Plan(AgentHookFormats.Codex, "codex", "Codex", Input("""{"hook_event_name":"PermissionRequest","session_id":"t","tool_name":"Bash","tool_input":{"command":"rm x"},"permission_suggestions":[{}]}"""), chinese: false);
         check("Hook plan: Codex takes no always allow, and English words follow the system's language",
             codex.Ask is { Title: "Wants to run a command" } c && !c.Actions!.Any(x => x.Key == AgentHook.AlwaysAllow) && c.Actions![0].Label == "Allow"

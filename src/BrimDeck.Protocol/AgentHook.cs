@@ -188,7 +188,7 @@ public static class AgentHook
                     _ => new()
                 };
             case "permissionrequest" when format != AgentHookFormats.Cursor:
-                if (tool != QuestionTool) return Approval(scope, input, tool ?? "", args);
+                if (tool != QuestionTool) return BypassedAsk(scope, input) ? new() : Approval(scope, input, tool ?? "", args);
                 // The Qoder IDE shows its question only once this hook returned, and how it would read answers is not known: the
                 // island tells of the question, and the IDE asks it at once.
                 if (scope.Ide) return scope.Told(AgentSessionStates.Question, Header(args) ?? T("需要你选择", "Needs your choice"), FirstQuestion(args), null, Stamp(tool, args));
@@ -204,6 +204,13 @@ public static class AgentHook
             default: return new();
         }
     }
+
+    // Claude Code skipping its permission prompts (bypassPermissions) still asks for a removal its safety check flags. The Claude
+    // desktop app shows no prompt for it and refuses it once the hooks returned without a decision; while one waits, the session
+    // stops with nothing in its window (seen in the app 2.1.330, 2026-11-29). Such a request is left to Claude Code at once, as
+    // without the hook. Auto mode refuses such a removal without waiting for the hook (seen the same day).
+    private static bool BypassedAsk(Scope scope, JsonElement input)
+        => scope.Format == AgentHookFormats.Claude && scope.Id == "claude" && Text(input, "permission_mode") == "bypassPermissions";
 
     // What Antigravity reads from a hook that decides nothing: an empty object, and for Stop a decision that lets the loop end.
     // Before a tool runs it reads a decision; with nothing printed it goes on as it would without the hook (seen in its app),
