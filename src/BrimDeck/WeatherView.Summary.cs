@@ -122,7 +122,7 @@ internal sealed partial class WeatherView : UserControl
             Tag = WarningSignature(snapshot, warnings), Child = frame, PlacementTarget = target, Placement = PlacementMode.Bottom,
             StaysOpen = false, AllowsTransparency = true
         };
-        frame.KeyDown += (_, key) => { if (key.Key == System.Windows.Input.Key.Escape) { popup.IsOpen = false; target.Focus(); key.Handled = true; } };
+        frame.KeyDown += (_, key) => { if (key.Key == System.Windows.Input.Key.Escape) { popup.IsOpen = false; popup.PlacementTarget?.Focus(); key.Handled = true; } };
         AutomationProperties.SetName(frame, Loc.T("全部气象预警", "All weather warnings"));
         popup.IsOpen = true;
         _warningPopup = popup;
