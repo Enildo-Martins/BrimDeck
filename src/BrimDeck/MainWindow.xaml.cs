@@ -144,6 +144,7 @@ public partial class MainWindow : Window
         }) { Interval = TimeSpan.FromSeconds(1) };
         InitializeComponent();
         CompactRings.IsVisibleChanged += (_, _) => UpdateWeatherDemand();
+        Toolbar.SizeChanged += (_, _) => FitWeatherCityButton();
         Closed += (_, _) => { _liveWeather?.Release(CompactWeatherChanged); _liveWeather = null; ReleaseWeatherView(); };
         // Out of sight until the boot (or, without animations, until it has its place): the window shows before it is placed.
         HoverZone.Opacity = 0;

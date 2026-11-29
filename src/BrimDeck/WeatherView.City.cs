@@ -18,24 +18,19 @@ internal sealed partial class WeatherView : UserControl
 {
     internal sealed record CityChoice(string Label, bool Selected, int Index);
 
-    // 灵动岛空间有限：城市名只显示前两级（洪山区 · 武汉市）。
-    internal static string BriefName(string full) => City.BriefOf(full);
     private bool AutoSelected => state.Selected < 0 || state.Selected >= state.Cities.Count;
     private string AutoCityName => _autoCityName == "当前位置" ? "" : _autoCityName;
-    internal string CityLabel
+    internal string CityLabel => NameOf(full: true);
+    internal string CityLabelShort => NameOf(full: false);
+    private string NameOf(bool full)
     {
-        get
-        {
-            string brief = AutoSelected
-                ? BriefName(AutoCityName)
-                : state.Selected >= 0 && state.Selected < state.Cities.Count ? state.Cities[state.Selected].Brief : "";
-            return brief.Length > 0 ? brief : Loc.T("自动定位", "Auto location");
-        }
+        string name = AutoSelected
+            ? AutoCityName
+            : state.Selected >= 0 && state.Selected < state.Cities.Count ? state.Cities[state.Selected].Name : "";
+        string label = full ? City.BriefOf(name) : City.FirstOf(name);
+        return label.Length > 0 ? label : Loc.T("自动定位", "Auto location");
     }
-    // 下拉第一行写清是自动定位，后面跟前两级城市名；其余选择项同样只显示前两级。
-    internal string AutoMenuLabel => AutoCityName.Length > 0
-        ? Loc.T($"自动定位·{BriefName(AutoCityName)}", $"Auto · {BriefName(AutoCityName)}")
-        : Loc.T("自动定位", "Auto location");
+    internal string AutoMenuLabel => Loc.T("自动定位", "Auto location");
     internal List<CityChoice> CityChoices()
     {
         var choices = new List<CityChoice> { new(AutoMenuLabel, AutoSelected, -1) };

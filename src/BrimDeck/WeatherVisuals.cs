@@ -32,6 +32,7 @@ internal enum WeatherMetaKind { Gust, DewPoint, Uv, AirQuality, WindSock, NoPrec
 internal sealed class WeatherMetaIcon : FrameworkElement
 {
     private static readonly Dictionary<WeatherMetaKind, Geometry> Shapes = Create();
+    internal static Geometry Shape(WeatherMetaKind kind) => Shapes[kind];
     private static Dictionary<WeatherMetaKind, Geometry> Create()
     {
         var map=new Dictionary<WeatherMetaKind, Geometry>();

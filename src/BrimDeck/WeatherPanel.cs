@@ -189,11 +189,46 @@ public partial class MainWindow
         bool show = WeatherChromeVisible;
         WeatherCityButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         if (!show) return;
-        string label = _weatherView!.CityLabel;
-        WeatherCityLabel.Text = label;
         var tip = Loc.T("切换城市", "Switch city");
         if (WeatherCityButton.ToolTip is System.Windows.Controls.ToolTip shown) shown.Content = tip; else WeatherCityButton.ToolTip = UI.LeftwardToolTip(tip);
-        AutomationProperties.SetName(WeatherCityButton, label);
+        AutomationProperties.SetName(WeatherCityButton, _weatherView!.CityLabel);
+        FitWeatherCityButton();
+    }
+
+    // 时钟钉在面板正中、宽度随文字定，右侧这组只有左半边可用：城市名的宽度上限就是这条边界。
+    // 两级全名放不下就退回第一级（区县或城市），不把名字截成半截加省略号。
+    private void FitWeatherCityButton()
+    {
+        if (WeatherCityButton is null || _weatherView is null) return;
+        double panel = Toolbar.ActualWidth;
+        if (panel <= 0) return;
+        if (WeatherCityPin.Child is null) WeatherCityPin.Child = CityPinGlyph();
+        double clock = ClockLabel?.ActualWidth > 0 ? ClockLabel.ActualWidth : 34;
+        // 城市按钮的右外边距、刷新按钮与它自己的右外边距、设置按钮、整组距面板右缘的留白。
+        double fixedWidth = 2 + (WeatherRefreshButton?.ActualWidth is > 0 and var refresh ? refresh : 24) + 4
+            + (SettingsButton?.ActualWidth is > 0 and var settings ? settings : 28) + 20;
+        double room = Math.Max(48, panel / 2 - clock / 2 - 8 - fixedWidth);
+        WeatherCityButton.MaxWidth = room;
+        // 按钮里除名字之外还占着左右内边距、定位标和右侧箭头，名字只能用剩下的那一段。
+        double textRoom = room - 16 - (WeatherCityPin.Width + WeatherCityPin.Margin.Right) - 17;
+        string full = _weatherView.CityLabel;
+        double width = TextWidth(full, WeatherCityLabel.FontSize, FontWeights.Normal, WeatherCityLabel.FontFamily);
+        WeatherCityLabel.Text = width <= textRoom ? full : _weatherView.CityLabelShort;
+    }
+
+    // 定位标与摘要的地点行用同一份几何：这里只负责缩到工具栏的字号，描边跟随按钮的前景色。
+    private static FrameworkElement CityPinGlyph()
+    {
+        var pin = new System.Windows.Shapes.Path
+        {
+            Data = WeatherMetaIcon.Shape(WeatherMetaKind.Location), StrokeThickness = 1.5,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round
+        };
+        pin.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground")
+        {
+            RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1)
+        });
+        return new Canvas { Width = 16, Height = 16, Children = { pin } };
     }
 
     // The weather button shares the sync button's look (ring, shrinking arrows, spin); only the click differs, as the weather
