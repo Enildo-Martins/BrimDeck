@@ -115,8 +115,7 @@ public partial class MainWindow
     private void RenderWeather()
     {
         RefreshStatus();
-        UsageContent.Visibility = MusicContent.Visibility = MonitorContent.Visibility = ShelfContent.Visibility = DevicesContent.Visibility = Visibility.Collapsed;
-        WeatherContent.Visibility = Visibility.Visible;
+        ShowPageContent(DeckPage.Weather);
         ModelToolbar.Visibility = ApplicationPages.Visibility = Visibility.Collapsed;
         ClockLabel.Visibility = Visibility.Visible;
         ApplyPageHeader(PanelHeader.For(36, 20));
