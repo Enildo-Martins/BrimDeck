@@ -76,6 +76,7 @@ public partial class MainWindow
         _weatherView.Cancel();
         WeatherContent.Children.Clear();
         _weatherView = null;
+        RenderWeatherChrome();
         _weatherRingTimer?.Stop();
         _weatherRingTimer = null;
         _weatherSpin = "";
@@ -241,11 +242,12 @@ public partial class MainWindow
     // page always refreshes itself and a second click stops the refresh under way instead of toggling anything.
     private void RenderWeatherRefreshButton()
     {
-        if (WeatherRefreshButton is null || _weatherView is null) return;
+        if (WeatherRefreshButton is null) return;
+        WeatherRefreshButton.Visibility = WeatherChromeVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (_weatherView is null) return;
         bool page = IsWeatherPage;
         bool onScreen = _expanded && page && !IsSuppressed;
         bool fetching = _weatherView.IsFetching;
-        WeatherRefreshButton.Visibility = WeatherChromeVisible ? Visibility.Visible : Visibility.Collapsed;
         var tip = fetching ? Loc.T("正在刷新天气… 点击停止", "Refreshing weather… Click to stop") : Loc.T("刷新天气", "Refresh weather");
         if (WeatherRefreshButton.ToolTip is System.Windows.Controls.ToolTip shown) shown.Content = tip; else WeatherRefreshButton.ToolTip = UI.LeftwardToolTip(tip);
         AutomationProperties.SetName(WeatherRefreshButton, fetching ? Loc.T("停止刷新天气", "Stop refreshing weather") : Loc.T("刷新天气", "Refresh weather"));
