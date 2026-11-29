@@ -602,9 +602,9 @@ internal sealed partial class WeatherView : UserControl
             if (ReferenceEquals(_token, cts))
             {
                 fetching = false; _token = null;
-                // 取消/失败/中途 return 且没有新请求接管时，也要安排下一次，否则一次性计时器一停就再不刷新。
-                // 手动停止也属此类（generation 不变）；只有被新请求或 Pause 接管（generation 变了）才交给接管方安排。
-                if (!scheduled && request == generation && selection == Selection) StartCycle();
+                // 失败或中途 return 时从当前时刻起算下一次，避免沿用过期截止触发立即重试；
+                // 取消（手动停止 / 新请求接管）不在这里安排——停止即停，新请求或重新展开会自己安排。
+                if (!scheduled && StillSelected()) { _cycleStart = DateTime.UtcNow; StartCycle(); }
             }
             cts.Dispose(); RaiseState();
         }
