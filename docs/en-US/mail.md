@@ -74,7 +74,7 @@ At the right of each row, as on the Apps page:
 - Receive: when off, the mailbox is disconnected and no new mail comes in; the code stays on this PC, so turning it on again connects it.
 - The × removes the mailbox and deletes the code saved on this PC.
 
-The arrow beside the address opens the row, which shows the mail service, the IMAP server, the sign-in name and when mail last came. Its "Connect again" takes a new code, or signs in again, at any time, not only after the sign-in was refused.
+The arrow beside the address opens the row, which shows the IMAP server, and the sign-in name where it is not the email address (an employee ID, say). Its "Connect again" takes a new code, or signs in again, at any time, not only after the sign-in was refused.
 
 ## When you are told
 
