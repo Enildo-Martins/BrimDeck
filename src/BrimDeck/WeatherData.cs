@@ -314,6 +314,8 @@ internal static class WeatherData
             progress(partial);
         });
         token.ThrowIfCancellationRequested();
+        if (System.Windows.Application.Current is App app && snapshot.Sources.ContainsKey(nameof(WeatherDomain.Warning)))
+            WeatherNotices.PostWarnings(app, city, snapshot.Warnings);
         WeatherLive.FromDetails(city, sourceId, snapshot);
         if (HasWeather(snapshot)) return snapshot;
         // 预警返回有效空列表也是成功，但不能因此把同城上次成功的实况/预报当成缺测覆盖掉。
