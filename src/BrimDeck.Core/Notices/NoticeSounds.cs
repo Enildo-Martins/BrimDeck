@@ -41,6 +41,11 @@ public static class NoticeSounds
         new("glass", NoticeSoundKind.Short, "玻璃", "Glass"),
         new("blip", NoticeSoundKind.Short, "电子", "Digital"),
         new("bloom", NoticeSoundKind.Short, "绽放", "Bloom"),
+        // One for each of a coding agent's moments that the default style flashes (AgentStyle.Default: a finished turn, an
+        // approval, a question), so that they are not mistaken for an application's notice (the user's call, 2026-11-29).
+        new("finish", NoticeSoundKind.Short, "完成", "Finished"),
+        new("request", NoticeSoundKind.Short, "请求", "Request"),
+        new("query", NoticeSoundKind.Short, "提问", "Query"),
         new("marimba", NoticeSoundKind.Loop, "木琴", "Marimba"),
         new("chimes", NoticeSoundKind.Loop, "钟琴", "Chimes"),
         new("morning", NoticeSoundKind.Loop, "晨曲", "Morning"),

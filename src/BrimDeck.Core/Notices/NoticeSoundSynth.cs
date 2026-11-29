@@ -309,6 +309,31 @@ public static class NoticeSoundSynth
             for (int i = 0; i < notes.Length; i++) Pad(track, i * .015, Hz(notes[i]), .06, .24, i == 0 ? .7 : .5, -.4 + i * .2);
             Tone(track, .05, Hz(91), .3, .2, Bell, .5);
         }, .5, .6),
+        // A finished turn: two electric piano notes going up a fourth to the key note, which settles, with a soft ping an
+        // octave and a fifth above it.
+        "finish" => new(.13, track =>
+        {
+            Key(track, 0, Hz(79), .75, -.15, .26);
+            Key(track, .13, Hz(84), 1, .15, .3);
+            Tone(track, .13, Hz(91), .2, .15, Sine, .8);
+        }, .4, .7),
+        // An approval asked for: a marimba calling twice, a third down each time, the second call softer.
+        "request" => new(.41, track =>
+        {
+            foreach (var (start, gain) in new[] { (0.0, 1.0), (.3, .72) })
+            {
+                Tone(track, start, Hz(84), gain, -.15, Marimba, .8);
+                Tone(track, start + .11, Hz(79), gain * .9, .15, Marimba, .8);
+            }
+        }, .3, .7),
+        // A question asked: two glassy notes going up a fifth and stopping on the higher one, as a voice rises at a question,
+        // the second answered softly.
+        "query" => new(.36, track =>
+        {
+            Tone(track, 0, Hz(76), .75, -.2, Glass, .8);
+            Tone(track, .14, Hz(83), 1, .2, Glass, .85);
+            Tone(track, .36, Hz(83), .3, .3, Glass, .7);
+        }, .4, .7),
         // ----- Level 3: loops -----
         // Two bars of eighth notes at 120 beats a minute: C major, then F major.
         "marimba" => new(4, track =>

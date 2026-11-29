@@ -25,8 +25,11 @@ public sealed class AgentMomentLook
     public NoticeStyle Look { get; set; } = new();
     public int StaySeconds { get; set; } = DefaultStaySeconds;
 
-    // The look a moment starts with when it is first given one of its own: the level's default (level 3 plays the liquid too).
-    public static NoticeStyle Fresh(AgentShow show) => new() { Liquid = show == AgentShow.Stay };
+    // The look a moment starts with when it is first given one of its own, or switched between flashing and staying: the
+    // default style's own look for the moment while that shows the same way (AgentStyle.Default), else the level's default
+    // (level 3 plays the liquid too).
+    public static NoticeStyle Fresh(AgentMoment moment, AgentShow show)
+        => AgentStyle.Default().Of(moment) is { Own: true } made && made.Show == show ? made.Look.Copy() : new() { Liquid = show == AgentShow.Stay };
 
     public AgentMomentLook Copy() => new() { Show = Show, Own = Own, Look = (Look ?? new()).Copy(), StaySeconds = StaySeconds };
 
@@ -51,10 +54,19 @@ public sealed class AgentStyle
 
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
-    public AgentMomentLook Start { get; set; } = new() { Show = AgentShow.Text };
-    public AgentMomentLook Done { get; set; } = new() { Show = AgentShow.Flash };
-    public AgentMomentLook Approval { get; set; } = new() { Show = AgentShow.Stay };
-    public AgentMomentLook Question { get; set; } = new() { Show = AgentShow.Stay };
+    public AgentMomentLook Start { get; set; } = DefaultStart();
+    public AgentMomentLook Done { get; set; } = DefaultDone();
+    public AgentMomentLook Approval { get; set; } = DefaultApproval();
+    public AgentMomentLook Question { get; set; } = DefaultQuestion();
+
+    // The moments as the default style has them, set apart from the applications' notices (the user's call, 2026-11-29): a
+    // session's start as words alone (level 1); a finished turn, an approval and a question flash with a look of their own for
+    // the general level 2's three seconds, each with a sound made for it (NoticeSounds: "finish", "request", "query"), an
+    // approval glowing orange and a question blue where the general look is white.
+    private static AgentMomentLook DefaultStart() => new() { Show = AgentShow.Text };
+    private static AgentMomentLook DefaultDone() => new() { Show = AgentShow.Flash, Own = true, Look = new() { Sound = "finish" } };
+    private static AgentMomentLook DefaultApproval() => new() { Show = AgentShow.Flash, Own = true, Look = new() { Color = "#F0A35E", Sound = "request" } };
+    private static AgentMomentLook DefaultQuestion() => new() { Show = AgentShow.Flash, Own = true, Look = new() { Color = "#6E9CF0", Sound = "query" } };
 
     public bool IsDefault => Id == DefaultId;
 
@@ -63,8 +75,7 @@ public sealed class AgentStyle
         AgentMoment.Start => Start, AgentMoment.Done => Done, AgentMoment.Approval => Approval, _ => Question
     };
 
-    // The style every tool starts with: a session's start shows as words alone (level 1), a finished turn as the general level 2,
-    // an approval and a question as the general level 3. The last three are how the island showed them before there were styles.
+    // The style every tool starts with, its moments as DefaultStart, DefaultDone, DefaultApproval and DefaultQuestion have them.
     public static AgentStyle Default() => new() { Id = DefaultId };
 
     public AgentStyle Copy() => new() { Id = Id, Name = Name, Start = Start.Copy(), Done = Done.Copy(), Approval = Approval.Copy(), Question = Question.Copy() };
@@ -74,7 +85,7 @@ public sealed class AgentStyle
         Id = (Id ?? "").Trim();
         Name = (Name ?? "").Trim();
         if (Name.Length > MaxName) Name = Name[..MaxName];
-        Start ??= new() { Show = AgentShow.Text }; Done ??= new() { Show = AgentShow.Flash }; Approval ??= new() { Show = AgentShow.Stay }; Question ??= new() { Show = AgentShow.Stay };
+        Start ??= DefaultStart(); Done ??= DefaultDone(); Approval ??= DefaultApproval(); Question ??= DefaultQuestion();
         Start.Normalize(); Done.Normalize(); Approval.Normalize(); Question.Normalize();
     }
 

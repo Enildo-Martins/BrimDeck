@@ -529,8 +529,8 @@ public sealed partial class SettingsWindow
             case 3: look.Show = AgentShow.Stay; look.Own = false; break;
             default:
                 var show = mode == 4 ? AgentShow.Flash : AgentShow.Stay;
-                if (look.Show != show) { look.Show = show; KindOf(look); }
-                if (Untouched(look.Look)) look.Look = AgentMomentLook.Fresh(look.Show);
+                if (look.Show != show) { look.Show = show; KindOf(look, moment); }
+                if (Untouched(look.Look)) look.Look = AgentMomentLook.Fresh(moment, look.Show);
                 look.Own = true;
                 break;
         }
@@ -544,11 +544,11 @@ public sealed partial class SettingsWindow
     }
 
     // Flashing and staying looks differ in their effect and the kind of their sound: switching between them starts both from the
-    // level's default. The color and the times stay.
-    private static void KindOf(AgentMomentLook look)
+    // moment's default for that kind (AgentMomentLook.Fresh). The color and the times stay.
+    private static void KindOf(AgentMomentLook look, AgentMoment moment)
     {
-        var fresh = AgentMomentLook.Fresh(look.Show);
-        look.Look.Liquid = fresh.Liquid; look.Look.Light = fresh.Light; look.Look.Sound = null;
+        var fresh = AgentMomentLook.Fresh(moment, look.Show);
+        look.Look.Liquid = fresh.Liquid; look.Look.Light = fresh.Light; look.Look.Sound = fresh.Sound;
     }
 
     // The controls of a look of its own, two to a line under the moment's words, each with its label above it: how long, the
