@@ -23,7 +23,8 @@ public readonly record struct ToastLaunch(string Launch, string ActivationType);
 
 // What opening an application from a Windows notice may do beyond starting it: replay the toast's own activation, so that the
 // conversation the toast was about opens. Everything here is a pure decision on text; reading the toast (the notification
-// database, one row, only when the user opens the notice) and starting things are the Windows side's job.
+// database, one row, as the notification arrives and again when the user opens the notice) and starting things are the Windows
+// side's job.
 //
 // Without a launch string nothing changes. A protocol toast opens its link only when the scheme is http or https, or is the
 // application's own custom scheme (tg:, discord:, ...) and is not one that Windows or a browser gives a meaning of its own

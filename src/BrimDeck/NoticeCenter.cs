@@ -880,8 +880,8 @@ internal sealed partial class NoticeCenter : IDisposable
         if (notice.Origin == NoticeOrigin.Windows)
         {
             if (notice.AppId.Length == 0) return false;
-            // Opening leads to the notice's own conversation: the toast is read now, for this one notice, and its launch string is
-            // used once and not kept. Where it cannot be read or is not supported, the application alone is opened (LaunchAsync).
+            // Opening leads to the notice's own conversation, by what a click on its toast does (WindowsNoticeSource.Remember keeps
+            // it for a toast its sender withdrew). Where there is none or it is not supported, the application alone is opened (LaunchAsync).
             WindowsNoticeSource.Replay? replay = ToastActivation.NotificationId(notice.InstanceKey, notice.AppId) is { } id ? new WindowsNoticeSource.Replay(id) : null;
             return await _windows.LaunchAsync(notice.AppId, replay);
         }
