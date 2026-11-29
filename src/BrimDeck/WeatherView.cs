@@ -501,6 +501,7 @@ internal sealed partial class WeatherView : UserControl
         await EnsureFreshAsync();
         if (epoch != _visibilityEpoch || !IsLoaded || !IsVisible) return;
         if (_last is { } snap) Render(snap);
+        if (_cycleStart + AutoInterval <= DateTime.UtcNow) _cycleStart = DateTime.UtcNow;
         StartCycle();
         _nowTick.Start();
     }
