@@ -110,12 +110,13 @@ The approvals and questions of Kimi Code, TRAE and TRAE CN, and the questions of
 "Notice styles" in Settings › Notices › Agents decides how each moment shows on the island. A style holds four moments: a session starts, a turn is finished, a tool needs approval, a tool asks a question. For each you choose:
 
 - None: nothing shows on the island. The notice still goes to the notices page.
+- Text only: the island shows the icon and the words for a few seconds, without an effect or a sound.
 - General · Flash or General · Stay: as "Flash" or "Stay" is set in Settings › Notices › General.
-- Its own: its own way of showing, time, effect, glow color and sound.
+- Its own · Flash or Its own · Stay: its own time, effect, glow color and sound.
 
-In the "Default" style a finished turn uses the general flash, an approval and a question use the general stay, and a session's start does not show. Each tool uses one style, and a tool that was just turned on uses "Default". To make one tool differ from the others, choose "New style" and add the tool under "Tools using this style". When a style is deleted, the tools that used it use "Default" again.
+In the "Default" style a session's start shows as text only, a finished turn uses the general flash, and an approval and a question use the general stay. Each tool uses one style, and a tool that was just turned on uses "Default". To make one tool differ from the others, choose "New style", then "Add a tool" beside "Tools using this style"; to put it back on "Default", choose × after its name. A tool turned off or removed is not listed, and uses its style again once it is turned on. When a style is deleted, the tools that used it use "Default" again. While "Default" is the only style, the styles' tabs and the list of tools do not show.
 
-"Send an example" sends the island an example notice of that moment, to see how it looks.
+The play button at the right of each moment (Send an example) sends the island an example notice of that moment, to see how it looks.
 
 ## Collapsed row
 

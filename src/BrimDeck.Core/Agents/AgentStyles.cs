@@ -6,9 +6,10 @@ namespace BrimDeck.Core.Agents;
 // for and a question it asks.
 public enum AgentMoment { Start, Done, Approval, Question }
 
-// Whether a moment shows on the island and for how long: not at all, for a while (as a level-2 notice does) or until it is
-// handled (as a level-3 notice does).
-public enum AgentShow { None, Flash, Stay }
+// Whether a moment shows on the island and how: not at all, for a while (as a level-2 notice does), until it is handled (as a
+// level-3 notice does), or as words alone for a while (as a level-1 notice does: no effect, no sound, nothing of its own to set).
+// Text comes last so that the numbers of the others stay as saved.
+public enum AgentShow { None, Flash, Stay, Text }
 
 // How one moment shows. Own false is the general style: what the notices' "通用" page holds for the level that Show names
 // (NoticeLevelStyles.Flash or Stay, and DeckSettings.NoticeStaySeconds for how long a staying one stays at most). Own true is
@@ -33,6 +34,8 @@ public sealed class AgentMomentLook
     internal void Normalize()
     {
         if (!Enum.IsDefined(Show)) Show = AgentShow.None;
+        // Words alone have no look of their own.
+        if (Show == AgentShow.Text) Own = false;
         Look ??= new();
         Look.Normalize();
         Look.Icon = true;
@@ -50,7 +53,7 @@ public sealed class AgentStyle
 
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
-    public AgentMomentLook Start { get; set; } = new();
+    public AgentMomentLook Start { get; set; } = new() { Show = AgentShow.Text };
     public AgentMomentLook Done { get; set; } = new() { Show = AgentShow.Flash };
     public AgentMomentLook Approval { get; set; } = new() { Show = AgentShow.Stay };
     public AgentMomentLook Question { get; set; } = new() { Show = AgentShow.Stay };
@@ -62,8 +65,8 @@ public sealed class AgentStyle
         AgentMoment.Start => Start, AgentMoment.Done => Done, AgentMoment.Approval => Approval, _ => Question
     };
 
-    // The style every tool starts with: a finished turn shows as the general level 2, an approval and a question as the
-    // general level 3, and a session's start does not show. This is how the island showed them before there were styles.
+    // The style every tool starts with: a session's start shows as words alone (level 1), a finished turn as the general level 2,
+    // an approval and a question as the general level 3. The last three are how the island showed them before there were styles.
     public static AgentStyle Default() => new() { Id = DefaultId };
 
     public AgentStyle Copy() => new() { Id = Id, Name = Name, Start = Start.Copy(), Done = Done.Copy(), Approval = Approval.Copy(), Question = Question.Copy() };
@@ -73,7 +76,7 @@ public sealed class AgentStyle
         Id = (Id ?? "").Trim();
         Name = (Name ?? "").Trim();
         if (Name.Length > MaxName) Name = Name[..MaxName];
-        Start ??= new(); Done ??= new() { Show = AgentShow.Flash }; Approval ??= new() { Show = AgentShow.Stay }; Question ??= new() { Show = AgentShow.Stay };
+        Start ??= new() { Show = AgentShow.Text }; Done ??= new() { Show = AgentShow.Flash }; Approval ??= new() { Show = AgentShow.Stay }; Question ??= new() { Show = AgentShow.Stay };
         Start.Normalize(); Done.Normalize(); Approval.Normalize(); Question.Normalize();
     }
 
