@@ -45,6 +45,8 @@ public partial class MainWindow
     private void WeatherVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         _weatherHiddenSince = _weatherView?.IsVisible == false ? DateTime.UtcNow : null;
+        // 复用的视图重新可见时补画页头：缓存仍新鲜就不会触发 StateChanged，进度环否则一直空着。
+        if (_weatherView?.IsVisible == true) RenderWeatherRefreshButton();
         ScheduleWeatherRelease();
     }
 

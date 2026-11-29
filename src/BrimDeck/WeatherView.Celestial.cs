@@ -71,6 +71,8 @@ internal sealed partial class WeatherView : UserControl
         var active = arcs.Where(a => a.rise <= now && now < a.set).OrderByDescending(a => a.sun).FirstOrDefault();
         var center = active == default ? now : active.peak;
         var start = center.AddHours(-12);
+        // 弧长不超过 24 小时的活动弧整段放进窗口：只按峰值居中会把升端连同它的标注裁到左缘外。
+        if (active != default && active.set - active.rise <= TimeSpan.FromHours(24) && active.rise < start) start = active.rise;
         if (now < start || now >= start.AddHours(24)) start = now.AddHours(-12);
         var end = start.AddHours(24);
         double X(DateTime at) => (at - start).TotalHours * width / 24;

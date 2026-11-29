@@ -49,9 +49,13 @@ internal sealed partial class WeatherView : UserControl
         var high = s.Days.Select(d => d.HighC ?? double.NaN).ToArray();
         var low = s.Days.Select(d => d.LowC ?? double.NaN).ToArray();
         var order = Order(s, forecast.Columns);
-        var valid = order.Where(i => !double.IsNaN(high[i]) && !double.IsNaN(low[i])).ToArray();
-        if (valid.Length < 2) return;                                     // 来源缺失温度时不出折线，避免 NaN 坐标
-        double min = valid.Min(i => low[i]), range = Math.Max(1, valid.Max(i => high[i]) - min);
+        // 量程按实际会画的点分别统计高温与低温：只统计「两天都齐」的日子，会让只有单侧数据的那天画到画布外。
+        var validHigh = order.Where(i => !double.IsNaN(high[i])).ToArray();
+        var validLow = order.Where(i => !double.IsNaN(low[i])).ToArray();
+        if (validHigh.Length + validLow.Length < 2) return;                // 来源缺失温度时不出折线，避免 NaN 坐标
+        double min = validLow.Length > 0 ? validLow.Min(i => low[i]) : validHigh.Min(i => high[i]);
+        double max = validHigh.Length > 0 ? validHigh.Max(i => high[i]) : validLow.Max(i => low[i]);
+        double range = Math.Max(1, max - min);
         int n = order.Length;
         double w = Math.Max(30, chart.Width), col = forecast.Columns > 0 ? Math.Max(2, w / forecast.Columns) : 0;   // 与预报网格同源：列宽按列数分，点数不足时右侧留空
         double X(int p) => (p + 0.5) * col;                              // 列中心：与 UniformGrid 每列几何一致
