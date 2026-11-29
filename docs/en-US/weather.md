@@ -43,7 +43,7 @@ With weather shown while collapsed, BrimDeck quietly fetches that city's current
 ## Receive weather alerts
 
 1. Select **QWeather** for the target city or automatic location and configure its API host and key. The Open-Meteo integration does not supply warnings.
-2. Enable BrimDeck notifications. To receive alerts while the deck is collapsed, enable weather in a supported compact style.
+2. Enable BrimDeck notifications and turn on **Alerts** in the city row. Automatic location has its own switch. Turning a row off silences its notifications while keeping warnings visible in weather details. To receive alerts while the deck is collapsed, enable weather in a supported compact style.
 3. When the weather details refresh, a city in settings refreshes, or the compact weather display updates, BrimDeck sends valid warnings to the notification center. Notifications identify the city. The notification center deduplicates matching warnings for the same city, while changes in severity or content can trigger another notification.
 
 Delivery follows weather refreshes. There is no independent alert polling when the weather details are closed and no weather is shown while collapsed. Presentation and quiet behavior follow your [notification settings](notices.md). In the weather details, the summary card shows the highest active severity, and tapping it reveals each warning’s title, severity and text; alerts disappear automatically once they have expired.
