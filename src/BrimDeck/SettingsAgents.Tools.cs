@@ -104,24 +104,21 @@ public sealed partial class SettingsWindow
     private FrameworkElement AgentHead(List<AgentHarness> found, Dictionary<string, HookState> states, bool brim)
     {
         var head = AgentGrid(34);
-        var count = TextLine(Loc.T($"{found.Count} 个工具", Loc.Count(found.Count, "tool", "tools")), 11, TextTertiary); count.VerticalAlignment = VerticalAlignment.Center;
+        // The buttons' text is centred by its letters as drawn (InkCentredLabel); the titles are too, so the row's words line up.
+        static InkCentredText Title(TextBlock text, HorizontalAlignment across) => new(text) { HorizontalAlignment = across, VerticalAlignment = VerticalAlignment.Stretch };
         var all = new StackPanel { Orientation = Orientation.Horizontal };
-        all.Children.Add(count);
+        all.Children.Add(Title(TextLine(Loc.T($"{found.Count} 个工具", Loc.Count(found.Count, "tool", "tools")), 11, TextTertiary), HorizontalAlignment.Left));
         var off = found.Where(h => !IsOn(states[h.Id])).ToList();
         var on = found.Where(h => IsOn(states[h.Id])).ToList();
         all.Children.Add(TextAction(Loc.T("全部开启", "Turn all on"), () => TurnAgents(off, on: true), brim && off.Count > 0));
         all.Children.Add(TextAction(Loc.T("全部关闭", "Turn all off"), () => TurnAgents(on, on: false), brim && on.Count > 0));
         // The buttons may reach into the approvals' column, whose title stands in its middle, where the window is narrow.
         Grid.SetColumnSpan(all, 3); head.Children.Add(all);
-        var approvals = TextLine(Loc.T("审批", "Approvals"), 11, TextTertiary);
-        approvals.HorizontalAlignment = HorizontalAlignment.Center; approvals.VerticalAlignment = VerticalAlignment.Center;
-        head.Children.Add(At(approvals, 2));
+        head.Children.Add(At(Title(TextLine(Loc.T("审批", "Approvals"), 11, TextTertiary), HorizontalAlignment.Center), 2));
         string questions = Loc.T("提问", "Questions");
         head.Children.Add(At(new HelpHeading(TextLine(questions, 11, TextTertiary), HelpIcon(questions, AnswersHelp, 13))
-            { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }, 3));
-        var onTitle = TextLine(Loc.T("开启", "On"), 11, TextTertiary);
-        onTitle.HorizontalAlignment = HorizontalAlignment.Right; onTitle.VerticalAlignment = VerticalAlignment.Center;
-        head.Children.Add(At(onTitle, 4));
+            { InkCentred = true, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch }, 3));
+        head.Children.Add(At(Title(TextLine(Loc.T("开启", "On"), 11, TextTertiary), HorizontalAlignment.Right), 4));
         return head;
     }
 
