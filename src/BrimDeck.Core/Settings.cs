@@ -952,6 +952,10 @@ public sealed class DeckSettings
     // The sessions' icons and the applications' icons stack in one group, the one that most needs the user in front, with one
     // word or number after it; off, two groups side by side, each with its own words.
     public bool NoticeAgentsMerged { get; set; }
+    // With the panel opening on hover, a notice on the notch or the capsule does not open it while the pointer rests on it, so that
+    // the notice's buttons can be clicked (NoticeActions.OnIsland); once the notice is gone the island opens on hover again. Off
+    // by default; the indicator and a notice in one part's place have no buttons and keep opening.
+    public bool NoticeHoverStays { get; set; }
     // Recognises a verification code in a notice and offers a button that copies it, on the island and on the notices page (see
     // NoticeCodes). On by default: the words are read on this machine only, and only a click writes the clipboard.
     public bool NoticeCodeCopy { get; set; } = true;
