@@ -355,6 +355,14 @@ public sealed partial class SettingsWindow
         return toggle;
     }
 
+    // A switch alone in a table column, centered under the column's heading. The style leaves 16 DIP at the switch's left for a
+    // label; without one, that room put the switch 8 DIP right of the column's middle.
+    private static void CenterInColumn(CheckBox toggle)
+    {
+        toggle.HorizontalAlignment = HorizontalAlignment.Center;
+        toggle.Padding = new Thickness(0);
+    }
+
     // The history: how long it is kept ("退出时清空" keeps it in memory only), the clear button beside the title, and what went
     // wrong reading the saved file, with what can be done about it.
     private void NoticeHistorySection(NoticeCenter center)
@@ -573,7 +581,7 @@ public sealed partial class SettingsWindow
                 : Loc.T("未能关闭系统横幅，请在 Windows 设置中关闭", "The system banner could not be turned off; turn it off in Windows Settings");
             Read();
         });
-        toggle.HorizontalAlignment = HorizontalAlignment.Center;
+        CenterInColumn(toggle);
         void Read()
         {
             bool? shown;
@@ -608,7 +616,7 @@ public sealed partial class SettingsWindow
             // The own looks open under the row say whether the notices show.
             if (_noticeAppsOpen.Contains(key)) ShowPage(_page);
         });
-        toggle.HorizontalAlignment = HorizontalAlignment.Center;
+        CenterInColumn(toggle);
         return toggle;
     }
 

@@ -139,9 +139,10 @@ public sealed partial class SettingsWindow
 
         FrameworkElement Heading(int column, string title, Func<string> help)
         {
-            // As the apps' columns: the mark centered on the heading's letters, with no room added beside its own box.
+            // As the apps' columns: the mark centered on the heading's letters, with no room added beside its own box, and the room
+            // after the mark left out of the heading's width.
             var info = HelpIcon(title, help, 12);
-            info.Margin = new Thickness(0);
+            info.Margin = new Thickness(0, 0, -4, 0);
             var heading = new HelpHeading(TextLine(title, 11, TextTertiary), info) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(heading, column);
             return heading;
@@ -277,7 +278,7 @@ public sealed partial class SettingsWindow
             Change(s => { if (s.MailAccounts.FirstOrDefault(a => a.Id == account.Id) is { } saved) saved.Enabled = value; });
             ShowPage(MailSettingsPage);
         });
-        receive.HorizontalAlignment = HorizontalAlignment.Center;
+        CenterInColumn(receive);
         Grid.SetColumn(receive, 3); row.Children.Add(receive);
         var cross = RemoveButton(address, () =>
         {

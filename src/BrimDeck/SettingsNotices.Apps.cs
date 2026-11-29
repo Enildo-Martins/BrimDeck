@@ -118,9 +118,10 @@ public sealed partial class SettingsWindow
 
         FrameworkElement Heading(int column, string title, Func<string> help)
         {
-            // The mark's own box leaves room around it; no more is added between it and the heading.
+            // The mark's own box leaves room around it; no more is added between it and the heading. The room after the mark is
+            // left out of the heading's width, so that the words and the mark, not their box, are centered over the switch.
             var info = HelpIcon(title, help, 12);
-            info.Margin = new Thickness(0);
+            info.Margin = new Thickness(0, 0, -4, 0);
             var heading = new HelpHeading(TextLine(title, 11, TextTertiary), info) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(heading, column);
             return heading;
@@ -178,7 +179,7 @@ public sealed partial class SettingsWindow
             foreach (var line in _noticeStatusLines.ToList()) line();
             if (_noticeAppsOpen.Contains(key)) ShowPage(_page);
         });
-        receive.HorizontalAlignment = HorizontalAlignment.Center;
+        CenterInColumn(receive);
         Grid.SetColumn(receive, 3); row.Children.Add(receive);
         if (windows && key.StartsWith("windows:", StringComparison.Ordinal) && BannerSwitch(center, key["windows:".Length..], name) is { } banner)
         {
