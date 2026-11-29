@@ -1998,7 +1998,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         {
             var body = new System.Windows.Controls.StackPanel();
             foreach (var part in parts) body.Children.Add(part);
-            var frame = (FrameworkElement)Program.Call(window, "SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action)], title, body, (Action)(() => { }))!;
+            var frame = (FrameworkElement)Program.Call(window, "SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action), typeof(FrameworkElement)], title, body, (Action)(() => { }), null)!;
             const double scale = 1.5, width = 420;
             var host = new System.Windows.Controls.Border { Child = frame, Resources = window.Resources, Width = width };
             System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
@@ -2088,7 +2088,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         {
             var body = new System.Windows.Controls.StackPanel();
             body.Children.Add(content);
-            var frame = (FrameworkElement)Call("SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action)], title, body, (Action)(() => { }));
+            var frame = (FrameworkElement)Call("SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action), typeof(FrameworkElement)], title, body, (Action)(() => { }), null);
             const double scale = 1.5;
             var host = new System.Windows.Controls.Border { Child = frame, Resources = window.Resources, Width = width };
             System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
@@ -2104,13 +2104,13 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
         string exportTitle = _english ? "Export settings" : "导出配置", importTitle = _english ? "Import settings" : "导入配置";
 
-        object Export(int themes, int prices, int keys, bool scripts) => Call("BackupExportView", [typeof(int), typeof(int), typeof(int), typeof(bool)], themes, prices, keys, scripts);
-        await Dialog("backup-export", exportTitle, Part<FrameworkElement>(Export(3, 5, 4, true), "Root"), 420);
-        var keyed = Export(3, 5, 4, true);
+        object Export(int themes, int sounds, int prices, int keys, bool scripts) => Call("BackupExportView", [typeof(int), typeof(int), typeof(int), typeof(int), typeof(bool)], themes, sounds, prices, keys, scripts);
+        await Dialog("backup-export", exportTitle, Part<FrameworkElement>(Export(3, 4, 5, 4, true), "Root"), 420);
+        var keyed = Export(3, 4, 5, 4, true);
         Part<System.Windows.Controls.CheckBox>(keyed, "Keys").IsChecked = true;
         await Dialog("backup-export-keys", exportTitle, Part<FrameworkElement>(keyed, "Root"), 420);
-        await Dialog("backup-export-settings-only", exportTitle, Part<FrameworkElement>(Export(0, 0, 0, false), "Root"), 420);
-        var failed = Export(0, 1, 1, false);
+        await Dialog("backup-export-settings-only", exportTitle, Part<FrameworkElement>(Export(0, 0, 0, 0, false), "Root"), 420);
+        var failed = Export(0, 0, 1, 1, false);
         Say(Part<object>(failed, "Status"), _english ? "The file could not be written there. Try another folder." : "无法写入这个位置，请换一个文件夹再试。", true);
         await Dialog("backup-export-error", exportTitle, Part<FrameworkElement>(failed, "Root"), 420);
         var exported = (FrameworkElement)Call("BackupExportedView", [typeof(string), typeof(Action)],
@@ -2133,21 +2133,29 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var themes = new Dictionary<string, byte[]> { ["dusk.json"] = theme, ["sea.json"] = theme, ["night/theme.json"] = theme };
         var prices = Enumerable.Range(1, 5).Select(i => new ModelPrice($"acme/model-{i}", new TokenPrices(0, 0, null, null, null), [])).ToList();
         var keys = imported.Apps.Skip(3).Take(4).ToDictionary(a => a.InstanceId, _ => "sk");
+        imported.MailAccounts = [new() { Provider = "qq", Address = "zhang.wei@qq.com" }, new() { Provider = "outlook", Address = "wei.zhang@outlook.com" },
+            new() { Provider = "", Address = "hr-notice@research-institute.example.edu.cn", Host = "imap.example.edu.cn" }];
+        var sounds = new Dictionary<string, byte[]> { ["flash/bell.mp3"] = [1], ["flash/ding.wav"] = [1], ["stay/alarm.wav"] = [1], ["stay/ring.mp3"] = [1] };
         var manifest = new BackupManifest { Version = "1.3.2", Exported = new DateTimeOffset(2026, 11, 17, 21, 30, 0, TimeSpan.FromHours(8)), Computer = "DESKTOP-STUDY-7QK2M4" };
-        var full = new BackupPackage(manifest, imported, themes, prices, keys, null);
+        var full = new BackupPackage(manifest, imported, themes, prices, keys, null) { Sounds = sounds };
         var here = new List<BackupDisplay> { new(@"\\?\DISPLAY#DEL40B6#NEW-1", _english ? "DELL U2720Q (2560×1440) · primary" : "DELL U2720Q (2560×1440) · 主显示器"),
             new(@"\\?\DISPLAY#GSM5B09#NEW-2", "LG ULTRAFINE (2560×1440)"), new(@"\\?\DISPLAY#SAM0F9A#NEW-3", Short("Samsung Odyssey OLED G9 G95SC 49-inch") + " (5120×1440)") };
         var missing = ConfigBackup.DisplaysToMatch(imported, here.Select(d => d.Id));
         var guesses = ConfigBackup.GuessDisplays(missing, [new(@"\\?\DISPLAY#DEL40B6#NEW-1", "DELL U2720Q"), new(@"\\?\DISPLAY#GSM5B09#NEW-2", "LG ULTRAFINE")], []);
-        object Import(string file, BackupPackage package, IReadOnlyList<BackupDisplay> lacking, IReadOnlyList<string?> starts) => Call("BackupImportView",
-            [typeof(string), typeof(BackupPackage), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<string?>)], file, package, lacking, here, starts);
+        string[] wechat = [_english ? "WeChat" : "微信"], both = [.. wechat, _english ? "DingTalk" : "钉钉"];
+        object Import(string file, BackupPackage package, IReadOnlyList<BackupDisplay> lacking, IReadOnlyList<string?> starts, bool agents = false, IReadOnlyList<string>? reading = null) => Call("BackupImportView",
+            [typeof(string), typeof(BackupPackage), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<string?>), typeof(bool), typeof(IReadOnlyList<string>)],
+            file, package, lacking, here, starts, agents, reading);
         string fileName = ConfigBackup.FileName(new DateTime(2026, 11, 17), true);
-        await Dialog("backup-import-displays", importTitle, Part<FrameworkElement>(Import(fileName, full, missing, guesses), "Root"), 460);
+        await Dialog("backup-import-displays", importTitle, Part<FrameworkElement>(Import(fileName, full, missing, guesses, true, wechat), "Root"), 460);
         var one = new List<BackupDisplay> { missing[1] };
-        await Dialog("backup-import-one-display", importTitle, Part<FrameworkElement>(Import(fileName, full with { Themes = new Dictionary<string, byte[]>(), Prices = [] }, one, [null]), "Root"), 460);
+        await Dialog("backup-import-one-display", importTitle, Part<FrameworkElement>(Import(fileName, full with { Themes = new Dictionary<string, byte[]>(), Prices = [], Sounds = new Dictionary<string, byte[]>() }, one, [null], reading: both), "Root"), 460);
         var plain = new BackupPackage(manifest, imported, new Dictionary<string, byte[]>(), [], new Dictionary<Guid, string>(), null);
-        await Dialog("backup-import-plain", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], []), "Root"), 460);
-        var before = full with { Manifest = new BackupManifest { Version = "1.3.2", Exported = manifest.Exported, Computer = "DESKTOP-STUDY-7QK2M4", BeforeImport = true } };
+        await Dialog("backup-import-plain", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], [], true, both), "Root"), 460);
+        await Dialog("backup-import-plain-agents", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], [], true), "Root"), 460);
+        // The backup made before an import carries the mailboxes' codes.
+        var before = full with { Manifest = new BackupManifest { Version = "1.3.2", Exported = manifest.Exported, Computer = "DESKTOP-STUDY-7QK2M4", BeforeImport = true },
+            Keys = keys.Concat(imported.MailAccounts.Take(2).Select(m => KeyValuePair.Create(m.Id, "code"))).ToDictionary() };
         await Dialog("backup-import-before-import", importTitle, Part<FrameworkElement>(Import(ConfigBackup.BackupName(new DateTime(2026, 11, 17, 21, 30, 0)), before, [], []), "Root"), 460);
         var stuck = Import(fileName, plain, [], []);
         Say(Part<object>(stuck, "Status"), _english ? "The current settings could not be backed up in the data folder, so nothing was imported. Check the data folder's permissions."
@@ -2168,12 +2176,17 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var notes = ConfigBackup.Notes(["Samsung Odyssey OLED G9 G95SC 49-inch Super Ultra-Wide"],
             ["Logitech G Pro X Superlight 2", "AirPods Pro", _english ? "Xbox Wireless Controller" : "Xbox 无线控制器"],
             ["WorkBuddy", _english ? "Xiaomi MiMo Desktop subscription" : "Xiaomi MiMo 桌面订阅"],
-            ["DeepSeek", "OpenRouter", _english ? "Office gateway" : "公司网关"], [_english ? "WeType" : "微信输入法", _english ? "Local network" : "局域网"]);
+            ["DeepSeek", "OpenRouter", _english ? "Office gateway" : "公司网关"],
+            ["zhang.wei.personal.mailbox@qq.com", "wei.zhang@outlook.com", "hr-notice@research-institute.example.edu.cn"],
+            [_english ? "WeType" : "微信输入法", _english ? "Local network" : "局域网"],
+            ["Claude Code", "Codex", "Cursor", "Gemini CLI", "Qoder", "WorkBuddy", "OpenCode"], both,
+            [_english ? "Chime.mp3" : "清脆铃声.mp3", _english ? "Five minutes before the meeting (2).wav" : "会议开始前五分钟提醒 (2).wav"]);
         notes.Insert(0, ConfigBackup.ThemesNotWritten);
         Task Done(string name, IReadOnlyList<ImportNote> list) => Dialog(name, _english ? "Import complete" : "导入完成",
             (FrameworkElement)Call("BackupDoneView", [typeof(string), typeof(IReadOnlyList<ImportNote>), typeof(Action)], backupPath, list, null), 460);
         await Done("backup-done-notes", notes);
-        await Done("backup-done-some", ConfigBackup.Notes([], [], [], ["DeepSeek"], []));
+        await Done("backup-done-some", ConfigBackup.Notes([], [], [], ["DeepSeek"], [], [], [], [], []));
+        await Done("backup-done-new", ConfigBackup.Notes([], [], [], [], ["zhang.wei@qq.com"], [], ["Claude Code", "Codex"], wechat, []));
         await Done("backup-done-clean", []);
         try { window.Close(); } catch (ArgumentOutOfRangeException) { }
     }
