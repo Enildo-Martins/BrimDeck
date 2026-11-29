@@ -1094,7 +1094,7 @@ public partial class MainWindow
         var dialog = new AppleMusicControlWindow(Settings.Theme) { Owner = this };
         if (dialog.ShowDialog() != true || _media != media) return;
         media.EnableAppleMusicFullControl();
-        _musicRenderKey = ""; RenderMusic();
+        _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
     }
     // The button beside the controls does what the settings' switch does: after the explanation, the switch is on and KuGou
     // restarts with full control. A failure turns the switch off again and stays in the music page's message line.
@@ -1103,10 +1103,10 @@ public partial class MainWindow
         if (_media is not { RestartingKugou: false } media || new KugouControlWindow(Settings.Theme) { Owner = this }.ShowDialog() != true
             || _media != media || media.RestartingKugou) return;
         var pending = media.EnableKugouFullControlAsync();
-        _musicRenderKey = ""; RenderMusic();
+        _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
         if (await pending is null) SetKugouFullControl(true);
         if (_media != media) return;
-        await media.RefreshAsync(); _musicRenderKey = ""; RenderMusic();
+        await media.RefreshAsync(); _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
     }
     private void SetKugouFullControl(bool on)
     {
@@ -1120,10 +1120,10 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true) return;
         var media = _media;
         var pending = media.EnableFullControlAsync();
-        _musicRenderKey = ""; RenderMusic();
+        _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
         bool succeeded = await pending;
         if (_media != media) return;
-        await media.RefreshAsync(); _musicRenderKey = ""; RenderMusic();
+        await media.RefreshAsync(); _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
         if (!succeeded) ShowMusicError(media.Error ?? Loc.T("未能启用完整控制，请重试。", "Full control could not be enabled. Try again."));
     }
 
