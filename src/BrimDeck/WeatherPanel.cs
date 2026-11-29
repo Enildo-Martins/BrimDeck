@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using BrimDeck.Core;
@@ -89,17 +90,12 @@ public partial class MainWindow
     {
         if (!Settings.ShowsWeather(EffectiveStyle)) return null;
         if (_liveWeather?.Latest is not { } snapshot) return null;
-        var age = DateTimeOffset.UtcNow - snapshot.At;
-        var badge = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            ToolTip = $"{snapshot.Name} · {snapshot.At.ToLocalTime():MM-dd HH:mm}",
-            Opacity = age > _liveWeather.Interval ? 0.65 : 1
-        };
-        string temperature = _liveWeather.Stale ? "—" : $"{snapshot.Temperature:0}°";
-        if (!_liveWeather.Stale && snapshot.Code is { } code && code >= 0)
-            badge.Children.Add(new WeatherGlyph(code, snapshot.Day) { Width = 16 * scale, Height = 16 * scale, Margin = new Thickness(0, 0, 3 * scale, 0) });
-        badge.Children.Add(UI.Fixed(temperature, 13 * scale, 18 * scale, Look.Primary));
+        // 数据过期时只留城市与破折号。
+        bool fresh = !_liveWeather.Stale;
+        var badge = CompactWeatherBadge.Build(snapshot.Name, fresh ? snapshot.Temperature : null, fresh ? snapshot.Feels : null,
+            fresh ? snapshot.Code : null, snapshot.Day, Settings.Weather, scale, Look.Primary);
+        if (badge is null) return null;
+        badge.ToolTip = $"{snapshot.Name} · {snapshot.At.ToLocalTime():MM-dd HH:mm}";
         badge.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         badge.Width = Math.Ceiling(badge.DesiredSize.Width);
         badge.Height = badge.DesiredSize.Height;
@@ -244,5 +240,44 @@ public partial class MainWindow
         if (!_expanded || !IsWeatherPage || IsSuppressed) { WeatherRefreshProgress.Data = null; return; }
         double fraction = _weatherView.IsFetching ? 1 : Math.Clamp((DateTime.UtcNow - _weatherView.CycleStart).TotalSeconds / WeatherView.AutoInterval.TotalSeconds, 0, 1);
         WeatherRefreshProgress.Data = RingArc(fraction);
+    }
+}
+
+// 收起时天气徽标的内容：城市（完整名称的第一段）、天气图标、天气名称、温度各按设置取舍。
+internal static class CompactWeatherBadge
+{
+    internal static FrameworkElement? Build(string name, double? temperature, double? feels, int? code, bool day,
+        WeatherSettings weather, double scale, string ink)
+    {
+        double height = 16 * scale, gap = 3 * scale;
+        var badge = new StackPanel { Orientation = Orientation.Horizontal, Height = height };
+        int shown = code is { } current && current >= 0 ? current : -1;
+        void Add(FrameworkElement child)
+        {
+            child.VerticalAlignment = VerticalAlignment.Center;
+            if (badge.Children.Count > 0)
+                child.Margin = new Thickness(gap, 0, 0, 0);
+            badge.Children.Add(child);
+        }
+        void AddText(TextBlock block) => Add(new InkCentredText(block) { Height = height });
+        if (weather.CompactCity && City.SplitLevels(name).FirstOrDefault() is { Length: > 0 } place)
+            AddText(UI.Centered(place, 12 * scale, ink));
+        if (weather.CompactGlyph && shown >= 0)
+            Add(new WeatherGlyph(shown, day) { Width = height, Height = height });
+        string? condition = weather.CompactCondition && shown >= 0 ? WeatherVisuals.Condition(shown) : null;
+        double? degrees = weather.CompactFeelsLike ? feels ?? temperature : temperature;
+        string? figure = weather.CompactTemperature ? degrees is { } number && double.IsFinite(number) ? $"{number:0}°" : "—" : null;
+        if (condition is not null && figure is not null)
+        {
+            var tail = UI.Centered(condition, 12 * scale, ink);
+            tail.Inlines.Clear();
+            tail.Inlines.Add(new Run(condition));
+            tail.Inlines.Add(new Run(" "));
+            tail.Inlines.Add(new Run(figure) { FontSize = 13 * scale });
+            AddText(tail);
+        }
+        else if (condition is not null) AddText(UI.Centered(condition, 12 * scale, ink));
+        else if (figure is not null) AddText(UI.Centered(figure, 13 * scale, ink));
+        return badge.Children.Count == 0 ? null : badge;
     }
 }

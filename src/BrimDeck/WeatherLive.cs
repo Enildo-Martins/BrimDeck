@@ -8,7 +8,7 @@ namespace BrimDeck;
 // All leases and timer callbacks run on the application dispatcher.
 internal sealed class WeatherLive
 {
-    internal sealed record Reading(string Name, double Temperature, int? Code, bool Day, DateTimeOffset At);
+    internal sealed record Reading(string Name, double Temperature, double? Feels, int? Code, bool Day, DateTimeOffset At);
     internal sealed record Selection(City? City, string Source, string Host, int Generation);
     private static readonly Dictionary<Selection, WeatherLive> Active = [];
     private static (City City, string Source, Reading Value)? _recent;
@@ -58,7 +58,7 @@ internal sealed class WeatherLive
     internal static void FromDetails(City city, string source, WeatherSnapshot snapshot)
     {
         if (snapshot.Current.ObservedAt is not { } at || snapshot.Temperature is not double temp || !double.IsFinite(temp)) return;
-        var reading = new Reading(city.Brief, temp, snapshot.WeatherCode, snapshot.IsDay, at);
+        var reading = new Reading(city.Brief, temp, snapshot.Current.FeelsLike, snapshot.WeatherCode, snapshot.IsDay, at);
         if (_recent is { } previous && previous.City == city && previous.Source == source && previous.Value.At > at) return;
         _recent = (city, source, reading);
         foreach (var live in Active.Values.ToArray())
@@ -161,7 +161,7 @@ internal sealed class WeatherLive
                     var at = current.ObservedAt ?? now;
                     if (Latest is null || Latest.At <= at)
                     {
-                        Latest = new(city.Brief, temp, current.Code, current.IsDay ?? true, at);
+                        Latest = new(city.Brief, temp, current.FeelsLike, current.Code, current.IsDay ?? true, at);
                         _recent = (city, _selection.Source, Latest);
                         WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, _selection.Source, Latest, _selection.City is null ? _locatedAt : null)));
                     }

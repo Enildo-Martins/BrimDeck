@@ -157,9 +157,13 @@ public sealed class WeatherSettings
     public string SourceFor(City? city) => CitySources.GetValueOrDefault(city?.StorageKey() ?? "auto") ?? (HeFengKeyConfigured && HeFengHost.Trim().Length > 0 ? "hefeng" : "openmeteo");
     public int HeFengDailyLimit { get; set; } = 1500;
     public int HeFengMonthlyLimit { get; set; } = 50000;
-    // 只标记密钥是否已写入受保护存储；明文一律不进 settings.json 和配置档案。
     public bool HeFengKeyConfigured { get; set; }
     public string HeFengHost { get; set; } = "";
+    public bool CompactCity { get; set; }
+    public bool CompactGlyph { get; set; } = true;
+    public bool CompactCondition { get; set; }
+    public bool CompactTemperature { get; set; } = true;
+    public bool CompactFeelsLike { get; set; }
     // Keep each six-slot row intact. A disabled slot can receive an overflow chip
     // from the other row when their visible counts differ by at least three.
     public List<WeatherChip>[] ChipRows(int columns)
@@ -189,7 +193,12 @@ public sealed class WeatherSettings
         HeFengDailyLimit = HeFengDailyLimit,
         HeFengMonthlyLimit = HeFengMonthlyLimit,
         HeFengKeyConfigured = HeFengKeyConfigured,
-        HeFengHost = HeFengHost ?? ""
+        HeFengHost = HeFengHost ?? "",
+        CompactCity = CompactCity,
+        CompactGlyph = CompactGlyph,
+        CompactCondition = CompactCondition,
+        CompactTemperature = CompactTemperature,
+        CompactFeelsLike = CompactFeelsLike
     };
     public void Normalize()
     {

@@ -15,8 +15,10 @@ public sealed partial class SettingsWindow
     {
         var state=WeatherData.Load(() => S);var cityRows=new StackPanel();bool active=true;
         string autoName="当前位置";if(state.AutoKey.Length>0&&state.TrySnapshot(state.AutoKey,out var autoSnap))autoName=autoSnap.Name;
-        var preview=new WeatherSettingsCard(state);
         var lifetime = new CancellationTokenSource();
+        var collapsedPreview = new Border { Height = 96, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 12) };
+        collapsedPreview.SetResourceReference(Border.BackgroundProperty, "SettingsInset");
+        collapsedPreview.SetResourceReference(Border.BorderBrushProperty, "SettingsBorder");
         int locationVersion = 0;
         // 城市配额徽章：挂在「当前城市」标题右侧的细描边胶囊里，还有空位用绿色、加满转红色。
         var cityQuotaText=TextLine("",11,TextPrimary);cityQuotaText.VerticalAlignment=VerticalAlignment.Center;
@@ -84,7 +86,7 @@ public sealed partial class SettingsWindow
                 picker.SelectionChanged+=(_,_)=>{
                     if(picker.SelectedIndex<0)return;
                     state.Schedule.CitySources[city?.StorageKey() ?? "auto"]=sources[picker.SelectedIndex].Info.Id;
-                    Save();preview.RenderWeatherCard();Fill();
+                    Save();Fill();FillCollapsedPreview();
                     if (state.Selected < 0 ? city is null : city is not null && state.Cities.IndexOf(city)==state.Selected) NotifyWeatherSelection();
                     _=RefreshCityWeatherAsync(city);
                 };
@@ -94,10 +96,10 @@ public sealed partial class SettingsWindow
                     var cross=Stroke("M 0,0 L 8,8 M 8,0 L 0,8",8,8,TextSecondary);
                     cross.SetBinding(Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});
                     remove.Content=cross;
-                    remove.Click+=(_,_)=>{int at=state.Cities.IndexOf(city);if(at<0)return;state.Cities.RemoveAt(at);if(state.Selected==at)state.Selected=-1;else if(state.Selected>at)state.Selected--;Save();NotifyWeatherSelection();preview.RenderWeatherCard();Fill();UpdateAdd();};
+                    remove.Click+=(_,_)=>{int at=state.Cities.IndexOf(city);if(at<0)return;state.Cities.RemoveAt(at);if(state.Selected==at)state.Selected=-1;else if(state.Selected>at)state.Selected--;Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();UpdateAdd();};
                     Grid.SetColumn(remove,10);grid.Children.Add(remove);
                 }
-                void Select(){state.Selected=city is null ? -1 : state.Cities.IndexOf(city);Save();NotifyWeatherSelection();preview.RenderWeatherCard();Fill();}
+                void Select(){state.Selected=city is null ? -1 : state.Cities.IndexOf(city);Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();}
                 var frame=new Border {Child=grid,Height=cityRowHeight,Tag=city,RenderTransform=new TranslateTransform(),
                     Background=selected?(Brush)FindResource("SettingsAccentTint"):Brushes.Transparent,
                     BorderBrush=UI.Brush(_palette.RowDivider),BorderThickness=new Thickness(0,city is null?0:1,0,0),Cursor=System.Windows.Input.Cursors.Hand};
@@ -122,7 +124,7 @@ public sealed partial class SettingsWindow
             }
             cityRows.Children.Add(movable);
         }
-        Target.Children.Add(preview);SectionTitle(Loc.T("当前城市","Current city"),cityQuota);
+        SectionTitle(Loc.T("当前城市","Current city"),cityQuota);
         // 设置页打开即尝试定位：成功则刷新「自动定位」行展示当地城市名，不干扰其余行。
         async Task DetectAsync()
         {
@@ -135,7 +137,7 @@ public sealed partial class SettingsWindow
                 state.LocatedCity = local;
                 autoName = local.Name;
                 Fill();
-                preview.RenderWeatherCard();
+                FillCollapsedPreview();
             }
             catch { }
         }
@@ -234,7 +236,7 @@ public sealed partial class SettingsWindow
         // 城市上限与 DeckSettings.Normalize 共用同一常量：满了就禁用添加并说明原因，不会出现「加了却被规范化丢掉」。
         bool CanAdd() => state.Cities.Count < DeckSettings.MaxWeatherCities;
         string AtCapTip() => Loc.T($"最多添加 {DeckSettings.MaxWeatherCities} 个城市，请先删除一个", $"At most {DeckSettings.MaxWeatherCities} cities; remove one first");
-        Button add=null!; add=ActionButton(Loc.T("添加","Add"),()=> {if(picked is null||state.Cities.Contains(picked)||!CanAdd())return;var city=picked;state.Cities.Add(city);Save();Fill();UpdateAdd();input.Clear();_=RefreshCityWeatherAsync(city);});add.Style=(Style)FindResource("SettingsPrimaryButton");add.IsEnabled=false;add.Margin=new Thickness(10,0,0,0);
+        Button add=null!; add=ActionButton(Loc.T("添加","Add"),()=> {if(picked is null||state.Cities.Contains(picked)||!CanAdd())return;var city=picked;state.Cities.Add(city);Save();Fill();FillCollapsedPreview();UpdateAdd();input.Clear();_=RefreshCityWeatherAsync(city);});add.Style=(Style)FindResource("SettingsPrimaryButton");add.IsEnabled=false;add.Margin=new Thickness(10,0,0,0);
         void UpdateAdd(){add.IsEnabled=picked is not null&&!state.Cities.Contains(picked)&&CanAdd();System.Windows.Controls.ToolTipService.SetToolTip(add,CanAdd()?null:AtCapTip());}
         Fill();
         _ = DetectAsync();
@@ -288,6 +290,43 @@ public sealed partial class SettingsWindow
         cityCard.SetResourceReference(Border.BackgroundProperty,"SettingsSurface");
         cityCard.SetResourceReference(Border.BorderBrushProperty,"SettingsBorder");
         Target.Children.Add(cityCard);
+        // 收起时的预览：和真实收起态用同一份组装，改一个开关就重画，看到的就是面板上的样子。
+        void PreviewNote(string text)
+        {
+            var words = TextLine(text, 12, TextSecondary);
+            words.HorizontalAlignment = HorizontalAlignment.Center; words.VerticalAlignment = VerticalAlignment.Center;
+            collapsedPreview.Child = words;
+        }
+        void FillCollapsedPreview()
+        {
+            string key = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.KeyFor(state.Cities[state.Selected]) : state.DisplayAutoKey;
+            if (!state.TrySnapshot(key, out var snap)) { PreviewNote(Loc.T("暂无天气数据", "No weather data yet")); return; }
+            var badge = CompactWeatherBadge.Build(snap.Name, snap.Temperature, snap.FeelsLike, snap.WeatherCode, snap.IsDay,
+                S.Weather, 1, PanelTheme.Hex("textPrimary"));
+            if (badge is null) { PreviewNote(Loc.T("收起时不显示任何内容", "Nothing shows when collapsed")); return; }
+            var capsule = new Border
+            {
+                Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 4, 14, 4), Child = badge,
+                Background = UI.Brush(PanelTheme.Hex("surface")),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                LayoutTransform = new ScaleTransform(1.5, 1.5)
+            };
+            AutomationProperties.SetName(capsule, Loc.T("收起时的预览", "Collapsed preview"));
+            collapsedPreview.Child = capsule;
+        }
+        FillCollapsedPreview();
+        Target.Children.Add(collapsedPreview);
+        // 收起时的天气徽标：城市、天气图标、天气名称各一个开关，温度一次选定显示实时、体感还是都不显示。
+        SectionTitle(Loc.T("收起时", "When collapsed"));
+        Group(
+            Toggle(Loc.T("城市", "City"), S.Weather.CompactCity, value => { Change(s => s.Weather.CompactCity = value); FillCollapsedPreview(); }),
+            Toggle(Loc.T("天气图标", "Weather icon"), S.Weather.CompactGlyph, value => { Change(s => s.Weather.CompactGlyph = value); FillCollapsedPreview(); }),
+            Toggle(Loc.T("天气名称", "Condition"), S.Weather.CompactCondition, value => { Change(s => s.Weather.CompactCondition = value); FillCollapsedPreview(); }),
+            // 收起态只放得下一个数字：温度一次选清显示哪种，或干脆不显示，不再分成开关加二选两行。
+            MusicChoice(Loc.T("温度", "Temperature"), S.Weather.CompactTemperature ? (S.Weather.CompactFeelsLike ? 2 : 1) : 0,
+                [(1, Loc.T("实时温度", "Actual")), (2, Loc.T("体感温度", "Feels like")), (0, Loc.T("不显示", "Hidden"))],
+                value => { Change(s => { s.Weather.CompactTemperature = value > 0; s.Weather.CompactFeelsLike = value == 2; }); FillCollapsedPreview(); }));
+        SectionTitle(Loc.T("展开时", "When expanded"));
         WeatherChipControls();
         LifestyleControls();
         var hefengCard = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(0, 0, 0, 28) };
@@ -415,12 +454,7 @@ public sealed partial class SettingsWindow
         var usage=WeatherCache.Usage();
         Group(Row(Loc.T("今日请求","Requests today"),requestsToday),
               Row(Loc.T("本地缓存","Local cache"),TextLine(Loc.T($"{usage.Count} 项 · {usage.Bytes/1024.0:0} KB（14 天未用自动清理）",$"{usage.Count} entries · {usage.Bytes/1024.0:0} KB (unused entries purged after 14 days)"),12,TextSecondary)));
-        preview.RefreshRequested += async () =>
-        {
-            using var fresh = WeatherCache.Fresh();
-            await RefreshCityWeatherAsync(state.Selected >= 0 && state.Selected < state.Cities.Count ? state.Cities[state.Selected] : null);
-        };
-        void UpdateSnapshots() { Fill(); preview.RenderWeatherCard(); }
+        void UpdateSnapshots() { Fill(); FillCollapsedPreview(); }
 
         cityRows.Unloaded+=(_,_)=>{WeatherData.SnapshotChanged -= UpdateSnapshots;HeFengMonitor.Changed -= OnStatusChanged;active=false;lifetime.Cancel();lifetime.Dispose();pending?.Cancel();pending?.Dispose();pending=null;fetchCts?.Cancel();fetchCts?.Dispose();fetchCts=null;popup.IsOpen=false;ShowSearching(false);};
 
@@ -492,7 +526,7 @@ public sealed partial class SettingsWindow
                     WeatherMetric.Humidity => Loc.T("湿度", "Humidity"), WeatherMetric.Gust => Loc.T("阵风", "Gusts"),
                     WeatherMetric.DewPoint => Loc.T("露点", "Dew point"), WeatherMetric.Celestial => Loc.T("天文", "Astronomy"),
                     WeatherMetric.Precip => Loc.T("降水", "Precipitation"), WeatherMetric.Pressure => Loc.T("气压", "Pressure"),
-                    WeatherMetric.Aqi => Loc.T("空气质量", "Air quality"), WeatherMetric.Cloud => Loc.T("云量", "Cloud"),
+                    WeatherMetric.Aqi => Loc.T("空气", "Air"), WeatherMetric.Cloud => Loc.T("云量", "Cloud"),
                     WeatherMetric.Visibility => Loc.T("能见度", "Visibility"), _ => Loc.T("紫外线", "UV")
                 };
                 var icon = new WeatherMetaIcon(WeatherVisuals.MetricKind(item.Metric), WeatherVisuals.MetricInk(item.Metric))
@@ -661,173 +695,3 @@ public sealed partial class SettingsWindow
         Target.Children.Add(dimensions);
     }
 }
-// 设置页天气预览卡：用拟真的天气渐变绘制，不跟随设置主题；只展示快照，不承载也不修改灵动岛视图。
-internal sealed class WeatherSettingsCard : Border
-{
-    private readonly WeatherData.State state;
-    private int selectedDay;
-    private string? displayedKey;
-    internal event Action? RefreshRequested;
-
-    internal WeatherSettingsCard(WeatherData.State state)
-    {
-        this.state = state;
-        Height = 184;
-        RenderWeatherCard();
-    }
-
-    internal void RenderWeatherCard()
-    {
-        CornerRadius=new CornerRadius(14);Margin=new Thickness(0,0,0,18);ClipToBounds=true;
-        var key=state.Selected>=0&&state.Selected<state.Cities.Count?state.KeyFor(state.Cities[state.Selected]):state.DisplayAutoKey;
-        if (key != displayedKey) selectedDay = 0;
-        displayedKey = key;
-        WeatherSnapshot? snap=null;
-        if(state.TrySnapshot(key,out var cached)) snap=cached;
-        int code=snap?.WeatherCode??-1;bool day=snap?.IsDay??true;
-        string cityName=state.Selected>=0&&state.Selected<state.Cities.Count?state.Cities[state.Selected].Name:state.LocatedCity?.Name ?? "当前位置";
-        string Place(string n)=>n=="当前位置"?Loc.T("当前位置","Current location"):n;
-        string Deg(double? value)=>value is { } v && double.IsFinite(v)?$"{v:0}°":"--";
-        string Num(double? value,string suffix)=>value is { } v && double.IsFinite(v)?v.ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+suffix:"--";
-        string Clock(DayPoint[] days,int index,Func<DayPoint,string?> pick)=>index>=0&&index<days.Length&&pick(days[index]) is { Length: >= 16 } text?text[11..16]:"--:--";
-        int liveToday=snap is null?0:WeatherClock.LiveIndex(snap);
-        bool staleForecast=snap is not null&&liveToday<0;
-        // 跨日缓存仍用抓取时的日期轴取数，但标签不再冒充今天/明天。
-        int today=snap is null?0:staleForecast?WeatherClock.SnapshotIndex(snap):liveToday;
-        int dateIndex=today+selectedDay;
-        bool future=selectedDay>0;
-        if(future && snap is not null){code=dateIndex>=0&&dateIndex<snap.Days.Length?(snap.Days[dateIndex].Code??-1):-1;day=true;}
-        // 天空底色保持拟真的天气渐变，不掺设置页主题色；只有前景文字/图标按天空深浅做对比度校正。
-        // 这样晴昼是通透的蓝天、夜晚是深邃蓝黑，浅天空（雾、雪）时前景自动压深保证可读。
-        var sky=WeatherVisuals.Sky(code,day);
-        Background=snap is null ? new SolidColorBrush(Color.FromRgb(49,63,81)) : sky;
-        var stops=sky.GradientStops.Select(stop=>new ThemeColor(255,stop.Color.R,stop.Color.G,stop.Color.B)).ToArray();
-        Color InkColor(string hex)=>PanelTheme.ToColor(ThemeColor.Parse(hex).EnsureContrast(stops,PanelThemes.TextContrast));
-        Brush Ink(string hex)=>new SolidColorBrush(InkColor(hex));
-        var primary=Ink("#F4F8FF");
-        var secondary=Ink("#D3E3F7");
-
-        var grid=new Grid();grid.RowDefinitions.Add(new RowDefinition {Height=new GridLength(34)});grid.RowDefinitions.Add(new RowDefinition());grid.RowDefinitions.Add(new RowDefinition {Height=new GridLength(1,GridUnitType.Auto)});
-        var head=new Grid {VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,12,0)};
-        head.ColumnDefinitions.Add(new ColumnDefinition());head.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
-        var locIcon=new StackPanel {Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
-        locIcon.Children.Add(new WeatherMetaIcon(WeatherMetaKind.Location,InkColor("#CDDFF7")){Width=12,Height=12,VerticalAlignment=VerticalAlignment.Center});
-        // 城市名只有一份完整名称：选中城市取 City.Name，自动定位退回快照 Name（也是完整名称）。
-        string headerName=state.Selected>=0&&state.Selected<state.Cities.Count?cityName:(snap?.Name??cityName);
-        locIcon.Children.Add(new TextBlock {Text=Place(headerName),FontSize=12,FontWeight=FontWeights.SemiBold,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(4,0,0,0),TextTrimming=TextTrimming.CharacterEllipsis});
-        var headRight=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
-        var upd=new TextBlock {Text=snap is null?"":Loc.T($"更新于 {snap.FetchedAt:HH:mm}",$"Updated {snap.FetchedAt:HH:mm}"),FontSize=10.5,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center};
-        string source=snap is not null&&snap.Sources.TryGetValue("Daily",out var daily)&&daily.Length>0?daily:WeatherSources.Name(state.Schedule.SourceFor(state.Selected>=0&&state.Selected<state.Cities.Count?state.Cities[state.Selected]:null));
-        var src=new TextBlock {Text=snap is null?"":source,FontSize=10.5,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(10,0,0,0),TextTrimming=TextTrimming.CharacterEllipsis};
-        headRight.Children.Add(upd);headRight.Children.Add(src);
-        head.Children.Add(locIcon);Grid.SetColumn(headRight,1);head.Children.Add(headRight);
-        var headBar=new Border {Height=34,CornerRadius=new CornerRadius(13,13,0,0),Background=new SolidColorBrush(Color.FromArgb(46,0,0,0)),BorderBrush=new SolidColorBrush(Color.FromArgb(24,255,255,255)),BorderThickness=new Thickness(0,0,0,1),Child=head};
-        // 左侧「现在」占星号列，右侧「三天」按固定列宽靠右收成一小簇。
-        // 三天如果一起放进星号列，UniformGrid 会把可用宽度三等分：内容只有几十像素、格子却有一百多，
-        // 数字被拉开、今天的高亮框也胀成一大块——这就是它看起来「胖」的原因。
-        var body=new Grid();body.ColumnDefinitions.Add(new ColumnDefinition());body.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
-        var now=new StackPanel {Margin=new Thickness(20,14,0,14),VerticalAlignment=VerticalAlignment.Center};
-        // 一行排开：天气图标 → 天气名 → 当前温度，高度由 66px 图标独占，天气名不再另起一行垫在图标下方。
-        var first=new StackPanel {Orientation=Orientation.Horizontal};var icon=new Border {Background=Brushes.Transparent, Width=66,Height=66,Margin=new Thickness(0,0,14,0),VerticalAlignment=VerticalAlignment.Center,
-            Child=snap is null || code<0
-                ? new TextBlock {Text="↻", FontSize=40,Foreground=primary,HorizontalAlignment=HorizontalAlignment.Center,VerticalAlignment=VerticalAlignment.Center}
-                : new WeatherGlyph(code,day,animated:true), ToolTip=Loc.T("刷新天气","Refresh weather")};
-        AttachAction(icon,()=>RefreshRequested?.Invoke());
-        first.Children.Add(icon);
-        first.Children.Add(new TextBlock {Text=snap is null?"":code<0?"":WeatherVisuals.Condition(code),FontSize=17,FontWeight=FontWeights.Medium,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center});
-        first.Children.Add(new TextBlock {Text=snap is null?"":Deg(future ? dateIndex>=0&&dateIndex<snap.Days.Length?snap.Days[dateIndex].HighC:null : snap.Temperature),FontSize=46,FontWeight=FontWeights.Light,Foreground=primary,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)});
-        now.Children.Add(first);
-        var forecast=new UniformGrid {Rows=1,Columns=3,Margin=new Thickness(12,0,14,0),VerticalAlignment=VerticalAlignment.Center,HorizontalAlignment=HorizontalAlignment.Right};
-
-        for(int i=0;i<3;i++) {
-            bool selectable = false;
-            string dayTitle="";int dCode=-1;string rain="";string high="";string low="";
-            if(snap is not null&&snap.Days.Length>0) {
-                int idx=today+i; if(idx<0||idx>=snap.Days.Length) break;
-                if (!DateTime.TryParse(snap.Days[idx].Date,out var date)) continue;
-         string weekday=Loc.T(new[]{"周日","周一","周二","周三","周四","周五","周六"}[(int)date.DayOfWeek],new[]{"Sun","Mon","Tue","Wed","Thu","Fri","Sat"}[(int)date.DayOfWeek]);
-         dayTitle=staleForecast?(i==0?Loc.T("已过期","Expired"):weekday):i==0?Loc.T("今天","Today"):i==1?Loc.T("明天","Tomorrow"):weekday;
-                var dayPoint=snap.Days[idx];
-                dCode=dayPoint.Code??-1;
-                int r=dayPoint.RainProb??-1;rain=r>=20?r+"%":"–";
-                selectable = dCode >= 0 || r >= 0 || dayPoint.HighC is { } hi && double.IsFinite(hi)
-                    || dayPoint.LowC is { } lo && double.IsFinite(lo) || i == 0 && snap.Temperature is { } ct && double.IsFinite(ct);
-                high=Deg(dayPoint.HighC);low=Deg(dayPoint.LowC);
-            }
-            // 每列固定 64px：正好装下「今天 / 图标 / 降水 / 15°/4°」，三列合计 192，右边留出呼吸位。
-            var col=new StackPanel {Width=64,VerticalAlignment=VerticalAlignment.Center};
-            col.Children.Add(new TextBlock {Text=dayTitle,FontSize=11.5,FontWeight=FontWeights.SemiBold,Foreground=secondary,TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.NoWrap});
-            col.Children.Add(new WeatherGlyph(dCode,true) {Width=28,Height=28,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,5,0,3)});
-            col.Children.Add(new TextBlock {Text=rain,FontSize=10.5,Foreground=secondary,TextAlignment=TextAlignment.Center,Height=13,TextWrapping=TextWrapping.NoWrap});
-            // 高低温并成一行：每列只有一天，分成两行会把格子撑得又高又空，两个数字还各占一侧。
-            var range=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Center,Margin=new Thickness(0,1,0,0)};
-            range.Children.Add(new TextBlock {Text=high,FontSize=14.5,FontWeight=FontWeights.SemiBold,Foreground=primary,TextWrapping=TextWrapping.NoWrap});
-            range.Children.Add(new TextBlock {Text="/",FontSize=10.5,Foreground=secondary,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(2,0,2,2)});
-            range.Children.Add(new TextBlock {Text=low,FontSize=11.5,Foreground=secondary,VerticalAlignment=VerticalAlignment.Bottom,Margin=new Thickness(0,0,0,2),TextWrapping=TextWrapping.NoWrap});
-            col.Children.Add(range);
-            // 三列套同一层壳，只有今天有底色与描边：保持等宽，不会因为高亮框多出 2px 而串位。
-            var holder=new Border {Child=col,Padding=new Thickness(0,6,0,6),CornerRadius=new CornerRadius(11),BorderThickness=new Thickness(1),
-                Margin=new Thickness(2,0,2,0),Background=new SolidColorBrush(Color.FromArgb((byte)(i==selectedDay?34:14),255,255,255)),
-                BorderBrush=i==selectedDay?new SolidColorBrush(Color.FromArgb(56,255,255,255)):Brushes.Transparent};
-            int offset=i;
-            if(selectable) AttachAction(holder,()=>{selectedDay=offset;RenderWeatherCard();});
-            else if(snap is null) col.Visibility=Visibility.Hidden;
-            forecast.Children.Add(holder);
-        }
-        body.Children.Add(now);Grid.SetColumn(forecast,1);body.Children.Add(forecast);
-        var meta=new WrapPanel {Margin=new Thickness(16,0,14,0),VerticalAlignment=VerticalAlignment.Center};
-        var footer=new Grid();
-        footer.ColumnDefinitions.Add(new ColumnDefinition());
-        footer.ColumnDefinitions.Add(new ColumnDefinition {Width=GridLength.Auto});
-        var selectedDayPoint=snap is not null && dateIndex>=0 && dateIndex<snap.Days.Length ? snap.Days[dateIndex] : null;
-        var humidity=future ? selectedDayPoint?.Humidity : snap?.HumidityPercent;
-        double wind=future ? selectedDayPoint?.WindMaxKmh??double.NaN : snap?.WindKmh??double.NaN;
-        // 风向文字优先，缺失时按度数经 8 方位归一，与实况风速卡同一套规则（DegreesFromText → Compass8Angle）。
-        string windDir=future ? selectedDayPoint?.WindDir??"" : snap?.WindDirection??"";
-        double windDeg=future ? selectedDayPoint?.WindDirDeg??double.NaN : snap?.WindDirectionDeg??double.NaN;
-        if(string.IsNullOrWhiteSpace(windDir)&&!double.IsNaN(windDeg)) windDir=WeatherCodes.DegreeToCompass(windDeg)+Loc.T("风","");
-        double windAngle=WeatherCodes.Wind8Angle(windDir,windDeg);
-        string meta1=snap is null?"":future ? Loc.T($"最低 {Deg(selectedDayPoint?.LowC)}",$"Low {Deg(selectedDayPoint?.LowC)}") : Loc.T($"体感 {Num(snap.FeelsLike,"°")}",$"Feels like {Num(snap.FeelsLike,"°")}");
-        string meta2=snap is null?"":Loc.T($"湿度 {(humidity is { } h && h>=0?h+"%":"--")}",$"Humidity {(humidity is { } h2 && h2>=0?h2+"%":"--")}");
-        // 风速文本与灵动岛风速卡同构：有方位先出方位 + 速度，没有才退回「风 + 速度」。
-        string meta3=snap is null?"":windDir.Length>0
-            ? Loc.T($"{windDir} {Num(wind," km/h")}",$"{windDir} {Num(wind," km/h")}")
-            : Loc.T($"风 {Num(wind," km/h")}",$"Wind {Num(wind," km/h")}");
-        foreach(var (kind,ink,text) in new[] {
-            (WeatherMetaKind.Thermo,InkColor("#FFB066"),meta1),
-            (WeatherMetaKind.Droplet,InkColor("#70B2FF"),meta2),
-            (WeatherMetaKind.Wind,InkColor("#8CC8DC"),meta3) }) {
-            var item=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(0,0,16,0)};
-            // 风条目用 8 方位旋转箭头指示风向，与灵动岛实况风速卡一致；没有有效角度才退回通用风图标。
-            if(kind==WeatherMetaKind.Wind && !double.IsNaN(windAngle))
-            {
-                var windArrow=WeatherVisuals.WindArrowIcon(windAngle,ink);
-                windArrow.Width=14;windArrow.Height=14;windArrow.Margin=new Thickness(0,0,5,0);
-                item.Children.Add(windArrow);
-            }
-            else
-                item.Children.Add(new WeatherMetaIcon(kind,ink) {Width=14,Height=14,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,5,0)});
-            item.Children.Add(new TextBlock {Text=text,FontSize=11,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center});
-            meta.Children.Add(item);
-        }
-        // 日升日落条目与其他元信息行水平居中对齐：图标与文本各自垂直居中，整块在 footer 右侧垂直居中。
-        var sun=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,VerticalAlignment=VerticalAlignment.Center};
-        sun.Children.Add(new WeatherMetaIcon(WeatherMetaKind.Sunrise,InkColor("#FFC85A")){Width=14,Height=14,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,5,0)});
-        sun.Children.Add(new TextBlock {Text=snap is null?"":Loc.T($"日升 {Clock(snap.Days,dateIndex,d=>d.Sunrise)} · 日落 {Clock(snap.Days,dateIndex,d=>d.Sunset)}",$"Sunrise {Clock(snap.Days,dateIndex,d=>d.Sunrise)} · Sunset {Clock(snap.Days,dateIndex,d=>d.Sunset)}"),FontSize=11,Foreground=secondary,VerticalAlignment=VerticalAlignment.Center});
-        footer.Children.Add(meta);
-        Grid.SetColumn(sun,1);
-        sun.Margin=new Thickness(0,0,14,0);
-        footer.Children.Add(sun);
-        var strip=new Border {Height=34,Padding=new Thickness(0,6,0,6),CornerRadius=new CornerRadius(0,0,13,13),Background=new SolidColorBrush(Color.FromArgb(36,0,0,0)),BorderBrush=new SolidColorBrush(Color.FromArgb(24,255,255,255)),BorderThickness=new Thickness(0,1,0,0),Child=footer};
-        grid.Children.Add(headBar);Grid.SetRow(body,1);grid.Children.Add(body);Grid.SetRow(strip,2);grid.Children.Add(strip);Child=grid;
-    }
-    private static void AttachAction(FrameworkElement target, Action action)
-    {
-        target.Cursor=System.Windows.Input.Cursors.Hand;
-        target.Focusable=true;
-        WeatherMotion.Attach(target);
-        target.MouseLeftButtonUp+=(_,e)=>{e.Handled=true;action();};
-        target.KeyDown+=(_,e)=>{
-            if(e.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space){e.Handled=true;action();}
-        };
-    }}
