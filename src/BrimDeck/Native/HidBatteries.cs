@@ -1206,7 +1206,8 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         var onAsleep = ways.Where(way => way.ProbeOnAsleep).Select(way => way.Name).ToHashSet();
         if (Family(info, [.. byName.Keys], name => Run(info, byName[name]) is { } read ? (read, null) : null, onAsleep) is not { } found) return [];
         claimed.Add(info.Path);
-        return [Mouse(family.Prefix, info, family.Brand, found.Read, family.WayKind(found.Way) ?? family.Kind(shape) ?? DeviceKind.Other, family.DisplayName(shape))];
+        return [Mouse(family.Prefix, info, family.Brand, found.Read, family.WayKind(found.Way) ?? family.Kind(shape) ?? DeviceKind.Other,
+            found.Read.Model ?? family.DisplayName(shape))];
     }
 
     // One read as its family declares it (BrandWay): its frames before, its gate, the request and the answer, its charging
@@ -1299,6 +1300,23 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
                 catch (Exception error) when (error is System.ComponentModel.Win32Exception or TimeoutException or IOException) { }
                 read = BrandWay.WithCharging(level, state);
             }
+            // The model behind the collection (BrandWay.Identify): asked once the level came, kept for the run, put on every
+            // reading after.
+            if (way.Identify is { Length: > 0 } identify && way.Identity is { } identity && way.Transport is not (WayTransport.Listen or WayTransport.Converse)
+                && read is { } got)
+            {
+                var known = Identities.GetValueOrDefault(info.Path);
+                if (known.Name is null && known.Tries < BrandWay.IdentifyTries && got.Percent is not null)
+                {
+                    string? name = null;
+                    // An answer that names no model ("") is kept too: it is not asked again.
+                    try { name = Ask(identify, r => identity(r) is { } n ? new Named(n) : (Named?)null)?.Name; }
+                    catch (Exception error) when (error is System.ComponentModel.Win32Exception or TimeoutException or IOException) { }
+                    known = (name, known.Tries + 1);
+                    Identities[info.Path] = known;
+                }
+                if (known.Name is { Length: > 0 } model) read = got with { Model = model };
+            }
             return read;
         }
         finally
@@ -1306,6 +1324,10 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
             foreach (var frame in way.After) try { Send(frame); } catch (Exception error) when (error is System.ComponentModel.Win32Exception or TimeoutException or IOException) { }
         }
     }
+
+    // The models BrandWay.Identify found, by collection path, and how many times it was asked there (this run).
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string? Name, int Tries)> Identities = new(StringComparer.OrdinalIgnoreCase);
+    private readonly record struct Named(string Name);
 
     // A collection as a Converse read talks to it.
     private sealed class Exchange(string key, HidDevice device) : IHidExchange

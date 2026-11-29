@@ -56,6 +56,9 @@ public readonly record struct BatteryRead(int? Percent, bool Charging = false, B
 {
     // Earbuds' own parts (left, right, case) where a read gives them; null for a device of one battery.
     public IReadOnlyList<PartBattery>? Parts { get; init; }
+    // The model the read found behind a receiver several models share (BrandWay.Identify, a Converse read's own question);
+    // null where it was not asked or not answered: the family's DisplayName then stands.
+    public string? Model { get; init; }
 }
 
 // Windows reports some vendor pages with their two bytes swapped (a descriptor's 0xFF00 read back as 0x00FF), so a page a
@@ -1379,6 +1382,7 @@ public static class Dongles
         Pair(0x391D, 0x1A04, 0x1004);
         foreach (var (receiver, cable) in Asus.Pairs) Pair(Asus.Vendor, receiver, cable);
         foreach (var (receiver, cable) in SteelSeriesMice.Pairs) Pair(Headsets.SteelSeries, receiver, cable);
+        foreach (var (receiver, cable) in AulaMice.Twins) Pair(AulaMice.Vendor, receiver, cable);
         foreach (var cable in F83Models.Where(model => model.Vendor == WlmouseVendor && model.Cable))
         {
             Pair(WlmouseVendor, 0xA882, cable.Product);
