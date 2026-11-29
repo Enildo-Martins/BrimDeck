@@ -80,15 +80,19 @@ internal sealed partial class WeatherView : UserControl
         };
         AutomationProperties.SetName(badge, Loc.T("气象预警", "Weather warning") + " " + name);
         badge.Focusable = true;
-        badge.KeyDown += (_, e) => { if (e.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space) { e.Handled = true; ShowWarnings(badge, warnings, s.Name); } };
-        badge.MouseLeftButtonUp += (_, e) => { e.Handled = true; ShowWarnings(badge, warnings, s.Name); };
+        badge.KeyDown += (_, e) => { if (e.Key is System.Windows.Input.Key.Enter or System.Windows.Input.Key.Space) { e.Handled = true; ShowWarnings(badge, warnings, s); } };
+        badge.MouseLeftButtonUp += (_, e) => { e.Handled = true; ShowWarnings(badge, warnings, s); };
         return badge;
     }
 
     // 预警详情：胶囊（含 +N）打开一个可聚焦的浮层，按等级列出全部有效预警的标题与正文；Esc 或点外部关闭。
     private Popup? _warningPopup;
-    private void ShowWarnings(Border target, IReadOnlyList<WarningItem> warnings, string city)
+    private static string WarningSignature(WeatherSnapshot snapshot, IReadOnlyList<WarningItem> warnings)
+        => System.Text.Json.JsonSerializer.Serialize(new { snapshot.CityKey, warnings });
+
+    private void ShowWarnings(Border target, IReadOnlyList<WarningItem> warnings, WeatherSnapshot snapshot)
     {
+        var city = snapshot.Name;
         var body = new StackPanel { Margin = new Thickness(4, 2, 4, 2) };
         body.Children.Add(new TextBlock
         {
@@ -115,7 +119,7 @@ internal sealed partial class WeatherView : UserControl
         };
         var popup = new Popup
         {
-            Child = frame, PlacementTarget = target, Placement = PlacementMode.Bottom,
+            Tag = WarningSignature(snapshot, warnings), Child = frame, PlacementTarget = target, Placement = PlacementMode.Bottom,
             StaysOpen = false, AllowsTransparency = true
         };
         frame.KeyDown += (_, key) => { if (key.Key == System.Windows.Input.Key.Escape) { popup.IsOpen = false; target.Focus(); key.Handled = true; } };
@@ -211,11 +215,15 @@ internal sealed partial class WeatherView : UserControl
         // 有预警：高低温缩成小字挪到温度右侧，把温度下方这行让给最高等级的预警；无预警维持原样。
         // 按有效期过滤：到点的预警不需要等解除消息就不该再显示。
         var activeWarnings = s.Warnings.Where(w => w.ExpireTime is null || w.ExpireTime > DateTimeOffset.Now).ToArray();
+        if (_warningPopup is { } popup && !Equals(popup.Tag, WarningSignature(s, activeWarnings)))
+            popup.IsOpen = false;
         var warn = activeWarnings.OrderByDescending(w => WarnRank(w.Level)).FirstOrDefault();
         if (warn is not null)
         {
             tempRow.Children.Add(new TextBlock { Text = range, FontSize = 11, Margin = new Thickness(8, 0, 0, 6), Foreground = ColText, VerticalAlignment = VerticalAlignment.Bottom });
-            bottom.Children.Add(WarningBadge(warn, activeWarnings, s));
+            var badge = WarningBadge(warn, activeWarnings, s);
+            bottom.Children.Add(badge);
+            if (_warningPopup is { IsOpen: true } open) open.PlacementTarget = badge;
         }
         else bottom.Children.Add(new TextBlock { Text = range, FontSize = 13, Foreground = ColText, VerticalAlignment = VerticalAlignment.Center });
         side.Children.Add(bottom);

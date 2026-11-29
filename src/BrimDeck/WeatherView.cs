@@ -476,7 +476,12 @@ internal sealed partial class WeatherView : UserControl
         // 不再让 Loaded 与 IsVisibleChanged 各发一次、后者把前者取消。
         _timeBoundary.Tick += (_, _) => { _timeBoundary.Stop(); if (IsVisible && _last is { } snap) Render(snap); };
         // 「现在」分界线按分钟走：只重贴线与标签，不重建列；隐藏/卸载即停。
-        _nowTick.Tick += (_, _) => { if (IsVisible && _hourlyMode && _lens != Lens.Celestial && _last is { } snap) PlaceNowRule(snap); };
+        _nowTick.Tick += (_, _) =>
+        {
+            if (!IsVisible || !_hourlyMode || _lens == Lens.Celestial || _last is not { } snap) return;
+            PlaceNowRule(snap);
+            if (minuteStrip.IsVisible) minuteNote.Text = RainStartNote(snap);
+        };
         IsVisibleChanged += async (_, _) =>
         {
             if (!IsVisible) { Pause(); return; }
@@ -586,6 +591,12 @@ internal sealed partial class WeatherView : UserControl
             }
             // 终版马上就到：作废还没执行的 partial，避免一次刷新把整页重建两遍。
             _pendingPartial = null;
+            if (!WeatherData.HasWeather(snapshot) && !snapshot.Hours.Any(hour => hour.HasData())
+                && !snapshot.Sources.ContainsKey("Warning") && !snapshot.Sources.ContainsKey("Indices"))
+            {
+                ShowEmpty(unavailable: true);
+                return;
+            }
             Render(snapshot); _shownKey = key; _complete = true;
             // 定位/选择出的实际城市即缓存键：自动定位的快照也按位置存，AutoKey 记下映射。
             // 只回写天气快照与定位指针，不走整体 Save：设置页刚保存的城市/来源改动不被刷新流程覆盖。
@@ -618,13 +629,14 @@ internal sealed partial class WeatherView : UserControl
         else ShowEmpty();
     }
     // 空态：换到没有缓存的城市后、刷新尚未成功时清掉上一城的残留画面（指数、分钟降水、页脚一并清）。
-    private void ShowEmpty()
+    private void ShowEmpty(bool unavailable = false)
     {
+        if (_warningPopup is { } popup) popup.IsOpen = false;
         _last = null; _shownKey = ""; _complete = false; _pendingPartial = null;
         // 区块已被清空：作废内容签名，否则换回同一份缓存时会被「无变化」判定跳过、只剩页脚。
         _renderSignature = 0; _renderFailed = false;
         summary.Children.Clear();
-        summary.Children.Add(new TextBlock { Text = Loc.T("暂无天气数据", "No weather data"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
+        summary.Children.Add(new TextBlock { Text = unavailable ? Loc.T("天气数据不可用", "Weather data unavailable") : Loc.T("暂无天气数据", "No weather data"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center });
         forecast.Children.Clear(); lowRow.Children.Clear(); lowNote.Children.Clear(); dayInfoRow.Children.Clear(); chart.Children.Clear();
         todayGlow.Visibility = Visibility.Collapsed; nowRule.Visibility = nowText.Visibility = Visibility.Collapsed;
         // 生活指数视图与分钟窄条也是上一城的内容：一并清掉，但不改用户选中的视图模式。
@@ -708,7 +720,7 @@ internal sealed partial class WeatherView : UserControl
             DrawPart("页脚", () => DrawFooter(s));
             return;
         }
-        if (_warningPopup is { } warningPopup) warningPopup.IsOpen = false;
+
         _renderSignature = signature;
         bool drawn = true;
         drawn &= DrawPart("页脚", () => DrawFooter(s));

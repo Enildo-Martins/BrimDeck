@@ -92,7 +92,7 @@ internal sealed partial class WeatherView : UserControl
         // Open-Meteo 没有摘要，统一按第一个有效雨点的真实时间戳减城市当前时刻算倒计时。
         bool summaryFresh = DateTimeOffset.UtcNow - s.FetchedAt < TimeSpan.FromMinutes(10);
         minuteNote.Text = summaryFresh && s.MinuteSummary is { Length: > 0 } summary && points.Any(point => point is > 0)
-            ? summary : RainStartNote(s, live.ToArray());
+            ? summary : RainStartNote(s);
         double peakValue = Math.Max(0.2, values.Max());
         // 无雨时整行本来就隐藏，不重建 24 个柱子。
         if (!_minuteHasRain) { UpdateMinuteVisibility(); return; }
@@ -112,15 +112,19 @@ internal sealed partial class WeatherView : UserControl
         UpdateMinuteVisibility();
     }
     // 没有来源总结时的倒计时：取第一个有雨点的时间戳（与 Minutes 同序），减城市当前时刻。
-    private static string RainStartNote(WeatherSnapshot s, MinutePoint[] points)
+    private static string RainStartNote(WeatherSnapshot s)
     {
-        int first = Array.FindIndex(points, p => p.Precip is > 0);
-        if (first < 0) return Loc.T("未来 2 小时无降水", "No rain in the next 2 hours");
-        // 调用方 DrawMinute 已按时间戳过滤，这里每个点都有可解析的时间戳。
-        var start = WeatherClock.MinuteAt(s, points[first].Time)!.Value;
-        int minutes = Math.Max(0, (int)Math.Ceiling((start - WeatherClock.Now(s)).TotalMinutes));
-        return minutes == 0 ? Loc.T("正在下雨", "Raining now")
-            : Loc.T($"{minutes} 分钟后开始下雨", $"Rain in {minutes} min");
+        var now = WeatherClock.Now(s);
+        for (int i = 0; i < s.Minutes.Length; i++)
+        {
+            var point = s.Minutes[i];
+            if (point.Precip is not > 0 || WeatherClock.MinuteAt(s, point.Time) is not { } start ||
+                start.AddMinutes(MinuteSpan(s, s.Minutes, i, start)) <= now) continue;
+            int minutes = Math.Max(0, (int)Math.Ceiling((start - now).TotalMinutes));
+            return minutes == 0 ? Loc.T("正在降雨", "Raining now")
+                : Loc.T($"{minutes} 分钟后开始降雨", $"Rain in {minutes} min");
+        }
+        return Loc.T("未来 2 小时无降水", "No rain in the next 2 hours");
     }
     // 无数据或无降水整行归零（不占位）；只在逐时模式、真会下雨且高度够时展开；
     // 逐日模式优先保证 24 天预报的可用高度，不显示窄条；窄窗口只留文字不画柱。
