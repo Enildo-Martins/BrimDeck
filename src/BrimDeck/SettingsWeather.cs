@@ -29,12 +29,15 @@ public sealed partial class SettingsWindow
         void UpdateCityQuota(){cityQuotaText.Text=$"{state.Cities.Count}/{DeckSettings.MaxWeatherCities}";cityQuotaText.Foreground=UI.Brush(state.Cities.Count<DeckSettings.MaxWeatherCities?_palette.Positive:_palette.Negative);}
         void Save() {try {_app.QueueSave(); }catch {}}
         void NotifyWeatherSelection(){foreach(var deck in _app.Decks) deck.WeatherSelectionChanged();}
-        // Host / Key 改动若改变了未显式配置城市的默认来源，就重绘选择器、预览与面板，别让界面停在上一个来源。
+        // 所有城市的当前有效来源：显式配置的固定不变，走默认的随凭据切换，逐项都要纳入比较。
+        string SourceSignature() => string.Join("|", new[] { state.Schedule.SourceFor(null) }
+            .Concat(state.Cities.Select(c => state.Schedule.SourceFor(c))));
+        // Host / Key 改动若改变了任一城市的来源，就重绘选择器、预览与面板，别让界面停在上一个来源。
         void CredentialsChanged(string before)
         {
             Save();
             HeFengMonitor.Invalidate();
-            if (state.Schedule.SourceFor(null) != before) { Fill(); FillCollapsedPreview(); NotifyWeatherSelection(); }
+            if (SourceSignature() != before) { Fill(); FillCollapsedPreview(); NotifyWeatherSelection(); }
         }
         // 城市清单用同一套列宽，间隔也是真实的列：拖拽位 / 间隔 / 城市 / 间隔 / 天气 / 间隔 / 温度 / 间隔 / 数据源 / 间隔 / 删除。
         // 列头、数据行、搜索页脚共用它，文字和控件落在同一列而不是靠相邻列硬挤。
@@ -370,7 +373,7 @@ public sealed partial class SettingsWindow
                     return;
                 }
                 saved = value;
-                string before = state.Schedule.SourceFor(null);
+                string before = SourceSignature();
                 state.Schedule.HeFengKeyConfigured = value.Trim().Length > 0;
                 CredentialsChanged(before);
             };
@@ -409,7 +412,7 @@ public sealed partial class SettingsWindow
             return input;
         }
         cardGrid.Children.Add(CardField(Loc.T("API Host", "API Host"),
-            TextField(state.Schedule.HeFengHost, text => { string before = state.Schedule.SourceFor(null); state.Schedule.HeFengHost = text; CredentialsChanged(before); }), null, 0, 0));
+            TextField(state.Schedule.HeFengHost, text => { string before = SourceSignature(); state.Schedule.HeFengHost = text; CredentialsChanged(before); }), null, 0, 0));
         cardGrid.Children.Add(CardField(Loc.T("API Key", "API Key"),
             SecretField(), null, 0, 2));
         cardGrid.Children.Add(CardField(Loc.T("每日上限", "Daily limit"),

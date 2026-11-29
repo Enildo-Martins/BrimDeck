@@ -486,8 +486,8 @@ internal sealed partial class WeatherView : UserControl
             await ResumeAsync(epoch);
         };
         Loaded += async (_, _) => { if (IsVisible) await ResumeAsync(_visibilityEpoch); };
-        // 15 分钟周期是硬触发；正在手动刷新时让它跑完，不打断。
-        timer.Tick += async (_, _) => { if (IsVisible && !fetching) await Refresh(); };
+        // 15 分钟周期是硬触发：计时器只做一次性等待，触发即停，下一次由 Refresh 的各出口统一安排。
+        timer.Tick += async (_, _) => { timer.Stop(); if (IsVisible && !fetching) await Refresh(); };
         Unloaded += (_, _) => Pause();
     }
 
@@ -500,11 +500,12 @@ internal sealed partial class WeatherView : UserControl
         _nowTick.Start();
     }
 
-    // 计时器与页头共用 _cycleStart：按剩余时间续上，不因收起/展开重新计满 15 分钟。
+    // 计时器与页头共用 _cycleStart：单次等待到截止时刻，不因收起/展开重新计满 15 分钟。
+    // 到期触发即停，下一次由 Refresh 出口安排；已过期则给一个短等待，避免立即重入。
     private void StartCycle()
     {
         var left = _cycleStart + AutoInterval - DateTime.UtcNow;
-        timer.Interval = left > TimeSpan.Zero ? left : AutoInterval;
+        timer.Interval = left > TimeSpan.Zero ? left : TimeSpan.FromMilliseconds(1);
         timer.Stop();
         if (IsVisible && IsLoaded) timer.Start();
     }
@@ -554,6 +555,7 @@ internal sealed partial class WeatherView : UserControl
         // 别的城市的数据挂在新城市标签下；有该城市自己的缓存则直接渲染缓存。
         ShowKey(key);
         fetching = true; RaiseState();
+        bool scheduled = false;   // 成功路径已按新周期安排下一次；其余出口由 finally 兜底
         try {
             using var fresh = force ? WeatherCache.Fresh() : null;
             City city;
@@ -591,11 +593,21 @@ internal sealed partial class WeatherView : UserControl
             if (WeatherData.HasWeather(snapshot)) WeatherData.SaveSnapshot(key, snapshot, AutoSelected ? key : null);
             _cycleStart = DateTime.UtcNow;
             // 下一次自动刷新从本次成功刷新重新起算，页头倒计时环与实际自动刷新时刻保持同步。
-            StartCycle();
+            StartCycle(); scheduled = true;
         } catch (OperationCanceledException) {
             // 取消即本轮作废，界面与状态由新的 Refresh 接管（画面已是目标城市自己的缓存或空态）。
         } catch { if (StillSelected() && (_last is null || _shownKey != key)) { _pendingPartial = null; _renderSignature = 0; summary.Children.Clear(); summary.Children.Add(new TextBlock { Text = Loc.T("天气数据不可用", "Weather data unavailable"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center }); } }
-        finally { if (ReferenceEquals(_token, cts)) { fetching = false; _token = null; } cts.Dispose(); RaiseState(); }
+        finally
+        {
+            if (ReferenceEquals(_token, cts))
+            {
+                fetching = false; _token = null;
+                // 取消/失败/中途 return 且没有新请求接管时，也要安排下一次，否则一次性计时器一停就再不刷新。
+                // 手动停止也属此类（generation 不变）；只有被新请求或 Pause 接管（generation 变了）才交给接管方安排。
+                if (!scheduled && request == generation && selection == Selection) StartCycle();
+            }
+            cts.Dispose(); RaiseState();
+        }
     }
     // 切城：键变了就显示新城市的缓存；没有缓存则清空旧画面。键未变时保留本城数据（含部分结果）。
     private void ShowKey(string key)

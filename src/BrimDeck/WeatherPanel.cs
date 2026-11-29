@@ -201,6 +201,8 @@ public partial class MainWindow
     private void FitWeatherCityButton()
     {
         if (WeatherCityButton is null || _weatherView is null) return;
+        // 工具栏尺寸变化也走这里：非天气页保持 RenderWeatherCityButton 设下的折叠，别在这里重新显示。
+        if (!WeatherChromeVisible) { WeatherCityButton.Visibility = Visibility.Collapsed; return; }
         double panel = Toolbar.ActualWidth;
         if (panel <= 0) return;
         if (WeatherCityPin.Child is null) WeatherCityPin.Child = CityPinGlyph();
