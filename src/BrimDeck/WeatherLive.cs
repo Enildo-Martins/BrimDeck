@@ -58,6 +58,7 @@ internal sealed class WeatherLive
         var display = snapshot.ShallowCopy();
         display.Current = snapshot.Current.Copy();
         display.Current.Temperature = cached.Value.Temperature;
+        display.Current.FeelsLike = cached.Value.Feels;
         display.Current.Code = cached.Value.Code;
         display.Current.IsDay = cached.Value.Day;
         display.Current.ObservedAt = cached.Value.At;
