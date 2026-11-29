@@ -218,8 +218,14 @@ internal static class WeatherData
                 {
                     var city=found[0] with { Latitude=located.Latitude, Longitude=located.Longitude };
                     var (queryLat,queryLon)=Geo.ToGcj02(city);
-                    var precise=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
-                    if(precise.Count>0&&Geo.InMainland(precise[0]))found=precise;
+                    // 加密坐标重查失败时保留第一次结果：已经拿到的城市名比退回 IP 更准。
+                    try
+                    {
+                        var precise=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
+                        if(precise.Count>0&&Geo.InMainland(precise[0]))found=precise;
+                    }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch { }
                 }
                 if(found.Count>0)
                 {
@@ -244,8 +250,13 @@ internal static class WeatherData
             {
                 List<City> found;
                 try {
-                    // IP 自带 country_code，按它决定是否把坐标加密给和风；没有国家码就按 WGS-84 发。
-                    var ipCity=new City("",lat,lon){ CountryCode=Json.Text(root,"country_code") };
+                    // IP 自带 country_code 与 timezone.id，按它们决定是否把坐标加密给和风；
+                    // 香港、澳门的国家码可能是 CN，靠时区排除，大陆城市照常转换。
+                    var ipCity=new City("",lat,lon)
+                    {
+                        CountryCode=Json.Text(root,"country_code"),
+                        TimeZoneId=Json.Get(root,"timezone") is { } zone ? Json.Text(zone,"id") : null
+                    };
                     var (queryLat,queryLon)=Geo.ToGcj02(ipCity);
                     found=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
                 }
@@ -282,9 +293,9 @@ internal static class WeatherData
             if(root.TryGetProperty("city",out name)&&name.ValueKind==JsonValueKind.String&&name.GetString() is {Length:>0} s)parts.Add(s);
             if(root.TryGetProperty("region",out var region)&&region.ValueKind==JsonValueKind.String&&region.GetString() is {Length:>0} r)parts.Add(r);
             if(root.TryGetProperty("country",out var country)&&country.ValueKind==JsonValueKind.String&&country.GetString() is {Length:>0} c&&!parts.Contains(c))parts.Add(c);
-            // 精确坐标在手时同样不信任 IP 时区（原因同上）：清空让聚合层按坐标自行确定；
-            // 没有精确坐标时坐标与时区同属 IP 返回，保留。
-            return new City(parts.Count>0?City.Compose([.. parts]):"当前位置",fix?.Latitude ?? lat,fix?.Longitude ?? lon)
+            // 系统坐标在手时 IP 名称无从交叉验证（这段没有搜索结果可比），名字退回「当前位置」；
+            // 没有系统坐标时名称、坐标、国家码与时区都来自 IP，原样保留。
+            return new City(fix is null&&parts.Count>0?City.Compose([.. parts]):"当前位置",fix?.Latitude ?? lat,fix?.Longitude ?? lon)
             {
                 CountryCode = fix is null ? Json.Text(root, "country_code") : null,
                 TimeZoneId = (fix is null && Json.Get(root, "timezone") is { } tz) ? Json.Text(tz, "id") : null

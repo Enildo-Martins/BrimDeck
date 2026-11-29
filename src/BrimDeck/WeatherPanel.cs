@@ -207,13 +207,17 @@ public partial class MainWindow
         // 城市按钮的右外边距、刷新按钮与它自己的右外边距、设置按钮、整组距面板右缘的留白。
         double fixedWidth = 2 + (WeatherRefreshButton?.ActualWidth is > 0 and var refresh ? refresh : 24) + 4
             + (SettingsButton?.ActualWidth is > 0 and var settings ? settings : 28) + 20;
-        double room = Math.Max(48, panel / 2 - clock / 2 - 8 - fixedWidth);
+        double room = panel / 2 - clock / 2 - 8 - fixedWidth;
+        // 面板太窄时连定位标都放不下，隐藏按钮而不是撑过中线压住时钟。
+        double glyphRoom = 16 + WeatherCityPin.Width + WeatherCityPin.Margin.Right + 17;
+        if (room < glyphRoom) { WeatherCityButton.Visibility = Visibility.Collapsed; return; }
+        WeatherCityButton.Visibility = Visibility.Visible;
         WeatherCityButton.MaxWidth = room;
         // 按钮里除名字之外还占着左右内边距、定位标和右侧箭头，名字只能用剩下的那一段。
-        double textRoom = room - 16 - (WeatherCityPin.Width + WeatherCityPin.Margin.Right) - 17;
+        double textRoom = room - glyphRoom;
         string full = _weatherView.CityLabel;
         double width = TextWidth(full, WeatherCityLabel.FontSize, FontWeights.Normal, WeatherCityLabel.FontFamily);
-        WeatherCityLabel.Text = width <= textRoom ? full : _weatherView.CityLabelShort;
+        WeatherCityLabel.Text = width <= textRoom ? full : width <= textRoom + 17 ? _weatherView.CityLabelShort : "";
     }
 
     // 定位标与摘要的地点行用同一份几何：这里只负责缩到工具栏的字号，描边跟随按钮的前景色。

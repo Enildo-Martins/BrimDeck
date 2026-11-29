@@ -417,9 +417,10 @@ public sealed partial class SettingsWindow
         }
         void FillCollapsedPreview()
         {
+            // 选中城市时按城市核对缓存；自动定位时传 null，让预览沿用收起面板已验证的定位身份，
+            // 本次设置页定位失败也不会让一份有效的缓存读数显示成「暂无天气数据」。
             var city = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.Cities[state.Selected] : null;
-            // 收起面板抓到的实况优先：没打开过详情页时详情快照可能不存在，预览仍是面板上的那份读数。
-            var reading = WeatherLive.Preview(city ?? state.LocatedCity, S.Weather.SourceFor(city));
+            var reading = WeatherLive.Preview(city, S.Weather.SourceFor(city));
             string name; double? temperature, feels; int? code; bool day;
             if (reading is { } live)
                 (name, temperature, feels, code, day) = (live.Name, live.Temperature, live.Feels, live.Code, live.Day);
@@ -465,11 +466,12 @@ public sealed partial class SettingsWindow
               Row(Loc.T("本地缓存","Local cache"),TextLine(Loc.T($"{usage.Count} 项 · {usage.Bytes/1024.0:0} KB（14 天未用自动清理）",$"{usage.Count} entries · {usage.Bytes/1024.0:0} KB (unused entries purged after 14 days)"),12,TextSecondary)));
         void UpdateSnapshots() { Fill(); FillCollapsedPreview(); }
 
-        cityRows.Unloaded+=(_,_)=>{WeatherData.SnapshotChanged -= UpdateSnapshots;HeFengMonitor.Changed -= OnStatusChanged;active=false;lifetime.Cancel();lifetime.Dispose();pending?.Cancel();pending?.Dispose();pending=null;fetchCts?.Cancel();fetchCts?.Dispose();fetchCts=null;popup.IsOpen=false;ShowSearching(false);};
+        cityRows.Unloaded+=(_,_)=>{WeatherData.SnapshotChanged -= UpdateSnapshots;WeatherLive.PreviewChanged -= FillCollapsedPreview;HeFengMonitor.Changed -= OnStatusChanged;active=false;lifetime.Cancel();lifetime.Dispose();pending?.Cancel();pending?.Dispose();pending=null;fetchCts?.Cancel();fetchCts?.Dispose();fetchCts=null;popup.IsOpen=false;ShowSearching(false);};
 
         // 添加城市后立即拉取一次天气写入缓存，列表温度随之刷新；未就绪时该行不显示温度，删除或离开页面的请求一律作废。
         HeFengMonitor.Changed += OnStatusChanged;
         WeatherData.SnapshotChanged += UpdateSnapshots;
+        WeatherLive.PreviewChanged += FillCollapsedPreview;
 
         async Task RefreshCityWeatherAsync(City? selectedCity)
         {
