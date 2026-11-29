@@ -320,6 +320,13 @@ internal sealed partial class WeatherView : UserControl
 
     private void PlaceNowRule(WeatherSnapshot s)
     {
+        // 当前整点已越过可见预报的最后一列（如离线回退到旧快照）：收起「现在」，别把过期预报标成当前时段。
+        int visible = Math.Min(Math.Max(1, forecast.Columns), s.Hours.Length);
+        if (visible == 0 || s.Hours[visible - 1].Time.Length < 13)
+        { nowRule.Visibility = nowText.Visibility = Visibility.Collapsed; return; }
+        string hourKey = WeatherClock.Now(s).ToString("yyyy-MM-ddTHH:00", CultureInfo.InvariantCulture);
+        if (string.CompareOrdinal(hourKey, s.Hours[visible - 1].Time) > 0)
+        { nowRule.Visibility = nowText.Visibility = Visibility.Collapsed; return; }
         double col = forecast.Columns > 0 ? Math.Max(2, _chartWidth / forecast.Columns) : 0;
         double now = HourNow(s, Math.Max(1, forecast.Columns));
         double edge = 6 + Math.Min(now + 0.5, forecast.Columns) * col;   // +0.5：从列左沿换算到标签中心
@@ -404,19 +411,19 @@ internal sealed partial class WeatherView : UserControl
             lowerGlyphs.Add(lowerGlyph);
             dayInfoGrids.Add(info);
             string dirText = s.Days[i].WindDir ?? "";
-            double dir = s.Days[i].WindDirDeg ?? double.NaN;
+            double dir = WeatherCodes.Wind8Angle(dirText, s.Days[i].WindDirDeg ?? double.NaN);
             double wind = s.Days[i].WindMaxKmh ?? double.NaN;
             var windRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             if (!double.IsNaN(dir))
             {
-                var arrow = WeatherVisuals.WindArrowIcon(WeatherCodes.Wind8Angle(dirText, dir), Color.FromRgb(160, 205, 235));
+                var arrow = WeatherVisuals.WindArrowIcon(dir, Color.FromRgb(160, 205, 235));
                 arrow.Width = 12; arrow.Height = 12; arrow.Margin = new Thickness(0, 0, 2, 0);
                 windRow.Children.Add(arrow);
             }
             string bft = Bft(wind);
             if (bft.Length > 0) windRow.Children.Add(new TextBlock { Text = bft, FontSize = ColNote, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = ColWind });
             if (windRow.Children.Count > 0) CellAt(info, windRow, 1);
-            if (!double.IsNaN(dir)) info.ToolTip = !string.IsNullOrWhiteSpace(dirText) ? dirText : WeatherCodes.DegreeToCompass(dir) + Loc.T("风", "");
+            if (!double.IsNaN(dir)) info.ToolTip = !string.IsNullOrWhiteSpace(dirText) ? dirText : WeatherCodes.DegreeToCompass(s.Days[i].WindDirDeg ?? double.NaN) + Loc.T("风", "");
             dayInfoRow.Children.Add(info);
         }
     }

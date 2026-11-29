@@ -78,7 +78,7 @@ internal sealed class WeatherGlyph : FrameworkElement
     {
         this.code=code;this.day=day;this.animated=animated;
         if(!animated) return;
-        MouseEnter += (_, _) => { timer ??= new System.Windows.Threading.DispatcherTimer { Interval=System.TimeSpan.FromMilliseconds(28) }; timer.Tick -= Tick; timer.Tick += Tick; timer.Start(); };
+        MouseEnter += (_, _) => { if(!SystemParameters.ClientAreaAnimation) return; timer ??= new System.Windows.Threading.DispatcherTimer { Interval=System.TimeSpan.FromMilliseconds(28) }; timer.Tick -= Tick; timer.Tick += Tick; timer.Start(); };
         MouseLeave += (_, _) => { if(timer is null) return; timer.Stop(); phase=0; InvalidateVisual(); };
         Unloaded += (_, _) => timer?.Stop();
     }

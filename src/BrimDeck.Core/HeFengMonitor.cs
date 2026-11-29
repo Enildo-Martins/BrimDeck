@@ -23,6 +23,9 @@ public static class HeFengMonitor
     // Host / Key 改动后旧结果作废；在途请求带着旧代次回来也不会覆盖新配置的状态。
     public static void Invalidate()
     {
+        // 旧 Key 的 401 冷却也一并清掉：换上正确凭据后不必再等半小时。
+        RequestGate.ResetCooldown("hefeng");
+        RequestGate.ResetCooldown(HeFengSource.GeoId);
         HeFengCheck fresh;
         lock (Sync)
         {

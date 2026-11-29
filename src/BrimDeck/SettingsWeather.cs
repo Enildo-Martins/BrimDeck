@@ -14,6 +14,9 @@ public sealed partial class SettingsWindow
     private void WeatherSettings()
     {
         var state=WeatherData.Load(() => S);var cityRows=new StackPanel();bool active=true;
+        // 每个城市一条独立请求：添加或刷新城市 B 不再取消还在加载的城市 A；定位单独一条。
+        var fetchCts = new Dictionary<City, CancellationTokenSource>();
+        CancellationTokenSource? locFetch = null;
         string autoName="当前位置";if(state.AutoKey.Length>0&&state.TrySnapshot(state.AutoKey,out var autoSnap))autoName=autoSnap.Name;
         var lifetime = new CancellationTokenSource();
         var collapsedPreview = new Border { Height = 96, CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Margin = new Thickness(0, 0, 0, 12) };
@@ -26,6 +29,13 @@ public sealed partial class SettingsWindow
         void UpdateCityQuota(){cityQuotaText.Text=$"{state.Cities.Count}/{DeckSettings.MaxWeatherCities}";cityQuotaText.Foreground=UI.Brush(state.Cities.Count<DeckSettings.MaxWeatherCities?_palette.Positive:_palette.Negative);}
         void Save() {try {_app.QueueSave(); }catch {}}
         void NotifyWeatherSelection(){foreach(var deck in _app.Decks) deck.WeatherSelectionChanged();}
+        // Host / Key 改动若改变了未显式配置城市的默认来源，就重绘选择器、预览与面板，别让界面停在上一个来源。
+        void CredentialsChanged(string before)
+        {
+            Save();
+            HeFengMonitor.Invalidate();
+            if (state.Schedule.SourceFor(null) != before) { Fill(); FillCollapsedPreview(); NotifyWeatherSelection(); }
+        }
         // 城市清单用同一套列宽，间隔也是真实的列：拖拽位 / 间隔 / 城市 / 间隔 / 天气 / 间隔 / 温度 / 间隔 / 数据源 / 间隔 / 删除。
         // 列头、数据行、搜索页脚共用它，文字和控件落在同一列而不是靠相邻列硬挤。
         Grid CityGrid()
@@ -96,7 +106,7 @@ public sealed partial class SettingsWindow
                     var cross=Stroke("M 0,0 L 8,8 M 8,0 L 0,8",8,8,TextSecondary);
                     cross.SetBinding(Shape.StrokeProperty,new System.Windows.Data.Binding("Foreground"){RelativeSource=new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor,typeof(Button),1)});
                     remove.Content=cross;
-                    remove.Click+=(_,_)=>{int at=state.Cities.IndexOf(city);if(at<0)return;state.Cities.RemoveAt(at);if(state.Selected==at)state.Selected=-1;else if(state.Selected>at)state.Selected--;Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();UpdateAdd();};
+                    remove.Click+=(_,_)=>{int at=state.Cities.IndexOf(city);if(at<0)return;state.Cities.RemoveAt(at);if(fetchCts.TryGetValue(city,out var dropped)){dropped.Cancel();dropped.Dispose();fetchCts.Remove(city);}if(state.Selected==at)state.Selected=-1;else if(state.Selected>at)state.Selected--;Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();UpdateAdd();};
                     Grid.SetColumn(remove,10);grid.Children.Add(remove);
                 }
                 void Select(){state.Selected=city is null ? -1 : state.Cities.IndexOf(city);Save();NotifyWeatherSelection();Fill();FillCollapsedPreview();}
@@ -233,7 +243,7 @@ public sealed partial class SettingsWindow
         }
 
         RenderStatus(HeFengMonitor.Current);
-        City? picked=null;bool programmatic=false;CancellationTokenSource? pending=null;CancellationTokenSource? fetchCts=null;
+        City? picked=null;bool programmatic=false;CancellationTokenSource? pending=null;
         // 城市上限与 DeckSettings.Normalize 共用同一常量：满了就禁用添加并说明原因，不会出现「加了却被规范化丢掉」。
         bool CanAdd() => state.Cities.Count < DeckSettings.MaxWeatherCities;
         string AtCapTip() => Loc.T($"最多添加 {DeckSettings.MaxWeatherCities} 个城市，请先删除一个", $"At most {DeckSettings.MaxWeatherCities} cities; remove one first");
@@ -360,9 +370,9 @@ public sealed partial class SettingsWindow
                     return;
                 }
                 saved = value;
+                string before = state.Schedule.SourceFor(null);
                 state.Schedule.HeFengKeyConfigured = value.Trim().Length > 0;
-                Save();
-                HeFengMonitor.Invalidate();
+                CredentialsChanged(before);
             };
             return box;
         }
@@ -399,7 +409,7 @@ public sealed partial class SettingsWindow
             return input;
         }
         cardGrid.Children.Add(CardField(Loc.T("API Host", "API Host"),
-            TextField(state.Schedule.HeFengHost, text => { state.Schedule.HeFengHost = text; Save(); HeFengMonitor.Invalidate(); }), null, 0, 0));
+            TextField(state.Schedule.HeFengHost, text => { string before = state.Schedule.SourceFor(null); state.Schedule.HeFengHost = text; CredentialsChanged(before); }), null, 0, 0));
         cardGrid.Children.Add(CardField(Loc.T("API Key", "API Key"),
             SecretField(), null, 0, 2));
         cardGrid.Children.Add(CardField(Loc.T("每日上限", "Daily limit"),
@@ -467,34 +477,41 @@ public sealed partial class SettingsWindow
               Row(Loc.T("本地缓存","Local cache"),TextLine(Loc.T($"{usage.Count} 项 · {usage.Bytes/1024.0:0} KB（14 天未用自动清理）",$"{usage.Count} entries · {usage.Bytes/1024.0:0} KB (unused entries purged after 14 days)"),12,TextSecondary)));
         void UpdateSnapshots() { Fill(); FillCollapsedPreview(); }
 
-        cityRows.Unloaded+=(_,_)=>{WeatherData.SnapshotChanged -= UpdateSnapshots;WeatherLive.PreviewChanged -= FillCollapsedPreview;HeFengMonitor.Changed -= OnStatusChanged;active=false;lifetime.Cancel();lifetime.Dispose();pending?.Cancel();pending?.Dispose();pending=null;fetchCts?.Cancel();fetchCts?.Dispose();fetchCts=null;popup.IsOpen=false;ShowSearching(false);};
+        cityRows.Unloaded+=(_,_)=>{WeatherData.SnapshotChanged -= UpdateSnapshots;WeatherLive.PreviewChanged -= FillCollapsedPreview;HeFengMonitor.Changed -= OnStatusChanged;active=false;lifetime.Cancel();lifetime.Dispose();pending?.Cancel();pending?.Dispose();pending=null;foreach(var cts in fetchCts.Values){cts.Cancel();cts.Dispose();}fetchCts.Clear();locFetch?.Cancel();locFetch?.Dispose();locFetch=null;popup.IsOpen=false;ShowSearching(false);};
 
         // 添加城市后立即拉取一次天气写入缓存，列表温度随之刷新；未就绪时该行不显示温度，删除或离开页面的请求一律作废。
         HeFengMonitor.Changed += OnStatusChanged;
         WeatherData.SnapshotChanged += UpdateSnapshots;
         WeatherLive.PreviewChanged += FillCollapsedPreview;
 
-        async Task RefreshCityWeatherAsync(City? selectedCity)
+        async Task RefreshCityWeatherAsync(City? cityToLoad)
         {
-            if (selectedCity is null) locationVersion++;
-            fetchCts?.Cancel();
+            // 只取消同一目标的旧请求：添加 B 不会掐掉还在加载的 A，删除城市则直接作废它的在途请求。
+            bool locating = cityToLoad is null;
+            if (locating) { locationVersion++; locFetch?.Cancel(); locFetch?.Dispose(); }
+            else if (fetchCts.TryGetValue(cityToLoad!, out var old)) { old.Cancel(); old.Dispose(); fetchCts.Remove(cityToLoad!); }
             using var request = new CancellationTokenSource();
-            fetchCts = request;
+            if (locating) locFetch = request; else fetchCts[cityToLoad!] = request;
             var token = request.Token;
-            var sourceId = state.Schedule.SourceFor(selectedCity);
+            var sourceId = state.Schedule.SourceFor(cityToLoad);
             try
             {
-                var city = selectedCity ?? await WeatherData.LocateAsync(state.Schedule, token);
+                var city = cityToLoad ?? await WeatherData.LocateAsync(state.Schedule, token);
                 if (city is null) return;
                 var snapshot = await WeatherData.CurrentAsync(city, state.Schedule, sourceId, token);
-                if (!active || token.IsCancellationRequested || sourceId != state.Schedule.SourceFor(selectedCity)
-                    || (selectedCity is not null && !state.Cities.Contains(selectedCity))) return;
-                if (selectedCity is null) { state.LocatedCity = city; autoName = city.Name; }
+                if (!active || token.IsCancellationRequested || sourceId != state.Schedule.SourceFor(cityToLoad)
+                    || (cityToLoad is not null && !state.Cities.Contains(cityToLoad))) return;
+                if (locating) { state.LocatedCity = city; autoName = city.Name; }
                 var key = WeatherData.CacheKey(city, sourceId);
-                if (WeatherData.HasWeather(snapshot)) WeatherData.SaveSnapshot(key, snapshot, selectedCity is null ? key : null);
+                if (WeatherData.HasWeather(snapshot)) WeatherData.SaveSnapshot(key, snapshot, locating ? key : null);
             }
             catch { }
-            finally { UpdateCounters(); if (ReferenceEquals(fetchCts, request)) fetchCts = null; }
+            finally
+            {
+                UpdateCounters();
+                if (locating) { if (ReferenceEquals(locFetch, request)) locFetch = null; }
+                else if (fetchCts.TryGetValue(cityToLoad!, out var current) && ReferenceEquals(current, request)) fetchCts.Remove(cityToLoad!);
+            }
         }
     }
     // 排版区标题沿用「显示的内容/页面顺序」一档的样式：13px 主色半粗，比通用小节标题更醒目。

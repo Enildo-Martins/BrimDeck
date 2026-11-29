@@ -99,6 +99,7 @@ internal sealed partial class WeatherView : UserControl
     private ulong _renderSignature;
     private bool _renderFailed;
     private string _shownKey = "";   // 当前画面显示的是哪座城市（缓存键）：显示数据与城市绑定，换城不残留
+    private bool _complete = true;   // 当前画面是否为完整终版；部分结果（预警/指数未到）不能被当成新鲜而跳过补齐
     // 排队中的部分结果：历史单独一轮时 partial 与终版只隔几十毫秒，合并到一次渲染。
     private Action? _pendingPartial;
     private bool _partialQueued;
@@ -495,8 +496,17 @@ internal sealed partial class WeatherView : UserControl
         await EnsureFreshAsync();
         if (epoch != _visibilityEpoch || !IsLoaded || !IsVisible) return;
         if (_last is { } snap) Render(snap);
-        timer.Start();
+        StartCycle();
         _nowTick.Start();
+    }
+
+    // 计时器与页头共用 _cycleStart：按剩余时间续上，不因收起/展开重新计满 15 分钟。
+    private void StartCycle()
+    {
+        var left = _cycleStart + AutoInterval - DateTime.UtcNow;
+        timer.Interval = left > TimeSpan.Zero ? left : AutoInterval;
+        timer.Stop();
+        if (IsVisible && IsLoaded) timer.Start();
     }
 
     private void Pause()
@@ -515,7 +525,7 @@ internal sealed partial class WeatherView : UserControl
     {
         if (fetching && _token?.IsCancellationRequested == false && _activeSelection == Selection) return;
         var key = AutoSelected ? state.AutoKey : state.KeyFor(state.Cities[state.Selected]);
-        if (!fetching && _shownKey == key && _last is { } snapshot && DateTimeOffset.Now - snapshot.FetchedAt < AutoInterval) return;
+        if (!fetching && _complete && _shownKey == key && _last is { } snapshot && DateTimeOffset.Now - snapshot.FetchedAt < AutoInterval) return;
         await Refresh();
     }
 
@@ -574,14 +584,14 @@ internal sealed partial class WeatherView : UserControl
             }
             // 终版马上就到：作废还没执行的 partial，避免一次刷新把整页重建两遍。
             _pendingPartial = null;
-            Render(snapshot); _shownKey = key;
+            Render(snapshot); _shownKey = key; _complete = true;
             // 定位/选择出的实际城市即缓存键：自动定位的快照也按位置存，AutoKey 记下映射。
             // 只回写天气快照与定位指针，不走整体 Save：设置页刚保存的城市/来源改动不被刷新流程覆盖。
             // 天气域全失败时 CurrentAsync 已回退同城缓存；若连缓存都没有，别用缺测快照覆盖已有数据。
             if (WeatherData.HasWeather(snapshot)) WeatherData.SaveSnapshot(key, snapshot, AutoSelected ? key : null);
             _cycleStart = DateTime.UtcNow;
             // 下一次自动刷新从本次成功刷新重新起算，页头倒计时环与实际自动刷新时刻保持同步。
-            timer.Stop(); if (IsVisible && IsLoaded) timer.Start();
+            StartCycle();
         } catch (OperationCanceledException) {
             // 取消即本轮作废，界面与状态由新的 Refresh 接管（画面已是目标城市自己的缓存或空态）。
         } catch { if (StillSelected() && (_last is null || _shownKey != key)) { _pendingPartial = null; _renderSignature = 0; summary.Children.Clear(); summary.Children.Add(new TextBlock { Text = Loc.T("天气数据不可用", "Weather data unavailable"), FontSize = 20, VerticalAlignment = VerticalAlignment.Center }); } }
@@ -592,13 +602,13 @@ internal sealed partial class WeatherView : UserControl
     {
         if (key.Length == 0) { if (_last is not null) ShowEmpty(); return; }
         if (_shownKey == key) return;
-        if (state.TrySnapshot(key, out var cached)) { Render(cached); _shownKey = key; }
+        if (state.TrySnapshot(key, out var cached)) { Render(cached); _shownKey = key; _complete = true; }
         else ShowEmpty();
     }
     // 空态：换到没有缓存的城市后、刷新尚未成功时清掉上一城的残留画面（指数、分钟降水、页脚一并清）。
     private void ShowEmpty()
     {
-        _last = null; _shownKey = ""; _pendingPartial = null;
+        _last = null; _shownKey = ""; _complete = false; _pendingPartial = null;
         // 区块已被清空：作废内容签名，否则换回同一份缓存时会被「无变化」判定跳过、只剩页脚。
         _renderSignature = 0; _renderFailed = false;
         summary.Children.Clear();
@@ -615,7 +625,7 @@ internal sealed partial class WeatherView : UserControl
     // 终版到达时会清空 _pendingPartial，排队中的这帧于是直接空转，不会用旧数据盖掉新画面。
     private void QueuePartial(WeatherSnapshot snapshot, string key, Func<bool> stillSelected)
     {
-        _pendingPartial = () => { if (stillSelected()) { Render(snapshot); _shownKey = key; } };
+        _pendingPartial = () => { if (stillSelected()) { Render(snapshot); _shownKey = key; _complete = false; } };
         if (_partialQueued) return;
         _partialQueued = true;
         Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>

@@ -83,7 +83,8 @@ public partial class MainWindow
     }
     private void CompactWeatherChanged() => Dispatcher.InvokeAsync(() =>
     {
-        if (!_expanded && IsVisible && Settings.ShowsWeather(EffectiveStyle)) RenderCompact();
+        if (_expanded) { _compactWeatherDirty = true; return; }   // 展开时不重绘收起态，记下待收起补画
+        if (IsVisible && Settings.ShowsWeather(EffectiveStyle)) RenderCompact();
     });
 
     private FrameworkElement? CompactWeather(double scale)

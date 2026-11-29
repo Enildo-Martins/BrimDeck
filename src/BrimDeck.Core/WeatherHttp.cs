@@ -44,12 +44,14 @@ public static class RequestGate
     private static Timer? _flushTimer;
     private static int _flushFailures;
 
-    public static bool TryEnter(string source, WeatherSettings? limits)
+    // generation 与准入在同一临界区取出，避免两步之间别处递增代次让本次响应带着过期代次放行。
+    public static bool TryEnter(string source, WeatherSettings? limits, out int generation)
     {
         lock (Sync)
         {
             RestoreCore();
             var state = States.GetOrAdd(source, _ => new State());
+            generation = state.Generation;
             var clock = DateTimeOffset.Now;
             var today = DateOnly.FromDateTime(clock.LocalDateTime);
             if (state.Day.Year != today.Year || state.Day.Month != today.Month) state.MonthCount = 0;
@@ -72,6 +74,18 @@ public static class RequestGate
         lock (Sync) return States.TryGetValue(source, out var state) ? state.Generation : 0;
     }
 
+    // 凭据改动后旧错误 Key 造成的冷却与代次一并作废：正确配置可以立即测试，不必等上一把 Key 的半小时。
+    public static void ResetCooldown(string source)
+    {
+        lock (Sync)
+        {
+            if (!States.TryGetValue(source, out var state)) return;
+            state.Failures = 0;
+            state.Until = default;
+            state.Generation++;
+        }
+    }
+
     public static void Report(string source, int status, int generation)
     {
         var state = States.GetOrAdd(source, _ => new State());
@@ -83,7 +97,8 @@ public static class RequestGate
             MarkDirty();
             // 4xx 里只有认证/额度/限流代表「这个来源整体不可用」：
             // 401/402/403 不会靠重试恢复，停半小时；429 按指数退避并递增代次作废在途响应。
-            if (status is 401 or 402 or 403) { state.Until = now + TimeSpan.FromMinutes(30); return; }
+            // 认证/额度冷却也要递增代次：同源在途的旧请求带着旧代次回来时不能把这道冷却清掉。
+            if (status is 401 or 402 or 403) { state.Generation++; state.Until = now + TimeSpan.FromMinutes(30); return; }
             if (status is 429)
             {
                 state.Generation++;
@@ -226,8 +241,7 @@ public static class WeatherHttp
     public static async Task<HttpResult> GetAsync(string source, string url, CancellationToken token, Action<HttpRequestMessage>? decorate = null, int seconds = 20, WeatherSettings? limits = null)
     {
         token.ThrowIfCancellationRequested();
-        if (!RequestGate.TryEnter(source, limits)) return new(null, 0);
-        int generation = RequestGate.Generation(source);   // 发起时记下代次，响应回来据此决定能否更新退避
+        if (!RequestGate.TryEnter(source, limits, out int generation)) return new(null, 0);   // 代次与准入同一临界区，响应回来据此决定能否更新退避
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
         cts.CancelAfter(TimeSpan.FromSeconds(seconds));
         try

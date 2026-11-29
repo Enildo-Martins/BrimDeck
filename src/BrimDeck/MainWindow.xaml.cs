@@ -63,6 +63,7 @@ public partial class MainWindow : Window
     private VirtualDesktopPresence? _virtualDesktops;
     private EscapeDismissal? _escapeDismissal;
     private bool _expanded, _refreshing, _syncAsked, _preview, _refreshRequested, _pointerInside;
+    private bool _compactWeatherDirty;   // 展开期间的天气变更先记下，收起时重建紧凑徽标
     // A preview from the settings window either holds the panel open or keeps it collapsed while a collapsed size is adjusted.
     private bool _previewExpanded;
     private Rect? _popupReturnArea;
@@ -825,6 +826,8 @@ public partial class MainWindow : Window
         ResetShelf();
         HotkeyPanelCollapsed();
         ReplayCompactTitle();
+        // 展开期间到达的天气变更此前被跳过：收起时补画一次，紧凑徽标不会停在旧温度。
+        if (_compactWeatherDirty) { _compactWeatherDirty = false; RenderCompact(); }
         _app.RequestTrim();
     }
 
