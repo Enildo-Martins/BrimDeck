@@ -204,6 +204,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("notices-page")) await NoticesPageScene();
             // The notices page's source filter and search at each width and in each state; for checking.
             if (scenes.Contains("notices-filter")) await NoticeFilterScene();
+            if (scenes.Contains("notice-sessions")) await NoticeSessionsScene();
             // The notices page with a ringing call and its buttons that answer and decline it; for checking.
             if (scenes.Contains("notice-call")) await NoticeCallScene();
             // The notices' "Apps" settings page in each state, and the menu that adds an app from the notice history; for checking.

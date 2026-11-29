@@ -361,9 +361,10 @@ internal static partial class AgentHookTests
             && !sessions.Answered("claude", "s1", T0.AddMinutes(2)));
         check("Sessions: a new prompt starts the words over", sessions.Apply(Report("working", title: "next"), T0.AddMinutes(3)) && sessions.All.First(s => s.Id == "s1") is { Prompt: "next", Message: "" });
         sessions.Apply(Report("done", body: "Ok."), T0.AddMinutes(4));
-        check("Sessions: a finished turn turns idle after a while, and a silent session goes",
-            sessions.Age(T0.AddMinutes(4) + AgentSessions.DoneFor) && sessions.All.First(s => s.Id == "s1").State == AgentState.Idle
-            && sessions.Age(T0.AddMinutes(3) + AgentSessions.Silence + TimeSpan.FromMinutes(2)) && sessions.All.Count == 0);
+        check("Sessions: a finished turn turns idle after a while, a silent working one too, and one silent for longer than kept goes",
+            sessions.Age(T0.AddMinutes(4) + AgentSessions.DoneFor, Keep) && sessions.All.First(s => s.Id == "s1").State == AgentState.Idle
+            && sessions.Age(T0.AddMinutes(3) + AgentSessions.WorkingSilence, Keep) && sessions.All.First(s => s.Id == "s2") is { State: AgentState.Idle } quiet && quiet.Turns[^1].End == AgentTurnEnd.Unknown
+            && sessions.Age(T0.AddMinutes(3) + Keep + TimeSpan.FromMinutes(2), Keep) && sessions.All.Count == 0);
         sessions.Apply(Report("working"), T0);
         check("Sessions: a session that ends goes at once", sessions.Apply(Report("ended"), T0.AddSeconds(1)) && sessions.All.Count == 0);
         for (int i = 0; i < AgentSessions.Limit + 5; i++) sessions.Apply(Report("working", session: "x" + i), T0.AddSeconds(i));
@@ -415,7 +416,87 @@ internal static partial class AgentHookTests
         check("Sessions: a turn the user stopped is idle; a session that is not at work is left as it is",
             rests.Interrupted("claude", "s1", T0.AddMinutes(3)) && rests.All.Single().State == AgentState.Idle
             && !rests.Interrupted("claude", "s1", T0.AddMinutes(3)) && !rests.Interrupted("claude", "nope", T0));
+        Turns(check);
         Stacks(check);
+    }
+
+    private static readonly TimeSpan Keep = TimeSpan.FromHours(24);
+
+    private static void Turns(Action<string, bool> check)
+    {
+        var sessions = new AgentSessions();
+        sessions.Apply(Report("working", title: "first"), T0);
+        sessions.Apply(Report("approval"), T0.AddMinutes(1));
+        sessions.Answered("claude", "s1", T0.AddMinutes(2));
+        sessions.Apply(Report("working"), T0.AddMinutes(2));
+        sessions.Apply(Report("done", body: "Did it."), T0.AddMinutes(5));
+        var one = sessions.All.Single();
+        check("Turns: a prompt starts a turn that runs through its waits and ends with what was said",
+            one.Turns.Count == 1 && one.Turns[0] is { Prompt: "first", End: AgentTurnEnd.Done, Reply: "Did it." } t && t.StartedAt == T0 && t.EndedAt == T0.AddMinutes(5)
+            && one.FirstPrompt == "first" && one.Shown == "first");
+        check("Turns: a finished turn stays finished on the page after it went idle",
+            sessions.Age(T0.AddMinutes(5) + AgentSessions.DoneFor, Keep) && sessions.All.Single() is { State: AgentState.Idle, PageState: AgentState.Done });
+        sessions.Apply(Report("working", title: "second"), T0.AddMinutes(20));
+        sessions.Interrupted("claude", "s1", T0.AddMinutes(22));
+        var two = sessions.All.Single();
+        check("Turns: the user's stop ends a turn as stopped; the first prompt keeps naming the session",
+            two.Turns.Count == 2 && two.Turns[1] is { Prompt: "second", End: AgentTurnEnd.Stopped } && two.PageState == AgentState.Idle && two.Shown == "first");
+        sessions.Apply(Report("working", title: "third"), T0.AddMinutes(30));
+        sessions.Apply(Report("working", title: "fourth"), T0.AddMinutes(31));
+        check("Turns: a new prompt while one runs ends the running one", sessions.All.Single().Turns is { Count: 4 } four && four[2].End == AgentTurnEnd.Done && four[3].End == AgentTurnEnd.Running);
+        check("Turns: the tool's name for the session names it", sessions.Titled("claude", "s1", " Fix the layout ") && sessions.All.Single().Shown == "Fix the layout"
+            && !sessions.Titled("claude", "s1", "Fix the layout") && !sessions.Titled("claude", "s1", " ") && !sessions.Titled("claude", "nope", "x"));
+        for (int i = 0; i < AgentSessions.TurnLimit + 3; i++) sessions.Apply(Report("working", title: "p" + i), T0.AddHours(1).AddMinutes(i));
+        check("Turns: at most a limit is kept, the oldest go", sessions.All.Single().Turns is { Count: AgentSessions.TurnLimit } kept && kept[^1].Prompt == "p" + (AgentSessions.TurnLimit + 2));
+        var late = new AgentSessions();
+        late.Apply(Report("done", body: "Ok."), T0);
+        check("Turns: a turn seen only as it finishes is kept whole", late.All.Single().Turns is [{ End: AgentTurnEnd.Done, Reply: "Ok." }]);
+        check("Turns: a forgotten session goes until it reports again", late.Forget("claude", "s1") && late.All.Count == 0 && !late.Forget("claude", "s1"));
+
+        var unseen = new AgentSessions();
+        unseen.Apply(Report("working"), T0);
+        check("Turns: a turn begun before BrimDeck saw it takes its prompt from the transcript, once",
+            unseen.All.Single().Turns is [{ Prompt: "" }] && unseen.Prompted("claude", "s1", " Fix it ") && unseen.All.Single() is { Prompt: "Fix it", FirstPrompt: "Fix it" } p
+            && p.Turns[0].Prompt == "Fix it" && !unseen.Prompted("claude", "s1", "Other") && !unseen.Prompted("claude", "s1", null)
+            && AgentTitles.LastPrompt(["{\"type\":\"last-prompt\",\"lastPrompt\":\"A\"}", "{\"type\":\"user\",\"lastPrompt\":\"X\"}", "{\"type\":\"last-prompt\",\"lastPrompt\":\"B\"}"]) == "B"
+            && AgentTitles.LastPrompt(["{\"type\":\"user\"}"]) is null);
+
+        // Kept with the notices: written and read back whole, and brought back after a restart.
+        var keptSessions = new AgentSessions();
+        keptSessions.Apply(Report("working", title: "first"), T0);
+        keptSessions.Apply(Report("done", body: "Did it."), T0.AddMinutes(5));
+        keptSessions.Titled("claude", "s1", "Named");
+        keptSessions.Apply(Report("working", title: "second", session: "s2"), T0.AddMinutes(6));
+        keptSessions.Apply(Report("approval", session: "s2"), T0.AddMinutes(7));
+        string folder = Path.Combine(Path.GetTempPath(), "brimdeck-agents-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var history = new NoticeHistory(folder, new NoticeHistory.PlainProtector());
+            bool written = history.Save([], [], agents: keptSessions.All);
+            bool read = history.Load(out _, out _, out var agents) == NoticeHistoryState.Loaded;
+            var back = new AgentSessions();
+            bool restored = back.Restore(agents, T0.AddMinutes(10), Keep);
+            check("Kept sessions: saved with the notices and read back with their turns, name and state; one that waited works again",
+                written && read && back.All.Count == 2 && back.Find("claude", "s1") is { Title: "Named", PageState: AgentState.Done, FirstPrompt: "first" } kept1
+                && kept1.Turns is [{ Prompt: "first", End: AgentTurnEnd.Done, Reply: "Did it." }] && kept1.Shown == "Named"
+                && back.Find("claude", "s2") is { State: AgentState.Working, Call: null } && restored);
+            check("Kept sessions: ones silent for longer than kept are not brought back",
+                !new AgentSessions().Restore(agents, T0.AddMinutes(10) + Keep + TimeSpan.FromHours(1), Keep));
+            var live = new AgentSessions();
+            live.Apply(Report("working", title: "third"), T0.AddMinutes(20));
+            live.Restore(agents, T0.AddMinutes(21), Keep);
+            check("Kept sessions: a session that reported meanwhile keeps its own turn, with the earlier ones before it",
+                live.Find("claude", "s1") is { Title: "Named" } merged && merged.Turns.Select(t => t.Prompt).SequenceEqual(["first", "third"]) && merged.StartedAt == T0);
+        }
+        finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
+
+        check("Titles: Claude Code's last name in its transcript",
+            AgentTitles.ClaudeTitle(["{\"type\":\"user\",\"message\":{\"content\":\"custom-title\"}}", "{\"type\":\"custom-title\",\"customTitle\":\"A\",\"sessionId\":\"s\"}",
+                "not json \"type\":\"custom-title\"", "{\"type\":\"custom-title\",\"customTitle\":\"B\",\"sessionId\":\"s\"}"]) == "B"
+            && AgentTitles.ClaudeTitle(["{\"type\":\"user\"}"]) is null);
+        check("Titles: Codex's last name for the session in its index",
+            AgentTitles.CodexTitle(["{\"id\":\"a1\",\"thread_name\":\"Old\"}", "{\"id\":\"b2\",\"thread_name\":\"Other\"}", "{\"id\":\"a1\",\"thread_name\":\"New\"}"], "a1") == "New"
+            && AgentTitles.CodexTitle(["{\"id\":\"a1x\",\"thread_name\":\"Near\"}"], "a1") is null);
     }
 
     private static AgentSession Session(string harness, string id, AgentState state, int minute)

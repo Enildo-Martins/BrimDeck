@@ -1279,7 +1279,7 @@ internal sealed partial class NoticeCenter : IDisposable
     // written to it (sec-M1, C-M2): a network folder that does not answer holds up the reading, not the UI.
     private async Task LoadHistoryAsync(NoticeHistory history, bool moveLegacy, string? moveFrom, bool check)
     {
-        (NoticeStorage.FolderTrust Trust, NoticeHistoryState State, List<Notice> Notices, List<NoticeKnownApp> Apps) read;
+        (NoticeStorage.FolderTrust Trust, NoticeHistoryState State, List<Notice> Notices, List<NoticeKnownApp> Apps, List<AgentSession> Agents) read;
         bool closable = false;
         try
         {
@@ -1289,13 +1289,13 @@ internal sealed partial class NoticeCenter : IDisposable
             {
                 var trust = check ? NoticeStorage.Prepare(history.DirectoryPath) : NoticeStorage.FolderTrust.Trusted;
                 closable = trust == NoticeStorage.FolderTrust.Shared && NoticeStorage.Closable(history.DirectoryPath);
-                if (trust != NoticeStorage.FolderTrust.Trusted) return (trust, NoticeHistoryState.Refused, new List<Notice>(), new List<NoticeKnownApp>());
+                if (trust != NoticeStorage.FolderTrust.Trusted) return (trust, NoticeHistoryState.Refused, new List<Notice>(), new List<NoticeKnownApp>(), new List<AgentSession>());
                 // A file never read moves along with the folder (life-L1).
                 if (moveFrom is not null) NoticeStorage.Move(moveFrom, history.DirectoryPath);
                 // The first time, notices an earlier version kept in the install folder move to the data folder.
                 if (moveLegacy) NoticeStorage.MoveLegacy(history.DirectoryPath);
-                var state = history.Load(out var notices, out var apps);
-                return (trust, state, notices, apps);
+                var state = history.Load(out var notices, out var apps, out var agents);
+                return (trust, state, notices, apps, agents);
             });
         }
         finally { _loadingHistory = false; }
@@ -1317,6 +1317,9 @@ internal sealed partial class NoticeCenter : IDisposable
                 // Agents' notices kept by a version that gave them no icon get the tool's now.
                 foreach (var kept in read.Notices) kept.IconRef ??= AgentIcons.ForNotice(kept.ReplaceKey);
                 Hub.Load(read.Notices, read.Apps, DateTimeOffset.UtcNow);
+                // The coding agents' sessions kept with them come back too (AgentCenter).
+                LoadedAgents = read.Agents;
+                AgentsLoaded?.Invoke(read.Agents);
             }
             SetLoaded(true);
             if (arrived || _retired is not null) QueueSave();
@@ -1358,6 +1361,12 @@ internal sealed partial class NoticeCenter : IDisposable
         Changed?.Invoke();
     }
 
+    // The coding agents' sessions are kept with the notices (AgentCenter): what to save, what was read, and a change to save.
+    public Func<IReadOnlyList<AgentSession>>? AgentHistory { get; set; }
+    public List<AgentSession>? LoadedAgents { get; private set; }
+    public event Action<List<AgentSession>>? AgentsLoaded;
+    public void AgentsChanged() => QueueSave(minor: true);
+
     private bool CanSave => Settings.NoticeHistory && _history is not null && _historyLoaded && !_loadingHistory && _folderTrust == NoticeStorage.FolderTrust.Trusted;
 
     // A sooner save replaces a later one; a minor change never puts off one already due.
@@ -1381,7 +1390,8 @@ internal sealed partial class NoticeCenter : IDisposable
         var apps = Hub.KnownApps.ToList();
         long order = history.NextOrder();
         bool written = false;
-        try { await _deleting; written = await Task.Run(() => history.Save(notices, apps, () => _keepHistory && _history == history, order)); }
+        var agents = AgentHistory?.Invoke() ?? [];
+        try { await _deleting; written = await Task.Run(() => history.Save(notices, apps, () => _keepHistory && _history == history, order, agents)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
         finally { _saving = false; }
         if (written) Retire(history);
@@ -1404,7 +1414,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (!_saveTimer.IsEnabled && !_savePending && !_saving) return;
         _saveTimer.Stop(); _savePending = false;
         if (_history is not { } history || !CanSave) return;
-        try { if (history.Save(Hub.Notices.Select(n => NoticeCodes.ForHistory(n, Settings.CodesHidden)).ToList(), Hub.KnownApps)) Retire(history); }
+        try { if (history.Save(Hub.Notices.Select(n => NoticeCodes.ForHistory(n, Settings.CodesHidden)).ToList(), Hub.KnownApps, agents: AgentHistory?.Invoke())) Retire(history); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
     }
 
