@@ -1370,8 +1370,7 @@ public partial class MainWindow : Window
     }
     private void Settings_Click(object sender, RoutedEventArgs e)
     {
-        if (CurrentPage == DeckPage.Weather) _app.OpenSettingsPage(SettingsWindow.WeatherSettingsPage);
-        else if (_app.Updates.NoticeVersion is not null) _app.OpenUpdateSettings();
+        if (_app.Updates.NoticeVersion is not null) _app.OpenUpdateSettings();
         else if (_app.Updates.UpdatedFrom is not null) _app.OpenReleaseNotes();
         else _app.OpenSettings();
     }
