@@ -215,6 +215,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // What one frame of dragging the panel's edges costs on the notices page, beside the system monitor; for checking.
             if (scenes.Contains("notice-resize")) await NoticeResizeScene();
             if (scenes.Contains("notice-perf")) await NoticePerfScene();
+            // The notices page refreshed while its list is at the top: the scroll bar keeps its length; for checking.
+            if (scenes.Contains("notice-refresh")) await NoticeRefreshScene();
             // The collapsed count of unread notices on each form, and where it is set; for checking.
             if (scenes.Contains("notice-strip")) await NoticeStripScene();
             // The collapsed notices and coding agents: stacked icons, the agents' states, merged, a short capsule; for checking.

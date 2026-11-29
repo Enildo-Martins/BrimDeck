@@ -504,8 +504,11 @@ public partial class MainWindow
         return true;
     }
 
-    // Whether the page on screen still shows what the notices are: the same notices in the same order, none changed and no
-    // relative time moved on. False when the page needs building again.
+    // Brings the page on screen up to date in place while it lists the same notices in the same order with the same notice in
+    // front: a row whose words changed (a relative time moved on, a notice was read) is built again where it is, and so is the
+    // focus column. False when the page needs building whole. The minute's tick built the whole page again whenever a relative
+    // time moved on: at the top of the list it came back with only its first rows, and the scroll bar grew long and shrank as
+    // the rest arrived.
     private bool UpdateNoticeRows()
     {
         var center = _app.Notices;
@@ -518,13 +521,61 @@ public partial class MainWindow
             if (!listed.SequenceEqual(batches.Items, ReferenceEqualityComparer.Instance)) return false;
         }
         else if (listed.Count != _pageRows.Count) return false;
+        for (int i = 0; i < _pageRows.Count; i++)
+            if (!ReferenceEquals(listed[i], _pageRows[i].Notice)) return false;
         var now = DateTimeOffset.UtcNow;
+        var focus = FocusedNotice(center);
+        bool focusChanged = _focusKey != FocusKey(focus, now);
+        if (focusChanged && (focus is null || NoticesContent.Children.Count != 2)) return false;
         for (int i = 0; i < _pageRows.Count; i++)
         {
             var (notice, revision, key, _, _) = _pageRows[i];
-            if (!ReferenceEquals(listed[i], notice) || notice.Revision != revision || RowKey(notice, now) != key) return false;
+            if (notice.Revision != revision || RowKey(notice, now) != key) RebuildRow(i, now);
         }
-        return _focusKey == FocusKey(FocusedNotice(center), now);
+        if (focusChanged) SwapFocusColumn(focus!, center, now, keepPlace: true);
+        WatchPageLive();
+        return true;
+    }
+
+    // Builds a row of the list again where it stands, the keyboard kept on it.
+    private void RebuildRow(int index, DateTimeOffset now)
+    {
+        var (notice, _, _, row, _) = _pageRows[index];
+        if (row.Parent is not Panel list) return;
+        bool focused = row.IsKeyboardFocused;
+        ForgetPageParts(row);
+        var (rebuilt, select) = Row(notice, now, RowSelected(notice));
+        int at = list.Children.IndexOf(row);
+        list.Children.RemoveAt(at);
+        list.Children.Insert(at, rebuilt);
+        _pageRows[index] = (notice, notice.Revision, RowKey(notice, now), rebuilt, select);
+        if (focused) rebuilt.Focus();
+    }
+
+    // Builds the focus column again for a notice. keepPlace: the same notice stays in front, and its words keep where they were
+    // scrolled to, all of them built at once so that the scroll bar does not grow as they arrive.
+    private void SwapFocusColumn(Notice focus, NoticeCenter center, DateTimeOffset now, bool keepPlace)
+    {
+        var old = NoticesContent.Children[0];
+        double offset = keepPlace && _focusScroll is { } kept && kept.IsDescendantOf(old) ? kept.VerticalOffset : 0;
+        _focusKey = FocusKey(focus, now);
+        _wordBatches?.Cancel(); _wordBatches = null;
+        ForgetPageParts(old);
+        NoticesContent.Children.RemoveAt(0);
+        NoticesContent.Children.Insert(0, FocusColumn(focus, center, now, allWords: keepPlace));
+        if (offset > 0 && _focusScroll is { } scroll) { scroll.UpdateLayout(); scroll.ScrollToVerticalOffset(offset); }
+    }
+
+    // A part of the page is taken away: the icons it waits for and the live times it shows are no longer followed.
+    private void ForgetPageParts(UIElement old)
+    {
+        foreach (var reference in _waitingPlates.Keys.ToList())
+        {
+            var plates = _waitingPlates[reference];
+            plates.RemoveAll(p => p.Plate.IsDescendantOf(old));
+            if (plates.Count == 0) _waitingPlates.Remove(reference);
+        }
+        _liveRows.RemoveAll(row => row.Line.IsDescendantOf(old));
     }
 
     // The bell's 16 DIP box without a circle 1 DIP wider than the unseen dot, so the bell keeps clear of the dot on any fill.
@@ -619,6 +670,8 @@ public partial class MainWindow
         ModelToolbar.Visibility = Visibility.Collapsed; ApplicationPages.Visibility = Visibility.Collapsed; ClockLabel.Visibility = Visibility.Visible;
         ApplyPageHeader(PanelHeader.ForPanel(ContentCanvas.Height));
         double offset = fresh ? 0 : _pageScroll?.VerticalOffset ?? 0;
+        // Built again on screen, the list keeps its height while its rows arrive (ListColumn).
+        double holdHeight = fresh ? 0 : (_pageScroll?.Content as FrameworkElement)?.ActualHeight ?? 0;
         // Worked from the keyboard, the page keeps the focus on the same notice when it is built again.
         string? refocus = NoticesContent.IsKeyboardFocusWithin ? _focusedNotice : null;
         NoticesContent.Children.Clear(); NoticesContent.ColumnDefinitions.Clear();
@@ -643,7 +696,7 @@ public partial class MainWindow
         NoticesContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(308, GridUnitType.Star), MinWidth = ListMinimum });
         var left = FocusColumn(focus, center, now);
         NoticesContent.Children.Add(left);
-        var right = ListColumn(center, focus, now, refocus, offset > 0);
+        var right = ListColumn(center, focus, now, refocus, offset > 0, holdHeight);
         Grid.SetColumn(right, 1);
         NoticesContent.Children.Add(right);
         if (offset > 0 && _pageScroll is { } scroll) { scroll.UpdateLayout(); scroll.ScrollToVerticalOffset(offset); }
@@ -689,8 +742,10 @@ public partial class MainWindow
 
     // ----- The focus column -----
 
-    private FrameworkElement FocusColumn(Notice notice, NoticeCenter center, DateTimeOffset now)
+    // allWords: the other messages of the conversation are built at once rather than in passes (SwapFocusColumn).
+    private FrameworkElement FocusColumn(Notice notice, NoticeCenter center, DateTimeOffset now, bool allWords = false)
     {
+        _focusScroll = null;
         var accent = PanelTheme.Readable(center.Icons.AccentFor(notice, Settings.NoticeRule(notice.AppKey)));
         _focusWords.Clear();
         var column = new Grid { Margin = new Thickness(0, 4, 20, 0), ClipToBounds = false };
@@ -816,10 +871,11 @@ public partial class MainWindow
             var others = group.Where(n => !ReferenceEquals(n, notice)).Take(20).ToList();
             _wordBatches = new RowBatches<Notice>(others, (_, other) => AddOtherWords(words, other, now),
                 action => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action), OtherWordsBatch);
-            _wordBatches.Start(InitialOtherWords);
+            _wordBatches.Start(allWords ? others.Count : InitialOtherWords);
         }
         var scroll = new ScrollViewer { Content = words, Margin = new Thickness(0, 14, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly,
             Background = Brushes.Transparent };
+        _focusScroll = scroll;
         // A right click on the words or on the lines beside the icon offers to copy what is selected, the whole text and the title.
         // Also after a text box has marked the click handled, and marking it handled here keeps the text box's own menu away.
         void OfferCopy(object sender, MouseButtonEventArgs e)
@@ -844,6 +900,8 @@ public partial class MainWindow
 
     // The earlier messages of the focus's conversation built at once, and per queued pass afterwards.
     private const int InitialOtherWords = 4, OtherWordsBatch = 3;
+    // The focus column's words, while it shows them.
+    private ScrollViewer? _focusScroll;
     private RowBatches<Notice>? _wordBatches;
 
     // One earlier message of the focus's conversation under its newest: its words, wrapped, and when it came on the right.
@@ -1247,7 +1305,9 @@ public partial class MainWindow
     private const int InitialNoticeRows = 8, NoticeBatchSize = 3;
     private RowBatches<Notice>? _noticeBatches;
 
-    private FrameworkElement ListColumn(NoticeCenter center, Notice focus, DateTimeOffset now, string? refocus, bool restoreScroll)
+    // holdHeight: the height of the list this one replaces on screen. The list keeps at least that height until its last rows have
+    // arrived, so that the scroll bar does not grow long with the first rows and shrink as the rest come.
+    private FrameworkElement ListColumn(NoticeCenter center, Notice focus, DateTimeOffset now, string? refocus, bool restoreScroll, double holdHeight = 0)
     {
         var column = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         var border = new Border { BorderBrush = UI.Brush(UI.Hairline), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(14, 0, 0, 0), Child = column };
@@ -1302,9 +1362,13 @@ public partial class MainWindow
         int focusIndex = !_expanded && !_preview ? listed.FindIndex(notice => Conversation(notice) == focusConversation) : -1;
         int first = restoreScroll ? listed.Count : Math.Min(listed.Count, Math.Max(InitialNoticeRows, Math.Max(keyboardIndex, focusIndex) + 1));
         // A later batch can bring the page's first live row: WatchPageLive after each, or nothing would follow the tick.
-        _noticeBatches = new RowBatches<Notice>(listed, (i, notice) => AddNoticeRow(list, i, notice, i < first ? now : DateTimeOffset.UtcNow),
-            action => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action), NoticeBatchSize, WatchPageLive);
-        _noticeBatches.Start(first);
+        RowBatches<Notice>? batches = null;
+        batches = new RowBatches<Notice>(listed, (i, notice) => AddNoticeRow(list, i, notice, i < first ? now : DateTimeOffset.UtcNow),
+            action => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action), NoticeBatchSize,
+            () => { WatchPageLive(); if (batches is { Pending: false }) list.ClearValue(MinHeightProperty); });
+        _noticeBatches = batches;
+        batches.Start(first);
+        if (holdHeight > 0 && batches.Pending) list.MinHeight = holdHeight;
         if (listed.Count == 0)
         {
             var none = UI.Fixed(searching ? NothingFound(family, label) : _noticeUnread ? Loc.T("没有未读的通知", "No unread notices") : NothingToday(family), 12, 18, UI.Tertiary);
@@ -1374,35 +1438,15 @@ public partial class MainWindow
         var now = DateTimeOffset.UtcNow;
         MarkReadOnPage(center, focus);
         KeepNoticeForm(focus);
-        _focusKey = FocusKey(focus, now);
-        // What the old focus column registered.
-        var old = NoticesContent.Children[0];
-        _liveRows.Clear();
-        _wordBatches?.Cancel(); _wordBatches = null;
-        foreach (var reference in _waitingPlates.Keys.ToList())
-        {
-            var plates = _waitingPlates[reference];
-            plates.RemoveAll(p => p.Plate.IsDescendantOf(old));
-            if (plates.Count == 0) _waitingPlates.Remove(reference);
-        }
-        NoticesContent.Children.RemoveAt(0);
-        NoticesContent.Children.Insert(0, FocusColumn(focus, center, now));
+        SwapFocusColumn(focus, center, now, keepPlace: false);
         // The rows: the selected fill moves; a row whose words changed (its conversation was read, so its dot goes) is built again.
         _rowsFocus = focus;
         Listed(center);
         for (int i = 0; i < _pageRows.Count; i++)
         {
-            var (shown, revision, key, row, select) = _pageRows[i];
-            string fresh = RowKey(shown, now);
-            if (fresh == key && shown.Revision == revision) { select(RowSelected(shown)); continue; }
-            if (row.Parent is not Panel list) continue;
-            bool focused = row.IsKeyboardFocused;
-            var (rebuilt, reselect) = Row(shown, now, RowSelected(shown));
-            int at = list.Children.IndexOf(row);
-            list.Children.RemoveAt(at);
-            list.Children.Insert(at, rebuilt);
-            _pageRows[i] = (shown, shown.Revision, fresh, rebuilt, reselect);
-            if (focused) rebuilt.Focus();
+            var (shown, revision, key, _, select) = _pageRows[i];
+            if (RowKey(shown, now) == key && shown.Revision == revision) select(RowSelected(shown));
+            else RebuildRow(i, now);
         }
         _pageKey = NoticePageKey(center);
         WatchPageLive();
