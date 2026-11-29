@@ -66,8 +66,8 @@ public sealed partial class SettingsWindow
 
     // The tools found but not supported: they are not listed, and are named here. Why each is not is in docs/agents.md.
     private static string UnsupportedAgents() => AgentNames(Loc.IsEnglish
-        ? ["DeepSeek Harness", "QwenWork CN", "QwenWork", "WorkBuddy AI"]
-        : ["DeepSeek Harness", "千问办公", "QwenWork", "WorkBuddy AI"]);
+        ? ["DeepSeek Harness", "QwenWork CN", "QwenWork"]
+        : ["DeepSeek Harness", "千问办公", "QwenWork"]);
 
     private static string AgentNames(IEnumerable<string> names) => string.Join(Loc.T("、", ", "), names.Select(name => name.Replace(' ', ' ')));
 

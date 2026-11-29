@@ -39,6 +39,7 @@
 | Qoder（CLI、桌面版、IDE） | `%USERPROFILE%\.qoder\settings.json` | 显示状态、完成通知、审批（IDE 需打开开关）、回答提问（桌面版需打开开关；IDE 提问时提醒） |
 | Qoder CN（CLI、桌面版、IDE） | `%USERPROFILE%\.qoder-cn\settings.json` | 显示状态、完成通知、审批（IDE 需打开开关）、回答提问（桌面版需打开开关；IDE 提问时提醒） |
 | WorkBuddy | `%USERPROFILE%\.workbuddy\settings.json` | 显示状态、完成通知、审批（允许、拒绝；需打开开关） |
+| WorkBuddy AI | `%USERPROFILE%\.workbuddy-ai\settings.json` | 显示状态、完成通知、审批（允许、拒绝；需打开开关）；提问时提醒 |
 | ZCode（自带的代理） | `%USERPROFILE%\.zcode\cli\config.json` | 显示状态、完成通知、审批、回答提问（需打开开关） |
 | OpenCode（CLI、桌面版） | 插件 `%USERPROFILE%\.config\opencode\plugins\brimdeck.js` | 显示状态、完成通知、审批（允许一次、总是允许、拒绝）；1.x 还可以回答提问，2.x 提问时提醒 |
 | MiMo Code（CLI） | 插件 `%USERPROFILE%\.config\mimocode\plugins\brimdeck.js` | 显示状态、完成通知、审批、回答提问 |
@@ -58,7 +59,7 @@
 - **Cursor** 默认还会运行 Claude Code 设置文件中的钩子。BrimDeck 只按 Cursor 自己的钩子显示它的会话，所以要显示 Cursor 的会话，需要安装 Cursor 一行的钩子。
 - **CodeAgent、Qoder、Qoder CN** 的钩子格式与 Claude Code 相同，BrimDeck 按 Claude Code 的格式安装和回复。Qoder 与 Qoder CN 的命令行在提问时，自己的提问框与岛上同时有效；桌面版与 CodeAgent 在岛上等待期间不显示提问框。
 - **Qoder IDE、Qoder CN IDE** 与桌面版读取同一个设置文件，但钩子行为不同：IDE 先等待钩子返回，再显示自己的审批卡片和提问，所以审批默认只在岛上提醒，打开“在岛上审批（Qoder IDE）”后在岛上审批；提问时岛上只提醒，在 IDE 中回答。IDE 每轮结束都会结束会话，岛上的会话保留为空闲。
-- **WorkBuddy** 的钩子不能添加“总是允许”规则，也不能回答提问（提问的钩子在你回答之后才运行），所以岛上只有“允许”“拒绝”，提问仍在 WorkBuddy 中回答。WorkBuddy 默认直接运行命令、不请求审批，这时岛上不会出现审批。
+- **WorkBuddy、WorkBuddy AI** 的钩子不能添加“总是允许”规则，也不能回答提问（提问的钩子在你回答之后才运行），所以岛上只有“允许”“拒绝”，提问仍在应用中回答。两者默认直接运行命令、不请求审批，这时岛上不会出现审批；沙箱规则要求的确认（例如“写入文件命中询问规则，需要确认”）不经过钩子，也只在应用中出现。WorkBuddy AI 提问时岛上显示一条提醒，在 WorkBuddy AI 中回答后自动收起。
 - **OpenCode** 没有命令钩子。BrimDeck 在它的插件目录中写入插件 `brimdeck.js`，OpenCode 启动时自动加载；卸载时删除这个文件。安装后需要重新启动 OpenCode。OpenCode 自己的确认框与岛上的按钮同时有效，先回答的一方生效；在 OpenCode 中先回答后，岛上的通知随之关闭。同一个文件适用于 OpenCode 2.x 与 1.18.29 及以上的 1.x。OpenCode 桌面版是否加载这个插件尚未验证。OpenCode 2.x 的插件不能回答提问：提问时岛上显示一条提醒，在 OpenCode 中回答后提醒自动收起。
 - **MiMo Code** 基于 OpenCode 1.x，用同样的插件接入。Xiaomi MiMo 桌面版每次启动都会清空自己的插件目录，不加载用户插件，因此只有 MiMo Code CLI 的会话会显示。
 - **Command Code** 的命令钩子没有审批事件，BrimDeck 改为写入插件（mod）`brimdeck.ts`，CLI 与桌面版在新的会话中自动加载；卸载时删除这个文件。Command Code 先等待插件、再显示自己的确认框，所以审批与提问默认只在岛上提醒；打开开关后先在岛上等待，交回后由 Command Code 照常询问。Command Code 出于安全强制询问的操作不接受插件的“允许”，始终在 Command Code 中确认。
@@ -74,7 +75,6 @@
 |---|---|
 | DeepSeek Harness | 没有命令钩子，只能通过插件和启动配置接入 |
 | 千问办公、QwenWork | 只在部分对话引擎下运行用户钩子，且钩子不能回答审批 |
-| WorkBuddy AI | 不读取设置文件中的钩子，只能通过它自己的插件接入 |
 
 ## 审批与提问
 
@@ -90,7 +90,7 @@
 
 ### 等待期间工具不显示确认框
 
-适用于 Codex、WorkBuddy、Qoder IDE、Qoder CN IDE 的审批，Command Code 的审批与提问，CodeAgent、Qoder 桌面版、Qoder CN 桌面版、ZCode 的提问。这些工具先等待钩子返回，再显示自己的确认框或提问框。
+适用于 Codex、WorkBuddy、WorkBuddy AI、Qoder IDE、Qoder CN IDE 的审批，Command Code 的审批与提问，CodeAgent、Qoder 桌面版、Qoder CN 桌面版、ZCode 的提问。这些工具先等待钩子返回，再显示自己的确认框或提问框。
 
 - 默认：岛上只提醒，不带按钮和选项；工具照常显示自己的确认框，在工具中处理后提醒自动收起。
 - 在 设置 › 通知 › Agent 的表格中，把该工具的“审批”或“提问”一项从“仅提醒”改为“仅在岛上审批”或“仅在岛上回答”后：改为在岛上回答，期间工具不显示自己的确认框。以下情况交回工具，按工具原来的方式确认：
@@ -99,11 +99,11 @@
   - 关闭这条通知，或点“在 <工具名> 中处理”“在 <工具名> 中回答”，例如“在 Codex 中处理”。Codex 的“允许类似命令”、Command Code 的“在此会话 / 此项目中允许”等选项钩子不能选择，需要时用这个按钮回到工具中选择。
   - BrimDeck 没有运行。此时钩子立即结束，工具不会等待。
 
-WorkBuddy 的这一行为来自对它程序代码的核对，尚未在真实会话中验证。
+WorkBuddy 与 WorkBuddy AI 的这一行为来自对程序代码的核对，尚未在真实会话中验证。
 
 ### 只提醒
 
-Kimi Code、TRAE、TRAE CN 的审批与提问，以及 Antigravity、OpenCode 2.x、Codex（计划模式）、Qoder IDE、Qoder CN IDE 的提问，钩子不能作出决定或回答格式尚未确认：岛上显示一条留在岛上的提醒，在工具中处理后自动收起。
+Kimi Code、TRAE、TRAE CN 的审批与提问，以及 Antigravity、OpenCode 2.x、Codex（计划模式）、Qoder IDE、Qoder CN IDE、WorkBuddy AI 的提问，钩子不能作出决定或回答格式尚未确认：岛上显示一条留在岛上的提醒，在工具中处理后自动收起。
 
 ## 提示样式
 

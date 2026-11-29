@@ -102,7 +102,7 @@ internal static partial class AgentHookTests
             && AgentHarnesses.State(trae, traeFile.ToJsonString(), brim) == HookState.Installed && trae.Tells && trae.Steps.Count == 2 && trae.Steps[0]().Contains("TRAE") && AgentHarnesses.Find("trae-cn")!.Steps[0]().Contains("TRAE CN"));
     }
 
-    // WorkBuddy AI, Command Code, MiMo Code, and what the tools' own code showed of the earlier ones.
+    // WorkBuddy and WorkBuddy AI, Command Code, MiMo Code, and what the tools' own code showed of the earlier ones.
     private static void MoreTools(Action<string, bool> check)
     {
         var paths = new AgentPaths(@"C:\Users\me", @"C:\Users\me\AppData\Roaming", @"C:\Users\me\AppData\Local", _ => null);
@@ -114,8 +114,24 @@ internal static partial class AgentHookTests
             && buddyHooks["PreToolUse"] is null && buddyHooks["PermissionRequest"] is not null && !buddy.Questions && buddy.Approvals
             && (string?)buddyHooks["Stop"]![0]!["hooks"]![0]!["command"] == "C:/B/brim.exe hook codebuddy --name WorkBuddy --id workbuddy");
         check("Tools BrimDeck cannot connect are not in the list, so looking for tools never shows them",
-            new[] { "workbuddy-ai", "dsh", "qwenwork", "qwenwork-cn" }.All(id => AgentHarnesses.Find(id) is null)
-            && !AgentHarnesses.All.Any(h => AgentHarnesses.Detected(h, paths, p => p.StartsWith(@"C:\Users\me\.workbuddy-ai", StringComparison.Ordinal) || p.StartsWith(@"C:\Users\me\.dsh", StringComparison.Ordinal))));
+            new[] { "dsh", "qwenwork", "qwenwork-cn" }.All(id => AgentHarnesses.Find(id) is null)
+            && !AgentHarnesses.All.Any(h => AgentHarnesses.Detected(h, paths, p => p.StartsWith(@"C:\Users\me\.dsh", StringComparison.Ordinal))));
+        // WorkBuddy AI 5.11.7 runs the hooks of its own settings file (5.28 of the live tests), as WorkBuddy does.
+        var buddyAi = AgentHarnesses.Find("workbuddy-ai")!;
+        var buddyAiHooks = JsonNode.Parse(AgentHarnesses.Installed(buddyAi, null, brim)!)!["hooks"]!;
+        check("WorkBuddy AI: hooks go into its own settings file, found by its own folder, and tell its sessions apart from WorkBuddy's",
+            buddyAi.SettingsFile(paths) == @"C:\Users\me\.workbuddy-ai\settings.json" && buddyAi.Format == AgentHookFormats.CodeBuddy
+            && AgentHarnesses.Detected(buddyAi, paths, p => p == @"C:\Users\me\.workbuddy-ai\projects") && !AgentHarnesses.Detected(buddy, paths, p => p == @"C:\Users\me\.workbuddy-ai\projects")
+            && (string?)buddyAiHooks["Stop"]![0]!["hooks"]![0]!["command"] == "C:/B/brim.exe hook codebuddy --name \"WorkBuddy AI\" --id workbuddy-ai"
+            && AgentHarnesses.State(buddyAi, buddyAiHooks.Root.ToJsonString(), brim) == HookState.Installed);
+        // Its question, while it shows (seen in WorkBuddy AI 5.11.7): told of, answered in the app, closed by the question's result.
+        var question = AgentHook.Plan(AgentHookFormats.CodeBuddy, "workbuddy-ai", "WorkBuddy AI", Input("""
+            {"hook_event_name":"Notification","session_id":"s","notification_type":"permission_prompt","message":"needs your permission to use AskUserQuestion","title":"CodeBuddy Code"}
+            """), true);
+        check("WorkBuddy AI: its question is told of on the island, to be answered in WorkBuddy AI, and no other prompt it tells of is",
+            question is { Ask: null, Report.State: "question", Notice: { Title: "需要你选择", Body: "请在 WorkBuddy AI 中处理", Level: "persistent" } }
+            && AgentHook.Plan(AgentHookFormats.CodeBuddy, "workbuddy-ai", "WorkBuddy AI", Input("""{"hook_event_name":"Notification","session_id":"s","notification_type":"permission_prompt","message":"needs your permission to use Bash"}"""), true) is { Report: null, Notice: null }
+            && AgentHook.Plan(AgentHookFormats.CodeBuddy, "workbuddy-ai", "WorkBuddy AI", Input("""{"hook_event_name":"PostToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Q"}]},"tool_response":" · Q → Blue"}"""), true).Report?.State == "working");
         check("WorkBuddy: a turn the user stopped ends with Stop and its own words for it, which is no finished turn",
             AgentHook.Plan(AgentHookFormats.CodeBuddy, "workbuddy", "WorkBuddy", Input("""{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Interrupted by user"}"""), true) is { Report.State: "idle", Notice: null }
             && AgentHook.Plan(AgentHookFormats.CodeBuddy, "workbuddy", "WorkBuddy", Input("""{"hook_event_name":"Stop","session_id":"s","last_assistant_message":"Done."}"""), true) is { Report.State: "done", Notice.Body: "Done." }

@@ -4,7 +4,7 @@ using BrimDeck.Core.Agents;
 
 namespace ReadmeMedia;
 
-// The top of the "AI coding tools" settings page, its tools' table, in each of its states: all fifteen tools found and off; some
+// The top of the "AI coding tools" settings page, its tools' table, in each of its states: all sixteen tools found and off; some
 // turned on, connected or with steps left; two tools only; the card of two steps and of one; the cards of an update, a settings
 // file that cannot be read and a failed install; nothing looked for; nothing found; brim.exe missing. Whether each tool's hooks
 // are in place and whether brim.exe is there are made up here, so no file is read or written. Each state in the light and the

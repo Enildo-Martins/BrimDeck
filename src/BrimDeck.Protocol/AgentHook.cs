@@ -13,8 +13,9 @@ public static class AgentHookFormats
     // OpenCode's BrimDeck plugin hands its events over in Claude Code's words and posts back what the hook prints, which is in
     // OpenCode's own: {"reply":"once|always|reject"} for an approval, {"answers":[["label", ...], ...]} for questions.
     public const string OpenCode = "opencode";
-    // CodeBuddy Code (inside WorkBuddy): Claude Code's input and its approval decision, but a hook can neither add an "always
-    // allow" rule nor answer a question (the question's hook runs only after the user answered in the app).
+    // CodeBuddy Code (inside WorkBuddy and WorkBuddy AI): Claude Code's input and its approval decision, but a hook can neither
+    // add an "always allow" rule nor answer a question (the question's hook runs only after the user answered in the app). While
+    // its question shows, WorkBuddy AI sends a Notification (permission_prompt, "needs your permission to use AskUserQuestion").
     public const string CodeBuddy = "codebuddy";
     // Kimi Code: Claude Code's field names, but its hooks decide nothing. An approval and a question show in Kimi Code at once,
     // so the hook only tells BrimDeck, and PermissionResult says when the approval was answered there.
@@ -185,6 +186,11 @@ public static class AgentHook
                     // OpenCode 2.x asks a question as a form, which its plugin can tell of but not answer.
                     "ask_user_question" when format == AgentHookFormats.OpenCode
                         => scope.Told(AgentSessionStates.Question, Text(input, "title") ?? T("需要你选择", "Needs your choice"), Text(input, "message"), null),
+                    // CodeBuddy Code (WorkBuddy AI) tells of its question while it shows, in words that name the tool only; it is
+                    // answered in the app, and the question's PostToolUse closes the notice. An approval comes with
+                    // PermissionRequest, so no other prompt it tells of is shown.
+                    "permission_prompt" when format == AgentHookFormats.CodeBuddy && Text(input, "message")?.EndsWith(" " + QuestionTool, StringComparison.Ordinal) == true
+                        => scope.Told(AgentSessionStates.Question, T("需要你选择", "Needs your choice"), null, null),
                     _ => new()
                 };
             case "permissionrequest" when format != AgentHookFormats.Cursor:
