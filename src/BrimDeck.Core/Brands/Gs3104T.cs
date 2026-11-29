@@ -49,6 +49,10 @@ public static class Gs3104T
             new BrandWay("gs3104t.battery", WayTransport.Output, Request(), Battery)
             {
                 TimeoutMs = 1000,
+                // One query per read, no immediate second one: the receiver answers only while the keyboard is awake, and
+                // when it is asleep the request simply times out — a retry inside the same pass would send the frame twice
+                // within one MinIntervalMs window (CodeRabbit's note on PR #421).
+                Attempts = 1,
                 // The keyboard is asked at most once in half a minute; between, the last level stands (the link is a 2.4 GHz
                 // one and the firmware caches the level anyway, so asking more often buys nothing).
                 MinIntervalMs = 30_000,
