@@ -260,8 +260,9 @@ public static class WeatherAggregator
         foreach (var (date, point) in dayMap)
         {
             if (point.NightCode is not null) continue;
-            var night = hourList.FirstOrDefault(hour => hour.Time.StartsWith(date, StringComparison.Ordinal)
-                && hour.Code.HasValue && int.TryParse(hour.Time.Length >= 13 ? hour.Time.Substring(11, 2) : "", out int hourOfDay) && hourOfDay >= 18);
+            bool HasNightCode(HourPoint hour) => hour.Time.StartsWith(date, StringComparison.Ordinal)
+                && hour.Code.HasValue && int.TryParse(hour.Time.Length >= 13 ? hour.Time.Substring(11, 2) : "", out int hourOfDay) && hourOfDay >= 18;
+            var night = hourList.FirstOrDefault(HasNightCode) ?? hours.Values.FirstOrDefault(HasNightCode);
             if (night?.Code is { } code) point.NightCode = code;
         }
         var localNow = DateTimeOffset.UtcNow.ToOffset(ClockOffset(zone, city)).DateTime;

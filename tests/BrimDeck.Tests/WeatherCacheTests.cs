@@ -43,6 +43,11 @@ static class WeatherCacheTests
                 var refreshed = await WeatherAggregator.FetchAsync(moved, new(), source.Info.Id, CancellationToken.None);
                 check("Relocating the same district recovers the missing first hour from disk",
                     refreshed.Hours[0].Temperature == firstForecast.Hours[0].Temperature && refreshed.Hours[0].Temperature.HasValue);
+                var laterNight = start.Date.AddDays(2).AddHours(21);
+                source.Hours = [new HourPoint { Time = laterNight.ToString("yyyy-MM-ddTHH:mm", System.Globalization.CultureInfo.InvariantCulture), Code = 61 }];
+                var extended = await WeatherAggregator.FetchAsync(city, new(), source.Info.Id, CancellationToken.None);
+                check("Daily night code can come from a forecast beyond the 24 visible hours",
+                    extended.Days.Single(day => day.Date == WeatherClock.DateKey(laterNight)).NightCode == 61);
             }
             finally { WeatherSources.All[0] = previousSource; }
 
