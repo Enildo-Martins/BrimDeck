@@ -25,6 +25,14 @@ public static class WeatherHourHistory
     private static readonly object Lock = new();
     private sealed class FileFormat { public string Key { get; set; } = ""; public List<HourPoint> Hours { get; set; } = []; }
 
+    internal static string Key(City city, string sourceId)
+    {
+        string site = !string.IsNullOrWhiteSpace(city.LocationId)
+            ? Uri.EscapeDataString(city.LocationId)
+            : FormattableString.Invariant($"{Uri.EscapeDataString(city.Name)}/{city.Latitude:F2}/{city.Longitude:F2}");
+        return $"hourly/{site}/{sourceId}";
+    }
+
     public static Dictionary<string, HourPoint> Read(string key)
     {
         lock (Lock)
@@ -43,14 +51,14 @@ public static class WeatherHourHistory
     }
 
     // 把一份快照里的整点数据并入历史；以最新整点为基准保留最近 KeepHours 小时，写盘失败不影响刷新。
-    public static void Record(string key, WeatherSnapshot snapshot)
+    public static void Record(string key, IEnumerable<HourPoint> hours)
     {
         if (string.IsNullOrWhiteSpace(key)) return;
         lock (Lock)
         {
             var dict = Read(key);
             // 快照直接持有 HourPoint，无需从哨兵数组还原；只挑有数据的整点入历史。
-            foreach (var hour in snapshot.Hours)
+            foreach (var hour in hours)
             {
                 if (string.IsNullOrWhiteSpace(hour.Time) || !hour.HasData()) continue;
                 dict[hour.Time] = hour;

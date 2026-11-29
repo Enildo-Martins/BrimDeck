@@ -99,8 +99,6 @@ internal static class WeatherData
                 if(WeatherFiles.WriteAtomic(Path.Combine(WeatherFiles.Snapshots,WeatherFiles.Name(key,".json")),JsonSerializer.Serialize(new SnapshotFile{Key=key,Value=snapshot},WeatherJson)))
                 {
                     Written[key]=snapshot.FetchedAt;
-                    // 快照确实被接受后才并入本地历史；历史键=快照的真实城市键（CityKey，Merge 时写入）。
-                    WeatherHourHistory.Record(snapshot.CityKey,snapshot);
                 }
                 else Written.Remove(key);
             }

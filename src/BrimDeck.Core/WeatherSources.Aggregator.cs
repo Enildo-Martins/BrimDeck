@@ -28,7 +28,9 @@ public static class WeatherAggregator
             progress(Merge(city, sourceId, owners, parts));
         var supplement = LoadDailySupplementAsync();
         await FetchRoundAsync(city, settings, owners, parts, deferred: true, token: token);
-        return Merge(city, sourceId, owners, parts, await supplement);
+        var dailySupplement = await supplement;
+        token.ThrowIfCancellationRequested();
+        return Merge(city, sourceId, owners, parts, dailySupplement, recordHours: true);
 
         async Task<DailySupplement?> LoadDailySupplementAsync()
         {
@@ -119,7 +121,7 @@ public static class WeatherAggregator
     }
 
     // 合并：先建立以今天为中心的 24 天日期轴（历史 10 + 今天 + 未来 13），再按域把负责来源的数据叠上去。
-    private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null)
+    private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false)
     {
         // 以城市当地日期为中心：查询国外城市时，“今天”不能按用户所在时区算。
         string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
@@ -236,20 +238,24 @@ public static class WeatherAggregator
             }
         }
         var cityKey = WeatherKeys.CacheKey(city, sourceId);
-        var local = WeatherHourHistory.Read(cityKey);
+        var historyKey = WeatherHourHistory.Key(city, sourceId);
+        var local = WeatherHourHistory.Read(historyKey);
+        if (local.Count == 0) local = WeatherHourHistory.Read(cityKey); // History saved by earlier versions.
         foreach (var (time, point) in local)
-            if (!hours.ContainsKey(time)) hours[time] = point;
+            if (!hours.TryGetValue(time, out var fresh) || !fresh.HasData()) hours[time] = point;
         // 字典合并后顺序不保证有序（本地历史与预报源交错插入），先按整点键排好序再找锚点，窗口切片才可靠。
         var anchor = DateTimeOffset.UtcNow;
+        if (air is not null && air.HourAqi.Count > 0)
+            foreach (var hour in hours.Values)
+                if (air.HourAqi.TryGetValue(hour.Time, out var aqi)) hour.Aqi = aqi;
+        if (recordHours && used.ContainsKey(WeatherDomain.Hourly))
+            WeatherHourHistory.Record(historyKey, hours.Values);
         var hourList = Enumerable.Range(0, 24).Select(offset =>
         {
             var instant = anchor.AddHours(offset);
             string time = HourKey(instant.ToOffset(ClockOffset(zone, city, instant)));
             return hours.GetValueOrDefault(time) ?? new HourPoint { Time = time };
         }).ToArray();
-        if (air is not null && air.HourAqi.Count > 0)
-            foreach (var hour in hourList)
-                if (air.HourAqi.TryGetValue(hour.Time, out var aqi)) hour.Aqi = aqi;
         // 没有夜间分段的来源（Open-Meteo 等）从逐时窗口当晚 18–23 点补一个夜间天气码，
         foreach (var (date, point) in dayMap)
         {
@@ -269,8 +275,6 @@ public static class WeatherAggregator
         var snapshot = new WeatherSnapshot
         {
             Name = city.Name,
-            // 快照一律按真实城市键存（自动定位也一样）：CityKey 供快照落盘与逐时历史使用，
-            // 与下方 WeatherHourHistory.Read 的读取键严格一致；"auto" 只是 State.AutoKey 的映射。
             CityKey = cityKey,
             Today = WeatherClock.DateKey(today),
             FetchedAt = DateTimeOffset.Now,

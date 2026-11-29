@@ -3,6 +3,15 @@ using BrimDeck.Core;
 // 天气缓存：TTL 命中与过期、手动刷新的绕过层、同键并发只发一次、失败退回过期副本，以及历史用的 Cached 作用域。
 static class WeatherCacheTests
 {
+    private sealed class HourlySource : IWeatherSource
+    {
+        public WeatherSourceInfo Info { get; } = new("test-hourly", "Test", [WeatherDomain.Hourly]);
+        public List<HourPoint> Hours { get; set; } = [];
+        public bool CanServe(City city, WeatherSettings settings) => true;
+        public Task<WeatherPart?> FetchAsync(City city, WeatherSettings settings, IReadOnlyCollection<WeatherDomain> need, CancellationToken token)
+            => Task.FromResult<WeatherPart?>(new WeatherPart { Hours = Hours });
+    }
+
     public static async Task Run(Action<string, bool> check)
     {
         // 独立临时根目录：测试既不写正式缓存，也不依赖用户目录是否存在。
@@ -13,6 +22,30 @@ static class WeatherCacheTests
         try
         {
             // TTL 内第二次读取直接命中，不再调用 fetch。
+            var previousSource = WeatherSources.All[0];
+            var source = new HourlySource();
+            try
+            {
+                WeatherSources.All[0] = source;
+                var city = new City("Wuhan", 30.5, 114.3, "station") { TimeZoneId = "UTC" };
+                var start = DateTime.UtcNow;
+                source.Hours = Enumerable.Range(0, 48).Select(i => new HourPoint
+                {
+                    Time = start.AddHours(i).ToString("yyyy-MM-ddTHH:00", System.Globalization.CultureInfo.InvariantCulture),
+                    Temperature = i
+                }).ToList();
+                var firstForecast = await WeatherAggregator.FetchAsync(city, new(), source.Info.Id, CancellationToken.None);
+                var moved = city with { Latitude = 30.50001 };
+                var saved = WeatherHourHistory.Read(WeatherHourHistory.Key(moved, source.Info.Id));
+                check("Hourly history persists all 48 forecast points behind the 24-column view",
+                    firstForecast.Hours.Length == 24 && saved.Count == 48);
+                source.Hours = source.Hours.Skip(1).ToList();
+                var refreshed = await WeatherAggregator.FetchAsync(moved, new(), source.Info.Id, CancellationToken.None);
+                check("Relocating the same district recovers the missing first hour from disk",
+                    refreshed.Hours[0].Temperature == firstForecast.Hours[0].Temperature && refreshed.Hours[0].Temperature.HasValue);
+            }
+            finally { WeatherSources.All[0] = previousSource; }
+
             int calls = 0;
             Task<string?> Fetch(CancellationToken _) { Interlocked.Increment(ref calls); return Task.FromResult<string?>("v1"); }
             var first = await WeatherCache.GetAsync(ns, "ttl", TimeSpan.FromMinutes(10), Fetch, CancellationToken.None);
