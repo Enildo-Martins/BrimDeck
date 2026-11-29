@@ -253,7 +253,7 @@ public sealed partial class SettingsWindow
         // so that the choice is laid out as wide as the dot and the words, which stay centered in the column however narrow it is.
         var button = new Button { Style = (Style)FindResource("SettingsButton"), ToolTip = content.ToolTip };
         content.ToolTip = null;
-        var holder = OverButton(button, content, new Thickness(8, 3, 22, 3));
+        var holder = new InkFill(button, (AgentMark)content, new Thickness(8, 3, 22, 3));
         holder.Margin = new Thickness(-8, 0, -22, 0); holder.HorizontalAlignment = HorizontalAlignment.Center; holder.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetItemStatus(button, held ? island : tell);
@@ -490,6 +490,55 @@ internal sealed class AgentMark : Panel
             double middle = _dot.TranslatePoint(new Point(0, _dot.RenderSize.Height / 2), this).Y;
             _arrow.Arrange(new Rect(_line.DesiredSize.Width + _gap, middle - _arrow.DesiredSize.Height / 2, _arrow.DesiredSize.Width, _arrow.DesiredSize.Height));
         }
+        return final;
+    }
+
+    // Where the dot starts below the panel's top and its height, the dot's middle being that of the words' letters as drawn
+    // (StepLine); known once measured.
+    public (double Top, double Height) MarkSpan => _line.MarkSpan;
+}
+
+// A choice (AgentMark) over a button that holds no content of its own, the button's fill reaching inset beyond the dot, the
+// words and the arrow. The dot and the words stand where they would without the button, in line with the other columns'
+// words; the fill is moved up or down so that its middle is on the dot's, the middle of the letters as drawn. Centred on the
+// words' line box, the fill sat about 1 DIP high around them, since the panel font draws Chinese low in its line. The fill may
+// reach out of the panel by that much. The button is the panel's Tag.
+internal sealed class InkFill : Panel
+{
+    private readonly Button _button;
+    private readonly AgentMark _mark;
+    private readonly Thickness _inset;
+
+    public InkFill(Button button, AgentMark mark, Thickness inset)
+    {
+        _button = button; _mark = mark; _inset = inset;
+        button.Padding = new Thickness(0);
+        mark.IsHitTestVisible = false;
+        Tag = button;
+        Children.Add(button); Children.Add(mark);
+    }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        _mark.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = new Size(_mark.DesiredSize.Width + _inset.Left + _inset.Right, _mark.DesiredSize.Height + _inset.Top + _inset.Bottom);
+        _button.Measure(size);
+        return size;
+    }
+
+    // In device pixels: the dot stands on whole pixels, its height and the letters' differing by an even number (StepLine); the
+    // fill is made one pixel taller where its height and the dot's differ by an odd number, so that the room above the letters
+    // and below them is the same.
+    protected override Size ArrangeOverride(Size final)
+    {
+        double pixels = UI.PixelsPerDip(this);
+        double top = Math.Round(_inset.Top * pixels) / pixels;
+        _mark.Arrange(new Rect(_inset.Left, top, _mark.DesiredSize.Width, _mark.DesiredSize.Height));
+        var (dotTop, dotHeight) = _mark.MarkSpan;
+        int dot = (int)Math.Round(dotHeight * pixels), fill = (int)Math.Round(final.Height * pixels);
+        if ((fill - dot) % 2 != 0) fill++;
+        double middle = Math.Round((top + dotTop) * pixels) + dot / 2.0;
+        _button.Arrange(new Rect(0, (middle - fill / 2.0) / pixels, final.Width, fill / pixels));
         return final;
     }
 }

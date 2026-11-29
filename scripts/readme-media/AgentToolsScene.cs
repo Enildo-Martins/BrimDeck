@@ -95,6 +95,17 @@ internal sealed partial class Renderer
                 96 * scale, 96 * scale, System.Windows.Media.PixelFormats.Pbgra32);
             bitmap.Render(host); bitmap.Freeze();
             Write(bitmap, System.IO.Path.Combine(output, $"agent-tools-ink-{scale * 100:0}-{i + 1}.png"));
+            // A choice again with the fill it shows under the pointer, to measure the fill against the words' letters.
+            if (parts[i] is System.Windows.Controls.Panel { Tag: System.Windows.Controls.Button button }
+                && button.Template.FindName("Chrome", button) is System.Windows.Controls.Border chrome)
+            {
+                chrome.Background = (System.Windows.Media.Brush)window.Resources["SettingsFillHover"];
+                host.UpdateLayout();
+                var hovered = new System.Windows.Media.Imaging.RenderTargetBitmap(bitmap.PixelWidth, bitmap.PixelHeight, 96 * scale, 96 * scale, System.Windows.Media.PixelFormats.Pbgra32);
+                hovered.Render(host); hovered.Freeze();
+                Write(hovered, System.IO.Path.Combine(output, $"agent-tools-hover-{scale * 100:0}-{i + 1}.png"));
+                chrome.ClearValue(System.Windows.Controls.Border.BackgroundProperty);
+            }
         }
         Console.WriteLine($"agent-tools-ink-{scale * 100:0}");
         try { window.Close(); } catch (ArgumentOutOfRangeException) { }
@@ -123,7 +134,7 @@ internal sealed partial class Renderer
                 {
                     int column = System.Windows.Controls.Grid.GetColumn(element);
                     // A choice: the dot and the words over its button are what is centered.
-                    var measured = element is System.Windows.Controls.Grid { Tag: System.Windows.Controls.Button } holder ? (System.Windows.FrameworkElement)holder.Children[1] : element;
+                    var measured = element is System.Windows.Controls.Panel { Tag: System.Windows.Controls.Button } holder ? (System.Windows.FrameworkElement)holder.Children[1] : element;
                     double middle = measured.TranslatePoint(new System.Windows.Point(measured.ActualWidth / 2, 0), root).X;
                     if (grid.MinHeight == 34) heads[column] = middle; else (cells.TryGetValue(column, out var list) ? list : cells[column] = []).Add(middle);
                 }
