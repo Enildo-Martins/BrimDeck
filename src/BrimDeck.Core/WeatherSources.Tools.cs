@@ -18,21 +18,23 @@ public static class Geo
 
     // ---- 坐标系：程序内只存一套真实坐标（WGS-84）。和风官方词汇表要求中国大陆用 GCJ-02，
     // 换算只发生在和风的请求边界上；GeoAPI 返回的大陆坐标入库前还原成 WGS-84。
+    // 是否大陆以数据自带的国家为准（IP 的 country_code、GeoAPI 的 country），不按经纬度猜：
+    // 外包框会把首尔、平壤、河内等周边城市算进大陆，近国界的点更是无从分辨。
     private const double GcjA = 6378245.0;
     private const double GcjEe = 0.00669342162296594323;
 
-    // 大陆范围外包框（与主流开源实现一致）。台湾、香港、澳门按官方要求用 WGS-84，单独排除；
-    // 深港边界只有一条河，该带按不加密处理：偏几百米不跨区，把香港坐标当大陆加密才会错位。
-    public static bool InMainland(double lat, double lon)
-        => lon is > 72.004 and < 137.8347 && lat is > 0.8293 and < 55.8271
-           && !Box(lat, lon, 21.80, 119.30, 25.40, 122.10)   // 台湾
-           && !Box(lat, lon, 22.15, 113.83, 22.56, 114.44)   // 香港
-           && !Box(lat, lon, 22.10, 113.52, 22.22, 113.61);  // 澳门
+    // 和风官方词汇表：中国大陆用 GCJ-02，其他地区（含港澳台）用 WGS-84。
+    // 国家用数据自带的 country_code / country 判断，港澳台再由 IANA 时区排除，不靠经纬度框猜。
+    public static bool InMainland(City city) => IsChina(city)
+        && city.TimeZoneId is not ("Asia/Hong_Kong" or "Asia/Macau" or "Asia/Taipei");
 
-    // WGS-84 → GCJ-02（加密，有明确公式）。境外原样返回。
-    public static (double Lat, double Lon) ToGcj02(double lat, double lon)
+    // WGS-84 → GCJ-02（加密，有明确公式）。非大陆原样返回。
+    public static (double Lat, double Lon) ToGcj02(City city) => ToGcj02(city.Latitude, city.Longitude, InMainland(city));
+    public static (double Lat, double Lon) ToWgs84(City city) => ToWgs84(city.Latitude, city.Longitude, InMainland(city));
+
+    private static (double Lat, double Lon) ToGcj02(double lat, double lon, bool mainland)
     {
-        if (!InMainland(lat, lon)) return (lat, lon);
+        if (!mainland) return (lat, lon);
         double dLat = OffsetLat(lon - 105.0, lat - 35.0), dLon = OffsetLon(lon - 105.0, lat - 35.0);
         double radLat = lat / 180.0 * Math.PI;
         double magic = Math.Sin(radLat);
@@ -44,13 +46,13 @@ public static class Geo
     }
 
     // GCJ-02 → WGS-84：迭代反解，5 轮后残差在厘米级，够用于城市尺度。
-    public static (double Lat, double Lon) ToWgs84(double lat, double lon)
+    private static (double Lat, double Lon) ToWgs84(double lat, double lon, bool mainland)
     {
-        if (!InMainland(lat, lon)) return (lat, lon);
+        if (!mainland) return (lat, lon);
         double guessLat = lat, guessLon = lon;
         for (int i = 0; i < 5; i++)
         {
-            var (forwardLat, forwardLon) = ToGcj02(guessLat, guessLon);
+            var (forwardLat, forwardLon) = ToGcj02(guessLat, guessLon, mainland);
             guessLat += lat - forwardLat;
             guessLon += lon - forwardLon;
         }
@@ -66,9 +68,6 @@ public static class Geo
                  + Math.Cos(lat1 * Math.PI / 180.0) * Math.Cos(lat2 * Math.PI / 180.0) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
         return radius * 2 * Math.Atan2(Math.Sqrt(a), Math.Sqrt(1 - a));
     }
-
-    private static bool Box(double lat, double lon, double south, double west, double north, double east)
-        => lat >= south && lat <= north && lon >= west && lon <= east;
 
     private static double OffsetLat(double x, double y)
     {

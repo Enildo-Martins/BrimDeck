@@ -184,11 +184,12 @@ internal static class WeatherData
             double? lat = Json.Number(item, "lat"), lon = Json.Number(item, "lon");
             if (Json.Text(item, "name") is not { Length: > 0 } name || lat is null || lon is null) continue;
             // 和风返回的大陆坐标是 GCJ-02（官方词汇表），入库前还原成 WGS-84：程序内只存一套真实坐标，
-            // 发给和风时再由请求层加密一次，两边各转一次互相抵消。
-            var (wgsLat, wgsLon) = Geo.ToWgs84(lat.Value, lon.Value);
-            cities.Add(new City(
+            // 发给和风时再由请求层加密一次，两边各转一次互相抵消。国家以返回的 country 为准，境外不转。
+            var found = new City(
                 City.Compose(name, Json.Text(item, "adm2"), Json.Text(item, "adm1"), Json.Text(item, "country")),
-                wgsLat, wgsLon, Json.Text(item, "id") ?? "") { TimeZoneId = Json.Text(item, "tz") });
+                lat.Value, lon.Value, Json.Text(item, "id") ?? "") { TimeZoneId = Json.Text(item, "tz") };
+            var (wgsLat, wgsLon) = Geo.ToWgs84(found);
+            cities.Add(found with { Latitude = wgsLat, Longitude = wgsLon });
         }
         return cities;
     }
@@ -204,15 +205,22 @@ internal static class WeatherData
         try { fix=await WindowsLocation.PositionAsync(token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { }
-        // 反查失败不清空已取得的系统坐标：只丢「区县级」精度，不丢定位本身，流程落到 IP 阶段继续。
+        // 系统坐标独立成城市，反查或 IP 失败时还能用它取数，只是名字退回「当前位置」。
+        City? FromFix() => fix is { } located ? new City("当前位置",located.Latitude,located.Longitude) : null;
         if(hefeng&&fix is { } located)
         {
             try
             {
-                // 和风要求大陆坐标用 GCJ-02（官方词汇表）；City 里存的是系统给的 WGS-84，
-                // 这次查询按加密后的坐标提问，贴边界的点才不会落到隔壁区。
-                var (queryLat,queryLon)=Geo.ToGcj02(located.Latitude,located.Longitude);
-                var found=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
+                // 先用原始坐标反查一次，让和风用返回的 country 说明这是哪个国家；
+                // 确认是大陆后再按 GCJ-02 重查，境外的点保持 WGS-84，不跨区也不误加密。
+                var found=await SearchHeFeng(FormattableString.Invariant($"{located.Longitude:0.###},{located.Latitude:0.###}"),settings,token);
+                if(found.Count>0&&Geo.InMainland(found[0]))
+                {
+                    var city=found[0] with { Latitude=located.Latitude, Longitude=located.Longitude };
+                    var (queryLat,queryLon)=Geo.ToGcj02(city);
+                    var precise=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
+                    if(precise.Count>0&&Geo.InMainland(precise[0]))found=precise;
+                }
                 if(found.Count>0)
                 {
                     // 反查返回的是行政区中心点：只借名称/ID/时区，坐标用系统定位值；
@@ -227,8 +235,8 @@ internal static class WeatherData
         try {
             using var doc=JsonDocument.Parse(await Http.GetStringAsync("https://ipwho.is/?lang="+(Loc.IsEnglish?"en":"zh-CN"),token));
             var root=doc.RootElement;
-            if(root.TryGetProperty("success",out var ok)&&ok.ValueKind==JsonValueKind.False)return null;
-            if(!root.TryGetProperty("latitude",out var la)||!root.TryGetProperty("longitude",out var lo))return null;
+            if(root.TryGetProperty("success",out var ok)&&ok.ValueKind==JsonValueKind.False)return FromFix();
+            if(!root.TryGetProperty("latitude",out var la)||!root.TryGetProperty("longitude",out var lo))return FromFix();
             double lat=la.GetDouble(),lon=lo.GetDouble();
             // 系统坐标在手（反查失败落下来的）不再对 IP 坐标做反查：坐标已是数百米级，
             // 只需要 IP 补城市名；返回时坐标仍用系统定位的精确值。
@@ -236,7 +244,9 @@ internal static class WeatherData
             {
                 List<City> found;
                 try {
-                    var (queryLat,queryLon)=Geo.ToGcj02(lat,lon);
+                    // IP 自带 country_code，按它决定是否把坐标加密给和风；没有国家码就按 WGS-84 发。
+                    var ipCity=new City("",lat,lon){ CountryCode=Json.Text(root,"country_code") };
+                    var (queryLat,queryLon)=Geo.ToGcj02(ipCity);
                     found=await SearchHeFeng(FormattableString.Invariant($"{queryLon:0.###},{queryLat:0.###}"),settings,token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -260,9 +270,10 @@ internal static class WeatherData
                         // IP 城市名离系统坐标三百公里以上，说明 IP 落在运营商出口（跨城 NAT / 代理）：
                         // 名称按不可信处理，显示「当前位置」。
                         if(Geo.DistanceKm(at.Latitude,at.Longitude,best.Latitude,best.Longitude)>300)
-                            return new City("当前位置",at.Latitude,at.Longitude) { CountryCode = Json.Text(root, "country_code") };
-                        // 有系统坐标时搜索只用来拿规范的名称与 LocationId，坐标以系统定位为准。
-                        return best with { Latitude = at.Latitude, Longitude = at.Longitude, TimeZoneId = null };
+                            return new City("当前位置",at.Latitude,at.Longitude);
+                        // 有系统坐标时搜索只用来拿规范的名称与 LocationId，坐标以系统定位为准；
+                        // IP 或搜索带来的国家码可能属于代理出口，不附加到系统坐标上。
+                        return best with { Latitude = at.Latitude, Longitude = at.Longitude, TimeZoneId = null, CountryCode = null };
                     }
                     return best;
                 }
@@ -275,10 +286,10 @@ internal static class WeatherData
             // 没有精确坐标时坐标与时区同属 IP 返回，保留。
             return new City(parts.Count>0?City.Compose([.. parts]):"当前位置",fix?.Latitude ?? lat,fix?.Longitude ?? lon)
             {
-                CountryCode = Json.Text(root, "country_code"),
+                CountryCode = fix is null ? Json.Text(root, "country_code") : null,
                 TimeZoneId = (fix is null && Json.Get(root, "timezone") is { } tz) ? Json.Text(tz, "id") : null
             };
-        } catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { return null; }
+        } catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { return FromFix(); }
     }
     // 天气聚合入口：当前、24 小时、24 天（历史 10 + 今天 + 未来 13）、日升日落与空气质量由 WeatherAggregator 统一拼装。
     // 历史单独一轮，progress 让界面先画不含历史的版本，历史到了再用返回值整体替换。

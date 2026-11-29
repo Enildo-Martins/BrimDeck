@@ -417,10 +417,19 @@ public sealed partial class SettingsWindow
         }
         void FillCollapsedPreview()
         {
-            string key = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.KeyFor(state.Cities[state.Selected]) : state.DisplayAutoKey;
-            if (!state.TrySnapshot(key, out var snap)) { PreviewNote(Loc.T("暂无天气数据", "No weather data yet")); return; }
-            var badge = CompactWeatherBadge.Build(snap.Name, snap.Temperature, snap.FeelsLike, snap.WeatherCode, snap.IsDay,
-                S.Weather, 1, PanelTheme.Hex("textPrimary"));
+            var city = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.Cities[state.Selected] : null;
+            // 收起面板抓到的实况优先：没打开过详情页时详情快照可能不存在，预览仍是面板上的那份读数。
+            var reading = WeatherLive.Preview(city ?? state.LocatedCity, S.Weather.SourceFor(city));
+            string name; double? temperature, feels; int? code; bool day;
+            if (reading is { } live)
+                (name, temperature, feels, code, day) = (live.Name, live.Temperature, live.Feels, live.Code, live.Day);
+            else
+            {
+                string key = city is { } selected ? state.KeyFor(selected) : state.DisplayAutoKey;
+                if (!state.TrySnapshot(key, out var snap)) { PreviewNote(Loc.T("暂无天气数据", "No weather data yet")); return; }
+                (name, temperature, feels, code, day) = (snap.Name, snap.Temperature, snap.FeelsLike, snap.WeatherCode, snap.IsDay);
+            }
+            var badge = CompactWeatherBadge.Build(name, temperature, feels, code, day, S.Weather, 1, PanelTheme.Hex("textPrimary"));
             if (badge is null) { PreviewNote(Loc.T("收起时不显示任何内容", "Nothing shows when collapsed")); return; }
             var capsule = new Border
             {

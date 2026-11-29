@@ -34,6 +34,15 @@ internal sealed class WeatherLive
 
     internal static void Located(City city) => _lastLocation = (city, DateTimeOffset.UtcNow);
 
+    // 设置页的收起态预览只读这份缓存：城市与来源一致、且没过收起面板的过期线才可用。
+    internal static Reading? Preview(City? city, string source)
+    {
+        Restore();
+        if (city is null || _recent is not { } recent || recent.City != city || recent.Source != source) return null;
+        var limit = TimeSpan.FromMinutes(source == "hefeng" ? 20 : 30);
+        return DateTimeOffset.UtcNow - recent.Value.At >= limit ? null : recent.Value;
+    }
+
     internal static WeatherSnapshot ForDisplay(WeatherSnapshot snapshot)
     {
         if (_recent is not { } cached || WeatherData.CacheKey(cached.City, cached.Source) != snapshot.CityKey ||

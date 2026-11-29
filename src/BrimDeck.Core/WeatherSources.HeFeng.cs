@@ -21,7 +21,7 @@ public sealed class HeFengSource : IWeatherSource
     {
         // 和风官方词汇表要求：中国大陆用 GCJ-02，其他地区用 WGS-84。City 里存的是真实坐标（WGS-84），
         // 所有请求（含时光机的坐标反查）都从这里取坐标，加密只做一次。
-        private (double Lat, double Lon) Native => Geo.ToGcj02(City.Latitude, City.Longitude);
+        private (double Lat, double Lon) Native => Geo.ToGcj02(City);
         public string Lat => Native.Lat.ToString("0.00", CultureInfo.InvariantCulture);
         public string Lon => Native.Lon.ToString("0.00", CultureInfo.InvariantCulture);
         public string Lang => Loc.IsEnglish ? "en" : "zh";
