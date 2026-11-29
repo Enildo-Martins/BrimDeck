@@ -1049,7 +1049,7 @@ internal sealed partial class IslandNotice : Window
         available = Math.Max(0, available - BuildButtons(scale, inset, available));
         // A call's ringing time, or what a coding agent waits for, at the right (IslandNotice.Marks.cs).
         available = Math.Max(0, available - BuildTrailing(scale, origin + inset, available, gap));
-        bool withIcon = _item.Style?.Icon != false && (OwnLooks(_item) || Notice?.HideIcon != true) && available >= plate + gap + 48 * scale;
+        bool withIcon = (OwnLooks(_item) || Notice?.HideIcon != true) && available >= plate + gap + 48 * scale;
         if (!withIcon) plate = gap = 0;
         var (title, summary) = Texts();
         var icon = withIcon ? Plate(plate) : new Canvas();

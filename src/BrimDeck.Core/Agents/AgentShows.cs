@@ -75,14 +75,12 @@ public static class AgentShows
         return new(level, NoticeLevelStyles.Of(level, rule, settings.NoticeStyles, notice.Call), notice.Timeout is { } asked && asked < most ? asked : most);
     }
 
-    // The look: the general one for the level (as every notice of it has), or the moment's own, which always shows the icon.
+    // The look: the general one for the level (as every notice of it has), or the moment's own.
     // Words alone (level 1) have the one fixed look of that level.
     private static NoticeStyle Style(AgentMomentLook look, NoticeLevel level, NoticeAppRule? rule, DeckSettings settings, bool call)
     {
         if (!look.Own || level == NoticeLevel.Plain) return NoticeLevelStyles.Of(level, rule, settings.NoticeStyles, call);
-        var own = (look.Look ?? new()).Copy();
-        own.Icon = true;
-        return own;
+        return (look.Look ?? new()).Copy();
     }
 
     // How long a staying moment stays at most: the general time, or the moment's own.

@@ -188,9 +188,10 @@ internal sealed partial class NoticeCenter : IDisposable
         _windows.Start();
         // The taskbar flash source runs while a chat it watches is listed and received (WeChat is, for a new user).
         if (ChatFlashApps.All.Any(app => app.Enabled && settings.NoticeRule("flash:" + app.Id) is { Enabled: true })) StartChatFlash(); else StopChatFlash();
-        ApplyWeChat(settings.NoticeRule(WeChatRows.AppKey) is { Enabled: true, ReadContent: true });
-        ApplyDingTalk(settings.NoticeRule(DingTalkPopups.AppKey) is { Enabled: true, ReadContent: true });
-        ApplyFeishu(settings.NoticeRule(FeishuBanners.AppKey) is { Enabled: true, ReadContent: true });
+        // Each one's calls show unless "提示来电" is off (NoticeAppRule.Calls).
+        ApplyWeChat(settings.NoticeRule(WeChatRows.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(WeChatRows.AppKey)?.Calls != false);
+        ApplyDingTalk(settings.NoticeRule(DingTalkPopups.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(DingTalkPopups.AppKey)?.Calls != false);
+        ApplyFeishu(settings.NoticeRule(FeishuBanners.AppKey) is { Enabled: true, ReadContent: true }, settings.NoticeRule(FeishuBanners.AppKey)?.Calls != false);
         _wsl.Apply(settings.NoticeWslDistros);
         _maintenance.Start();
         Hub.Prune(DateTimeOffset.UtcNow);
@@ -282,6 +283,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (_waits.Count > 0) foreach (var id in _waits.Keys.Where(id => Hub.Find(id) is null).ToList()) EndWait(id, NoticeWaits.Dismissed);
         // An example gone from the list takes the look it was sent with along.
         if (_samples.Count > 0) foreach (var key in _samples.Keys.Where(key => Hub.Notices.All(notice => notice.InstanceKey != key)).ToList()) _samples.Remove(key);
+        if (_lookSamples.Count > 0) foreach (var key in _lookSamples.Keys.Where(key => Hub.Notices.All(notice => notice.InstanceKey != key)).ToList()) _lookSamples.Remove(key);
         DropMissing(); ScheduleDue();
         if (_changeTimer.IsEnabled) { _changeWaiting = true; return; }
         Changed?.Invoke();
@@ -323,7 +325,7 @@ internal sealed partial class NoticeCenter : IDisposable
     // sender asked, and for a coding agent's moment by its tool's style (or the style an example was sent with). How long a
     // staying one stays is the island's own time; a sender's wait for an answer runs its own (BeginWait).
     internal NoticeShow Show(Notice notice, DateTimeOffset now)
-        => AgentShows.Of(notice, Settings.NoticeRule(notice.AppKey), Settings, now,
+        => _lookSamples.TryGetValue(notice.InstanceKey, out var fixedShow) ? fixedShow : AgentShows.Of(notice, Settings.NoticeRule(notice.AppKey), Settings, now,
             _samples.TryGetValue(notice.InstanceKey, out var sample) ? sample : AgentShows.LookOf(notice, Settings));
 
     // How strongly the notice shows on the island now (Show).
@@ -950,6 +952,25 @@ internal sealed partial class NoticeCenter : IDisposable
         });
     }
 
+    // How the examples of an application's own looks show (SendLookSample), by their notices' instance keys: the level and the
+    // look they were sent with, whatever the settings say meanwhile. Gone with the notice (HubChanged).
+    private readonly Dictionary<string, NoticeShow> _lookSamples = new(StringComparer.Ordinal);
+
+    // An example of one kind of an application's notices as its own look shows it ("提示样式 › 自定义" on the "应用" page): the
+    // application's name and icon, the kind's name as its title, at the kind's level (2 shown once, 3 staying until handled or
+    // the longest stay). A test notice of BrimDeck's own (TestAppKey), never saved.
+    public void SendLookSample(string appName, string? iconRef, string title, NoticeLevel level, NoticeStyle look)
+    {
+        if (_disposed) return;
+        var input = new NoticeInput
+        {
+            Origin = NoticeOrigin.Test, AppKey = TestAppKey, AppName = appName, InstanceKey = "test:" + Guid.NewGuid().ToString("N"), IconRef = iconRef,
+            Title = title, Body = Loc.T("这是一条示例提示。", "This is an example notice."), Category = NoticeCategory.Info, Level = level, Transient = true
+        };
+        _lookSamples[input.InstanceKey] = new NoticeShow(level, look.Copy(), TimeSpan.FromSeconds(Settings.NoticeStaySeconds));
+        if (Receive(input).Notice is null) _lookSamples.Remove(input.InstanceKey);
+    }
+
     // The looks the examples of a coding agent's moments were sent with (SendAgentSample), by their notices' instance keys: an
     // example shows with the style it was sent with, whichever style its tool uses. Gone with the notice (HubChanged).
     private readonly Dictionary<string, AgentMomentLook> _samples = new(StringComparer.Ordinal);
@@ -1433,7 +1454,7 @@ internal sealed partial class NoticeCenter : IDisposable
         // BrimDeck exits: the senders that wait hear nothing more (their connections end with the pipe), and no timer of
         // theirs fires afterwards.
         foreach (var waiter in _waits.Values) { waiter.Timer.Stop(); waiter.Result.TrySetCanceled(); }
-        _waits.Clear(); _agentWaits.Clear(); _overdue.Clear(); _samples.Clear();
+        _waits.Clear(); _agentWaits.Clear(); _overdue.Clear(); _samples.Clear(); _lookSamples.Clear();
         Flush();
         _attentionTimer.Stop(); _saveTimer.Stop(); _maintenance.Stop(); _quietCheck.Stop(); _resumeLimit.Stop(); _timeDue.Stop(); _liveTick.Stop();
         _changeTimer.Stop(); _refreshTimer.Stop();

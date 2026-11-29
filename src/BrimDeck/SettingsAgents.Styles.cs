@@ -473,13 +473,10 @@ public sealed partial class SettingsWindow
         if (focus) combo.Loaded += (_, _) => combo.Focus();
         Grid.SetColumn(combo, 2); row.Children.Add(combo);
 
-        var send = GlyphButton("M 1.5,1 L 10.5,6.5 L 1.5,12 Z", 12, 13, Loc.T("发送示例：", "Send an example: ") + name, () =>
+        var send = SampleButton(name, () =>
         {
             if (S.AgentStyles?.FirstOrDefault(known => known.Id == id) is { } now) _app.Notices.SendAgentSample(now, moment, sample);
         });
-        if (send.Content is Shape mark) mark.StrokeLineJoin = PenLineJoin.Round;
-        send.Width = MomentSampleWidth; send.Height = MomentSampleWidth; send.HorizontalAlignment = HorizontalAlignment.Right; send.VerticalAlignment = VerticalAlignment.Center;
-        send.ToolTip = Loc.T("发送示例", "Send an example");
         // The column stays while the moment does not show, so that every list keeps its place.
         send.Visibility = look.Show == AgentShow.None ? Visibility.Hidden : Visibility.Visible;
         Grid.SetColumn(send, 3); row.Children.Add(send);
@@ -488,6 +485,34 @@ public sealed partial class SettingsWindow
         var both = new StackPanel();
         both.Children.Add(row); both.Children.Add(OwnLookForm(id, moment, look, name));
         return both;
+    }
+
+    // "发送示例": a play mark at the right of a moment's or a kind's line. name: what it sends an example of.
+    private Button SampleButton(string name, Action send)
+    {
+        var button = GlyphButton("M 1.5,1 L 10.5,6.5 L 1.5,12 Z", 12, 13, Loc.T("发送示例：", "Send an example: ") + name, send);
+        if (button.Content is Shape mark) mark.StrokeLineJoin = PenLineJoin.Round;
+        button.Width = MomentSampleWidth; button.Height = MomentSampleWidth; button.HorizontalAlignment = HorizontalAlignment.Right; button.VerticalAlignment = VerticalAlignment.Center;
+        button.ToolTip = Loc.T("发送示例", "Send an example");
+        return button;
+    }
+
+    // One kind of an application's notices in its own looks ("提示样式 › 自定义" on the "应用" page), laid out as a moment's line:
+    // its name, what it is, and "发送示例". Its form follows under it (LookForm).
+    private Grid LookKindRow(string name, string about, Action send)
+    {
+        var row = new Grid { MinHeight = 46 };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MomentNameWidth + MomentGap) });
+        row.ColumnDefinitions.Add(new ColumnDefinition());
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(MomentSampleWidth + MomentGap) });
+        var title = TextLine(name, 13, TextPrimary, FontWeights.SemiBold); title.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(title);
+        var words = TextLine(about, 12, TextSecondary);
+        words.TextWrapping = TextWrapping.Wrap; words.VerticalAlignment = VerticalAlignment.Center; words.Margin = new Thickness(0, 6, MomentGap, 6);
+        Grid.SetColumn(words, 1); row.Children.Add(words);
+        var button = SampleButton(name, send);
+        Grid.SetColumn(button, 2); row.Children.Add(button);
+        return row;
     }
 
     // A choice of the moment's list. A look of its own keeps what was set for it while it flashes or stays as before; switching
@@ -515,7 +540,7 @@ public sealed partial class SettingsWindow
     private static bool Untouched(NoticeStyle look)
     {
         var made = new NoticeStyle();
-        return look.Icon == made.Icon && look.Seconds == made.Seconds && look.Liquid == made.Liquid && look.Light == made.Light && look.Color == made.Color && look.Sound == made.Sound;
+        return look.Seconds == made.Seconds && look.Liquid == made.Liquid && look.Light == made.Light && look.Color == made.Color && look.Sound == made.Sound;
     }
 
     // Flashing and staying looks differ in their effect and the kind of their sound: switching between them starts both from the
@@ -531,17 +556,14 @@ public sealed partial class SettingsWindow
     // without building the page again, so the control keeps its focus.
     private FrameworkElement OwnLookForm(string id, AgentMoment moment, AgentMomentLook look, string name)
     {
-        // Each cell keeps the gap between the columns at its right, which the form's right margin takes back.
-        var form = new UniformGrid { Columns = 2, Margin = new Thickness(MomentNameWidth + MomentGap, 2, MomentSampleWidth + MomentGap - 40, 4) };
         void Edit(Action<AgentMomentLook> edit) => EditStyle(id, style => edit(style.Of(moment)));
         void EditLook(Action<NoticeStyle> edit) => Edit(own => edit(own.Look));
-        string group = "AgentLook" + id + moment;
-
+        FrameworkElement time;
         if (look.Show == AgentShow.Flash)
         {
             string title = Loc.T("停留时间", "Shown for");
-            form.Children.Add(LookCell(title, LookSlider(name + " " + title, look.Look.Seconds, NoticeStyle.SecondsSteps,
-                seconds => seconds.ToString("0.#", CultureInfo.InvariantCulture) + Loc.T(" 秒", " s"), seconds => EditLook(own => own.Seconds = seconds))));
+            time = LookCell(title, LookSlider(name + " " + title, look.Look.Seconds, NoticeStyle.SecondsSteps,
+                seconds => seconds.ToString("0.#", CultureInfo.InvariantCulture) + Loc.T(" 秒", " s"), seconds => EditLook(own => own.Seconds = seconds)));
         }
         else
         {
@@ -552,23 +574,37 @@ public sealed partial class SettingsWindow
                 AgentMoment.Question => Loc.T("设为“仅在岛上回答”的工具随后在工具内显示提问。", " A tool set to “Island only” then asks in its own window."),
                 _ => ""
             };
-            form.Children.Add(LookCell(title, LookSlider(name + " " + title, look.StaySeconds, [.. AgentMomentLook.StaySteps.Select(step => (double)step)],
-                StayText, seconds => Edit(own => own.StaySeconds = (int)seconds)), hint));
+            time = LookCell(title, LookSlider(name + " " + title, look.StaySeconds, [.. AgentMomentLook.StaySteps.Select(step => (double)step)],
+                StayText, seconds => Edit(own => own.StaySeconds = (int)seconds)), hint);
         }
+        return LookForm(time, look.Look, look.Show == AgentShow.Stay ? NoticeLevel.Persistent : NoticeLevel.Glow, EditLook, "AgentLook" + id + moment, name,
+            Loc.T("跟随工具", "The tool’s color"));
+    }
+
+    // The form of a look of its own, two to a line, each control with its label above it: time (how long it shows, a cell made by
+    // the caller; none for a kind that stays until handled), the effect, the glow's color (not for the liquid alone, the others
+    // moving up into its place) and the sound of level's kind. Coding agents' moments and an application's own looks share it.
+    // A change is saved through edit without building the form again, so the control keeps its focus. group names the radio
+    // groups apart; name names the controls for screen readers; appColor is the last swatch's name.
+    private UniformGrid LookForm(FrameworkElement? time, NoticeStyle look, NoticeLevel level, Action<Action<NoticeStyle>> edit, string group, string name, string appColor)
+    {
+        // Each cell keeps the gap between the columns at its right, which the form's right margin takes back.
+        var form = new UniformGrid { Columns = 2, Margin = new Thickness(MomentNameWidth + MomentGap, 2, MomentSampleWidth + MomentGap - 40, 4) };
+        if (time is not null) form.Children.Add(time);
         string colorTitle = Loc.T("辉光颜色", "Glow color");
-        var colors = LookCell(colorTitle, LightSwatches(look.Look, EditLook, group, name + " " + colorTitle, Loc.T("跟随工具", "The tool’s color")));
+        var colors = LookCell(colorTitle, LightSwatches(look, edit, group, name + " " + colorTitle, appColor));
         bool Glows(bool liquid, bool light) => light || !liquid;
-        colors.Visibility = Glows(look.Look.Liquid, look.Look.Light) ? Visibility.Visible : Visibility.Collapsed;
+        colors.Visibility = Glows(look.Liquid, look.Light) ? Visibility.Visible : Visibility.Collapsed;
         string effect = Loc.T("效果", "Effect");
-        form.Children.Add(LookCell(effect, NoticeSegments<(bool Liquid, bool Light)>(name + " " + effect, group + "Effect", (look.Look.Liquid, Glows(look.Look.Liquid, look.Look.Light)),
+        form.Children.Add(LookCell(effect, NoticeSegments<(bool Liquid, bool Light)>(name + " " + effect, group + "Effect", (look.Liquid, Glows(look.Liquid, look.Light)),
             [((false, true), Loc.T("辉光", "Glow")), ((true, false), Loc.T("液态", "Liquid")), ((true, true), Loc.T("辉光 + 液态", "Glow + liquid"))], value =>
             {
-                EditLook(own => { own.Liquid = value.Liquid; own.Light = value.Light; });
+                edit(own => { own.Liquid = value.Liquid; own.Light = value.Light; });
                 colors.Visibility = Glows(value.Liquid, value.Light) ? Visibility.Visible : Visibility.Collapsed;
             }, EffectWidth)));
         form.Children.Add(colors);
         string sound = Loc.T("提示音", "Sound");
-        form.Children.Add(LookCell(sound, SoundCombo(look.Show == AgentShow.Stay ? NoticeLevel.Persistent : NoticeLevel.Glow, look.Look, EditLook, name + " " + sound, 160)));
+        form.Children.Add(LookCell(sound, SoundCombo(level, look, edit, name + " " + sound, 160)));
         // Two to a line while each cell holds its widest control (the effect, or the slider with its value), else one: a narrow
         // window would cut them off.
         double need = Math.Max(EffectWidth, LookSliderWidth + 12 + 56);

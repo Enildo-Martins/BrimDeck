@@ -211,6 +211,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("notice-apps")) await NoticeAppsScene();
             // The notices' "通用" page and the group titles' spacing on several pages; for checking.
             if (scenes.Contains("notice-general-check")) await NoticeGeneralCheckScene();
+            // The apps page with applications' "提示样式" open at three widths; for checking.
+            if (scenes.Contains("notice-own-looks")) await NoticeOwnLooksScene();
             // The windows that ask before DingTalk's and WeChat's messages are read, beside NetEase's full control; for checking.
             if (scenes.Contains("chat-read")) await ChatReadScene();
             // What one frame of dragging the panel's edges costs on the notices page, beside the system monitor; for checking.
@@ -366,7 +368,6 @@ internal sealed partial class Renderer(App app, string output, string language, 
             bool line = style == CompactStyle.Line;
             double first = line ? IslandLiquid.Breath / 2 : .12, second = line ? IslandLiquid.Breath / 2 : .42;
             Shot("Level 1 (text)", NoticeLevel.Plain, first, reply);
-            Shot("Level 1 without the icon", NoticeLevel.Plain, first, reply, look: new NoticeStyle { Icon = false });
             Shot("Level 2, glow", NoticeLevel.Glow, first, reply);
             Shot("Level 2, lively", NoticeLevel.Glow, second, reply, look: new NoticeStyle { Liquid = true });
             Shot("Level 3, lively, white", NoticeLevel.Persistent, second, reply);

@@ -54,14 +54,18 @@ Each notice shows on the island at one level. The levels are fixed; they cannot 
 
 With an app's "Island" switch off on the "Apps" page, its notices only go to the notice history and do not show on the island.
 
-How levels 2 and 3 look is set under Settings › Notices › How notices show: whether the app icon shows, how long level 2 shows (0.5 seconds or 1 to 10 seconds, 3 by default), the effect (Glow, Liquid, or Glow + liquid) and the sound of both levels, and level 3's default color and longest stay (10 seconds to 3 minutes, 1 minute by default). "Try it" beside each level sends a sample notice. Notices take the whole island; only a message that names a place with `--slot` replaces just one part.
+How levels 2 and 3 look is set under Settings › Notices › General: how long level 2 shows (0.5 seconds or 1 to 10 seconds, 3 by default), the effect (Glow, Liquid, or Glow + liquid), the color and the sound of both levels, and level 3's longest stay (10 seconds to 3 minutes, 1 minute by default). "Send a sample" beside each level sends a sample notice. The app's icon always shows left of the words, or the sender's picture when a message has one. Notices take the whole island; only a message that names a place with `--slot` replaces just one part.
 
-When an app needs a different look, click the arrow beside its name under Settings › Notices › Apps to open "Own looks". That app's notices then follow its own settings, which come before the "How notices show" page and the look a message asks for. It shows the look of level 2, and for a source of the command line or a program level 3 as well: each has a glow color, an effect, a sound and the app icon switch, and level 2 a display time. Besides:
+When an app needs a different look, click the arrow beside its name under Settings › Notices › Apps and switch "Notice style" from "General style" to "Custom". That app's notices then follow its own settings, which come before the General page and the look a message asks for. Switching back to "General style" keeps the custom settings, and choosing "Custom" again brings them back. The custom style lists each kind of notice with its effect, glow color and sound, and a display time for the kinds shown once; the play button at the right of each kind sends a sample notice. The kinds listed:
 
-- Chat apps (QQ, DingTalk, Feishu and others) have a "Calls" group with its own color, effect and icon for voice and video calls; a call stays on the island until answered, declined or the panel is opened.
-- Clock, calendar and reminder apps have a group for their alarms or event reminders, which always stay.
+- Most apps have "Notices"; chat apps have "Messages".
+- WeChat, DingTalk and Feishu add "Calls" while they read message content with "Show calls" on; a call stays on the island until answered, declined or the panel is opened.
+- Clock, calendar and reminder apps add their alarms or event reminders, which always stay.
+- Sources of the command line and programs have "Flash" and "Stay", the levels their messages ask for.
 
-"Own looks" is closed by default and is seldom needed.
+While WeChat, DingTalk or Feishu reads message content, its row also has "Show calls", on by default. Off, a call shows neither on the island nor on the notices page; BrimDeck still recognizes the call window, so that the taskbar flash during a call is not taken for a new message.
+
+"Notice style" is "General style" by default and seldom needs changing.
 
 ### Sounds
 
@@ -75,7 +79,7 @@ The built-in sounds are made by BrimDeck as they play: Drop, Ding, Two notes, Ar
 
 You can use your own audio files: choose "Import a file…" in the list. WAV, MP3, M4A, AAC, FLAC and WMA are supported, up to 50 MB each. The file is copied into `sounds` in the data folder, to `flash` or `stay` by group, and can be chosen only in the group it was imported into; "Open folder" in the Sounds section opens `sounds`, and deleting a file there removes it. At level 2 a file plays for at most 10 seconds; at level 3 the whole file loops. A WAV file loops without a seam, while MP3 and other compressed formats may leave a very short gap. When the chosen file is missing, the level's default sound plays.
 
-Notices of level 2 and level 3 play their sound wherever they come from, those of Windows apps included. Most of those apps bring a sound of their own, which Windows still plays with their banner off, so you may hear two; to avoid that, turn the app's notification sound off in Windows' notification settings, or choose "None" as the sound. An app with its own looks plays the sound chosen there. No sound plays during focus, presentations, the lock screen or a pause. The volume is set in the Sounds section; 0 mutes them all.
+Notices of level 2 and level 3 play their sound wherever they come from, those of Windows apps included. Most of those apps bring a sound of their own, which Windows still plays with their banner off, so you may hear two; to avoid that, turn the app's notification sound off in Windows' notification settings, or choose "None" as the sound. An app with a custom notice style plays the sound chosen there. No sound plays during focus, presentations, the lock screen or a pause. The volume is set in the Sounds section; 0 mutes them all.
 
 The level is the first of these that applies:
 
@@ -125,7 +129,7 @@ WeChat for PC sends no Windows notifications, so by default only its flashing ta
 - Keep the chat list scrolled to the top. WeChat gives out only the chats in view, and a chat with a new message moves to the top of the list; with the list scrolled down, a new message shows only as "New message". When the message is read later, its content takes the place of "New message" instead of showing a second time.
 - Only the latest message of each chat is read; of several messages in a row, those in between may be missed. A muted chat tells only of a message that mentions you, "Official Accounts" and "Service Accounts" tell nothing, and nothing is told while you are using WeChat. A chat read in WeChat has its notices marked as handled.
 
-This changes the running WeChat. WeChat exposes its interface only when it detects a screen reader; BrimDeck changes the one byte in the WeChat process's memory that says accessibility is on from 0 to 1, then reads the chat list through Windows' UI Automation. It changes none of WeChat's files, injects no code and does not read WeChat's database. Going back to "Taskbar flash" or exiting BrimDeck writes 0 back. WeChat does not support this: it may make WeChat unstable, stop working after a WeChat update, or get the account restricted. Whether to turn it on is your decision.
+This changes the running WeChat. WeChat exposes its interface only when it detects a screen reader; BrimDeck changes the one byte in the WeChat process's memory that says accessibility is on from 0 to 1, then reads the chat list through Windows' UI Automation. It changes none of WeChat's files, injects no code and does not read WeChat's database. Going back to "Taskbar flash" or exiting BrimDeck writes 0 back. WeChat does not support this: it may make WeChat unstable or stop working after a WeChat update. Whether to turn it on is your decision.
 
 ### DingTalk: two ways of being noticed
 
@@ -258,7 +262,7 @@ Options of `brim notify send`:
 | `--no-history` | Only show it on the island; do not list it among the recent notices |
 | `--json FILE` | Read the whole message as JSON from a file, or from standard input with `-`; options given on the command line come over its values. The JSON should be UTF-8; on Windows, JSON that is not UTF-8 is read in the PC's code page (the console's for what is piped in, the system's for a file) |
 
-Where you gave a source its own looks (Settings › Notices › Apps, the arrow beside its name), those come first: `--glow`, the category's color and `--icon none` then change nothing for it.
+Where a source's "Notice style" is "Custom" (Settings › Notices › Apps, the arrow beside its name), your settings come first: `--glow`, the category's color and `--icon none` then change nothing for it.
 
 Buttons:
 
@@ -392,7 +396,7 @@ brim-notify "New mail" --kind mail
 - Raw notification content, attachments and pictures are never saved. Icons come only from Windows or local files; nothing is downloaded. Network paths, links and shortcuts as icons are refused.
 - The diagnostic log `notices.log` holds only error types, codes and code locations, never titles or bodies.
 - The local channel accepts only the current user on this PC (a named pipe that refuses network access). A notice's content is only ever shown as text: it is never run and its links are never opened.
-- Every Windows app shows notices by default; a common app, or an app added to the "Apps" page, can be kept off the island or stop being received, have its Windows system banner switched, and have its own looks. Sources from the command line and programs are all received, at the level each message asks for; once a source has sent a notice through `brim`, it can be chosen in "Manage sources" under "Command line and programs" and kept off the island or stop being received, and taking it off the list goes back to the default. The notices of [agents](agents.md)' hooks are not listed there.
+- Every Windows app shows notices by default; a common app, or an app added to the "Apps" page, can be kept off the island or stop being received, have its Windows system banner switched, and have a custom notice style. Sources from the command line and programs are all received, at the level each message asks for; once a source has sent a notice through `brim`, it can be chosen in "Manage sources" under "Command line and programs" and kept off the island or stop being received, and taking it off the list goes back to the default. The notices of [agents](agents.md)' hooks are not listed there.
 - Verification codes (Settings › Notices › How notices show › Recognize verification codes, on by default): BrimDeck recognizes a code in a notice's title and body on this PC (a Chinese or English keyword with digits or a short letter-and-digit code nearby; order numbers, amounts, phone numbers, dates and links do not count) and offers a "Copy code" button on the island and the notices page, which also shows the code under the text. Recognition goes nowhere online and into no log; the clipboard is written only when that button is clicked, marked so that Windows keeps it out of the clipboard history and cloud sync.
 - Hide verification codes (same place, off by default, needs "Recognize verification codes"): when on, the code is hidden with dots on the island and the notices page, a screen reader hears "verification code hidden", and it can only be copied with the button. The encrypted notice history keeps the hidden text, so a code cannot be copied after a restart; switching the setting off restores everything. The recognition rules are ported from xiaotang-daozai (MIT, see ThirdPartyNotices.txt) and prefer missing a code to hiding something that is not one.
 

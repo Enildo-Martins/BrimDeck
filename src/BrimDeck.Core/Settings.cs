@@ -1331,6 +1331,9 @@ public sealed class DeckSettings
             // The levels are fixed: a level chosen before only says whether the notices show on the island.
             rule.Level = rule.Level == NoticeLevel.Silent ? NoticeLevel.Silent : NoticeLevel.Auto;
             rule.Styles?.Normalize();
+            // Looks put aside are only kept while the general ones are followed.
+            if (rule.Styles is not null) rule.SavedStyles = null;
+            rule.SavedStyles?.Normalize();
         }
         if (!NoticeClockUnlisted)
         {

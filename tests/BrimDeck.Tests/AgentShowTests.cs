@@ -62,7 +62,7 @@ internal static class AgentShowTests
 
     private static void Levels(Action<string, bool> check)
     {
-        var own = new NoticeStyle { Seconds = 7, Liquid = true, Light = false, Color = "#5DC98C", Sound = "", Icon = false };
+        var own = new NoticeStyle { Seconds = 7, Liquid = true, Light = false, Color = "#5DC98C", Sound = "" };
         // Every Show × Own for an approval, whose hook asked for level 3.
         foreach (var show in new[] { AgentShow.None, AgentShow.Flash, AgentShow.Stay, AgentShow.Text })
             foreach (var mine in new[] { false, true })
@@ -74,7 +74,7 @@ internal static class AgentShowTests
                 // Words alone have no look of their own: the settings' clean-up takes Own away.
                 bool ownLook = mine && show != AgentShow.Text;
                 bool styled = ownLook
-                    ? shown.Style.Seconds == 7 && shown.Style.Liquid && !shown.Style.Light && shown.Style.Color == "#5DC98C" && shown.Style.Sound == "" && shown.Style.Icon
+                    ? shown.Style.Seconds == 7 && shown.Style.Liquid && !shown.Style.Light && shown.Style.Color == "#5DC98C" && shown.Style.Sound == ""
                     : ReferenceEquals(shown.Style, settings.NoticeStyles.For(level));
                 var stay = TimeSpan.FromSeconds(ownLook ? 300 : 45);
                 var island = show switch { AgentShow.None => TimeSpan.Zero, AgentShow.Flash or AgentShow.Text => TimeSpan.FromSeconds(shown.Style.Seconds), _ => stay };
@@ -187,9 +187,9 @@ internal static class AgentShowTests
         var styles = AgentStyle.Normalize([null!, style, new AgentStyle { Id = "a" }, new AgentStyle { Id = "" }, new AgentStyle { Id = AgentStyle.DefaultId, Name = "x" }]);
         check("AgentStyle.Normalize: the default first, one style per id, blank ids dropped",
             styles.Count == 2 && styles[0].IsDefault && styles[1].Id == "a" && styles[1].Name.Length == AgentStyle.MaxName);
-        check("AgentStyle.Normalize: missing moments take the defaults, an unknown show is none, a stay snaps to a step and an own look shows its icon",
+        check("AgentStyle.Normalize: missing moments take the defaults, an unknown show is none, a stay snaps to a step and a missing look is made",
             styles[1].Start.Show == AgentShow.Text && styles[1].Done.Show == AgentShow.Flash && styles[1].Approval.Show == AgentShow.Stay
-            && look.Show == AgentShow.None && look.StaySeconds == 120 && look.Look is { Icon: true });
+            && look.Show == AgentShow.None && look.StaySeconds == 120 && look.Look is not null);
         check("AgentStyle.Normalize: no styles at all is the default alone", AgentStyle.Normalize(null) is [{ IsDefault: true }]);
         var settings = new DeckSettings
         {

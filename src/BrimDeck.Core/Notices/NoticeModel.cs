@@ -189,8 +189,10 @@ public sealed class NoticeAppRule
     public string Name { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public NoticeLevel Level { get; set; }
-    // The application's own looks ("单独设置样子"), used in place of the settings' NoticeStyles while not null.
+    // The application's own looks ("提示样式 › 自定义"), used in place of the settings' NoticeStyles while not null.
     public NoticeLevelStyles? Styles { get; set; }
+    // Its own looks put aside while it follows the general ones again ("通用样式"): choosing "自定义" again brings them back.
+    public NoticeLevelStyles? SavedStyles { get; set; }
     // "#RRGGBB" chosen by hand; empty takes the color read from the icon.
     public string AccentColor { get; set; } = "";
     // WeChat's, DingTalk's and Feishu's rows only ("读取消息内容"). WeChat: its messages are read from its chat list, with who
@@ -199,7 +201,10 @@ public sealed class NoticeAppRule
     // banners are read and hidden, the island showing them instead (FeishuWatch).
     // Off, only the flash of the taskbar button is told. Off by default: it reads message content (and changes the running WeChat).
     public bool ReadContent { get; set; }
-    public NoticeAppRule Copy() { var copy = (NoticeAppRule)MemberwiseClone(); copy.Styles = Styles?.Copy(); return copy; }
+    // WeChat's, DingTalk's and Feishu's rows, while they read message content ("提示来电"): their ringing calls show on the island.
+    // Off, a call shows nowhere; its window is still watched, so that the taskbar flash it brings does not tell of a new message.
+    public bool Calls { get; set; } = true;
+    public NoticeAppRule Copy() { var copy = (NoticeAppRule)MemberwiseClone(); copy.Styles = Styles?.Copy(); copy.SavedStyles = SavedStyles?.Copy(); return copy; }
 }
 
 // An application BrimDeck has received notices from, so that the settings can list it before the user has made any rule.

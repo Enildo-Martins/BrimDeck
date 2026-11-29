@@ -13,8 +13,7 @@ public enum AgentShow { None, Flash, Stay, Text }
 
 // How one moment shows. Own false is the general style: what the notices' "通用" page holds for the level that Show names
 // (NoticeLevelStyles.Flash or Stay, and DeckSettings.NoticeStaySeconds for how long a staying one stays at most). Own true is
-// the moment's own: Look's effect, color and sound, its Seconds while Show is Flash, and StaySeconds while Show is Stay. Look's
-// Icon is not offered: a moment with a look of its own always shows the tool's icon.
+// the moment's own: Look's effect, color and sound, its Seconds while Show is Flash, and StaySeconds while Show is Stay.
 public sealed class AgentMomentLook
 {
     // How long a staying notice of its own look may stay, in seconds.
@@ -38,7 +37,6 @@ public sealed class AgentMomentLook
         if (Show == AgentShow.Text) Own = false;
         Look ??= new();
         Look.Normalize();
-        Look.Icon = true;
         StaySeconds = StaySteps.MinBy(step => Math.Abs(step - StaySeconds));
     }
 }
