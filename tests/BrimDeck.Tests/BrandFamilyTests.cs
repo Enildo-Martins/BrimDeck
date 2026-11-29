@@ -156,7 +156,9 @@ static class BrandFamilyTests
             && BrimDeck.Core.VgnV108.Battery(reply) == new BatteryRead(100) && BrimDeck.Core.VgnV108.Battery(charging) == new BatteryRead(50, true)
             && BrimDeck.Core.VgnV108.Battery([.. reply[..^1], 0]) is null
             && BrimDeck.Core.VgnV108.Battery(Bytes("13 4A 01 00 02 65 01 00 00 00 00 00 00 00 00 00 00 00 00 C6")) is null
-            && BrimDeck.Core.VgnV108.Level(reply) == new BatteryRead(100)
+            && BrimDeck.Core.VgnV108.Bit10Battery(charging) == new BatteryRead(50, true)
+            && BrimDeck.Core.VgnV108.Battery(Bytes("13 4A 01 00 02 32 20 00 00 00 00 00 00 00 00 00 00 00 00 B2")) == new BatteryRead(50, true)
+            && BrimDeck.Core.VgnV108.Bit10Battery(Bytes("13 4A 01 00 02 32 20 00 00 00 00 00 00 00 00 00 00 00 00 B2")) == new BatteryRead(50)
             && BrimDeck.Core.VgnV108.Battery(BrimDeck.Core.VgnV108.Request()) is null);
         check("VGN V108: only interface 1 of 391D:2A02, with 20-byte reports and report 0x13 declared, never a standard collection",
             BrandFamilies.Find(Shape(0x391D, 0x2A02, 0xFF02, 0x0002, 1, 25, 20, outputIds: [0x13])) is { Family.Brand: "VGN V108", Ways.Count: 1 }
