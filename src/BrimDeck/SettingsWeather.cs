@@ -290,45 +290,6 @@ public sealed partial class SettingsWindow
         cityCard.SetResourceReference(Border.BackgroundProperty,"SettingsSurface");
         cityCard.SetResourceReference(Border.BorderBrushProperty,"SettingsBorder");
         Target.Children.Add(cityCard);
-        // 收起时的预览：和真实收起态用同一份组装，改一个开关就重画，看到的就是面板上的样子。
-        void PreviewNote(string text)
-        {
-            var words = TextLine(text, 12, TextSecondary);
-            words.HorizontalAlignment = HorizontalAlignment.Center; words.VerticalAlignment = VerticalAlignment.Center;
-            collapsedPreview.Child = words;
-        }
-        void FillCollapsedPreview()
-        {
-            string key = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.KeyFor(state.Cities[state.Selected]) : state.DisplayAutoKey;
-            if (!state.TrySnapshot(key, out var snap)) { PreviewNote(Loc.T("暂无天气数据", "No weather data yet")); return; }
-            var badge = CompactWeatherBadge.Build(snap.Name, snap.Temperature, snap.FeelsLike, snap.WeatherCode, snap.IsDay,
-                S.Weather, 1, PanelTheme.Hex("textPrimary"));
-            if (badge is null) { PreviewNote(Loc.T("收起时不显示任何内容", "Nothing shows when collapsed")); return; }
-            var capsule = new Border
-            {
-                Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 4, 14, 4), Child = badge,
-                Background = UI.Brush(PanelTheme.Hex("surface")),
-                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-                LayoutTransform = new ScaleTransform(1.5, 1.5)
-            };
-            AutomationProperties.SetName(capsule, Loc.T("收起时的预览", "Collapsed preview"));
-            collapsedPreview.Child = capsule;
-        }
-        FillCollapsedPreview();
-        Target.Children.Add(collapsedPreview);
-        // 收起时的天气徽标：城市、天气图标、天气名称各一个开关，温度一次选定显示实时、体感还是都不显示。
-        SectionTitle(Loc.T("收起时", "When collapsed"));
-        Group(
-            Toggle(Loc.T("城市", "City"), S.Weather.CompactCity, value => { Change(s => s.Weather.CompactCity = value); FillCollapsedPreview(); }),
-            Toggle(Loc.T("天气图标", "Weather icon"), S.Weather.CompactGlyph, value => { Change(s => s.Weather.CompactGlyph = value); FillCollapsedPreview(); }),
-            Toggle(Loc.T("天气名称", "Condition"), S.Weather.CompactCondition, value => { Change(s => s.Weather.CompactCondition = value); FillCollapsedPreview(); }),
-            // 收起态只放得下一个数字：温度一次选清显示哪种，或干脆不显示，不再分成开关加二选两行。
-            MusicChoice(Loc.T("温度", "Temperature"), S.Weather.CompactTemperature ? (S.Weather.CompactFeelsLike ? 2 : 1) : 0,
-                [(1, Loc.T("实时温度", "Actual")), (2, Loc.T("体感温度", "Feels like")), (0, Loc.T("不显示", "Hidden"))],
-                value => { Change(s => { s.Weather.CompactTemperature = value > 0; s.Weather.CompactFeelsLike = value == 2; }); FillCollapsedPreview(); }));
-        SectionTitle(Loc.T("展开时", "When expanded"));
-        WeatherChipControls();
-        LifestyleControls();
         var hefengCard = new Border { CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), Padding = new Thickness(16, 14, 16, 16), Margin = new Thickness(0, 0, 0, 28) };
         hefengCard.SetResourceReference(Border.BackgroundProperty, "SettingsSurface");
         hefengCard.SetResourceReference(Border.BorderBrushProperty, "SettingsBorder");
@@ -447,6 +408,45 @@ public sealed partial class SettingsWindow
         cardBody.Children.Add(cardGrid);
         hefengCard.Child = cardBody;
         Target.Children.Add(hefengCard);
+        // 收起时的预览：和真实收起态用同一份组装，改一个开关就重画，看到的就是面板上的样子。
+        void PreviewNote(string text)
+        {
+            var words = TextLine(text, 12, TextSecondary);
+            words.HorizontalAlignment = HorizontalAlignment.Center; words.VerticalAlignment = VerticalAlignment.Center;
+            collapsedPreview.Child = words;
+        }
+        void FillCollapsedPreview()
+        {
+            string key = state.Selected >= 0 && state.Selected < state.Cities.Count ? state.KeyFor(state.Cities[state.Selected]) : state.DisplayAutoKey;
+            if (!state.TrySnapshot(key, out var snap)) { PreviewNote(Loc.T("暂无天气数据", "No weather data yet")); return; }
+            var badge = CompactWeatherBadge.Build(snap.Name, snap.Temperature, snap.FeelsLike, snap.WeatherCode, snap.IsDay,
+                S.Weather, 1, PanelTheme.Hex("textPrimary"));
+            if (badge is null) { PreviewNote(Loc.T("收起时不显示任何内容", "Nothing shows when collapsed")); return; }
+            var capsule = new Border
+            {
+                Height = 32, CornerRadius = new CornerRadius(16), Padding = new Thickness(14, 4, 14, 4), Child = badge,
+                Background = UI.Brush(PanelTheme.Hex("surface")),
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+                LayoutTransform = new ScaleTransform(1.5, 1.5)
+            };
+            AutomationProperties.SetName(capsule, Loc.T("收起时的预览", "Collapsed preview"));
+            collapsedPreview.Child = capsule;
+        }
+        FillCollapsedPreview();
+        Target.Children.Add(collapsedPreview);
+        // 收起时的天气徽标：城市、天气图标、天气名称各一个开关，温度一次选定显示实时、体感还是都不显示。
+        SectionTitle(Loc.T("收起时", "When collapsed"));
+        Group(
+            Toggle(Loc.T("城市", "City"), S.Weather.CompactCity, value => { Change(s => s.Weather.CompactCity = value); FillCollapsedPreview(); }),
+            Toggle(Loc.T("天气图标", "Weather icon"), S.Weather.CompactGlyph, value => { Change(s => s.Weather.CompactGlyph = value); FillCollapsedPreview(); }),
+            Toggle(Loc.T("天气名称", "Condition"), S.Weather.CompactCondition, value => { Change(s => s.Weather.CompactCondition = value); FillCollapsedPreview(); }),
+            // 收起态只放得下一个数字：温度一次选清显示哪种，或干脆不显示，不再分成开关加二选两行。
+            MusicChoice(Loc.T("温度", "Temperature"), S.Weather.CompactTemperature ? (S.Weather.CompactFeelsLike ? 2 : 1) : 0,
+                [(1, Loc.T("实时温度", "Actual")), (2, Loc.T("体感温度", "Feels like")), (0, Loc.T("不显示", "Hidden"))],
+                value => { Change(s => { s.Weather.CompactTemperature = value > 0; s.Weather.CompactFeelsLike = value == 2; }); FillCollapsedPreview(); }));
+        SectionTitle(Loc.T("展开时", "When expanded"));
+        WeatherChipControls();
+        LifestyleControls();
         // 更新与请求状态放页尾：城市与来源才是高频改动项，运行状态看一眼就够。
         SectionTitle(Loc.T("更新与数据","Updates and data"));Group(Row(Loc.T("自动更新","Auto update"),TextLine(Loc.T("每 15 分钟","Every 15 minutes"),12,TextSecondary)),Row(Loc.T("离线时","Offline"),TextLine(Loc.T("自动使用本地缓存","Falls back to the local cache"),12,TextSecondary)));
         // 请求与缓存：按用户指定来源请求 + 分域缓存，这里把当天的实际请求量和磁盘占用摆出来，配额一目了然。
