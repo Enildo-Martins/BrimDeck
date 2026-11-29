@@ -90,21 +90,20 @@ public sealed record City(string Name, double Latitude, double Longitude, string
     public const string Separator = " · ";
     public static string[] SplitLevels(string full)
         => full.Split(Separator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-    // 把接口返回的各层级原样拼成一份完整名称（空段跳过、重复段去重，如"杭州·杭州·浙江省·中国"→"杭州·浙江省·中国"）。
+    // 把接口返回的各层级原样拼成完整名称，跳过空段；层级内容不做加工。
     public static string Compose(params string?[] levels)
-    {
-        var parts = new List<string>();
-        foreach (var level in levels)
-            if (!string.IsNullOrWhiteSpace(level) && (parts.Count == 0 || parts[^1] != level)) parts.Add(level);
-        return string.Join(Separator, parts);
-    }
+        => string.Join(Separator, levels.Where(level => !string.IsNullOrWhiteSpace(level)));
 
-    // 灵动岛等窄位置只用前两级（洪山区 · 武汉市）；不足两级就原样返回。
     [JsonIgnore] public string Brief => BriefOf(Name);
     public static string BriefOf(string full)
     {
         var levels = SplitLevels(full);
         return levels.Length <= 2 ? full : string.Join(Separator, levels[..2]);
+    }
+    public static string FirstOf(string full)
+    {
+        var levels = SplitLevels(full);
+        return levels.Length == 0 ? "" : levels[0];
     }
     // IP 定位只有城市精度：丢掉反查结果里的区县段，不冒充精确到区（洪山区·武汉市·湖北省·中国 → 武汉市·湖北省·中国）。
     public static string WithoutDistrict(string full)
@@ -118,7 +117,6 @@ public sealed record City(string Name, double Latitude, double Longitude, string
     public static (string City, string Province) GeoPartsOf(string full)
     {
         var levels = SplitLevels(full);
-        // Compose 固定把国家拼在末段，丢掉它就是「区县 · 市 · 省」：末段省、倒数第二段市。
         if (levels.Length >= 2) levels = levels[..^1];
         string province = levels.Length >= 2 ? levels[^1] : "";
         string city = levels.Length >= 3 ? levels[^2] : levels.Length > 0 ? levels[0] : "";

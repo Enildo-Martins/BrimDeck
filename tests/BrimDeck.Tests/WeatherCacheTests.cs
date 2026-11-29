@@ -91,7 +91,7 @@ static class WeatherCacheTests
                 var results = await Task.WhenAll(leading, waiting);
                 check("Overlapping manual refreshes share a successful fetch", requests == 1 && results.All(value => value == "updated"));
             }
-            check("Nonadjacent city hierarchy levels survive", City.Compose("New York", "County", "New York") == "New York · County · New York");
+            check("City hierarchy levels are kept as returned", City.Compose("New York", "County", "New York") == "New York · County · New York");
         }
         finally
         {
