@@ -39,12 +39,61 @@ try
     await CodeAgentUsageTests.Run(root, Check);
     await CommandCodeUsageTests.Run(root, Check);
     await WorkBuddyUsageTests.Run(root, Check);
+    await QoderUsageTests.Run(root, Check);
     await MiMoUsageTests.Run(root, Check);
     await MiMoApiTests.Run(root, Check);
+    await QianwenUsageTests.Run(root, Check);
+    await QwenWorkUsageTests.Run(root, Check);
+    await TraeUsageTests.Run(root, Check);
+    await DoubaoQuotaUsageTests.Run(root, Check);
+    await VolcengineArkUsageTests.Run(root, Check);
     MaasPricingTests.Run(root, Check);
+    SeedPricingTests.Run(root, Check);
     ModelUsageTests.Run(Check);
+    await NoticeProtocolTests.Run(Check);
+    NoticeMomentsTests.Run(Check);
+    NoticeAgendaTests.Run(Check);
+    AuditWslTests.Run(Check);
+    await AuditWsl2Tests.Run(Check);
+    await NoticeWslOpsTests.Run(Check);
+    await NoticeWsl2OpsTests.Run(Check);
+    NoticeArchTests.Run(Check);
+    NoticeCoreTests.Run(root, Check);
+    NoticeLevelTests.Run(root, Check);
+    AgentShowTests.Run(Check);
+    NoticeSoundTests.Run(Check);
+    BrimCliTests.Run(Check);
+    AgentHookTests.Run(Check);
+    AgentConnectTests.Run(Check);
+    await MailTests.Run(Check);
+    BrimCliTests.Input(Check);
+    CommandPathTests.Run(Check);
+    NoticeCodeTests.Run(root, Check);
+    RowBatchesTests.Run(Check);
+    NoticeWindowsAppTests.Run(Check);
+    NoticeFocusTests.Run(Check);
+    NoticePageFocusTests.Run(Check);
+    NoticeFilterTests.Run(Check);
+    NoticeFlashTests.Run(Check);
+    NoticeDingTalkTests.Run(Check);
+    NoticeFeishuTests.Run(Check);
+    NoticeChatRestoreTests.Run(Check);
+    WeChatTests.Run(Check);
+    NoticeWindowsSyncTests.Run(Check);
+    NoticeTimeTests.Run(Check);
+    AuditFollowupTests.Run(Check);
+    AuditWin2Tests.Run(Check);
+    NoticeEventLogTests.Run(Check);
+    ToastActivationTests.Run(Check);
+    NoticeLoopFollowupTests.Run(Check);
+    NoticeRobustTests.Run(Check);
+    NoticeBannerTests.Run(root, Check);
+    NoticeOpsTests.Run(Check);
+    IslandLiquidTests.Run(Check);
+    NoticeGlyphTests.Run(Check);
     AntigravityUsageTests.Run(root, Check);
     await MusicTests.Run(Check);
+    await NeteaseSongDetailsTests.Run(Check);
     await AppleMusicLyricsTests.Run(root, Check);
     await QueMusicLyricsTests.Run(root, Check);
     await KugouTests.Run(Check);
@@ -53,6 +102,7 @@ try
     EqualizerModeTests.Run(root, Check);
     ColorMathTests.Run(Check);
     ShelfTests.Run(Check);
+    HelperLineTests.Run(Check);
     CompactSpacingTests.Run(Check);
     CompactDragTests.Run(Check);
     RingLetterTests.Run(root, Check);
@@ -62,6 +112,7 @@ try
     PanelThemeEditorTests.Run(root, Check);
     PixelBlocksTests.Run(root, Check);
     ThemeCoverageTests.Run(Check, Environment.GetEnvironmentVariable("BRIMDECK_THEME_REPORT") == "1");
+    NoticeThemeFitTests.Run(Check);
     DisplayLayoutTests.Run(Check);
     ProfileTests.Run(Check);
     MediaAppTargetTests.Run(Check);
@@ -72,6 +123,7 @@ try
     KeyboardResizeTests.Run(Check);
     CollapsedGeometryTests.Run(root, Check);
     PanelHeaderTests.Run(Check);
+    PageSwitchFitTests.Run(Check);
     SystemMonitorTests.Run(Check);
     ExpandedMonitorTests.Run(Check);
     MonitorSpeechTests.Run(Check);
@@ -87,8 +139,11 @@ try
     DevicesTests.Run(Check);
     PhoneLinkCardTests.Run(Check);
     PhoneLinkMergeTests.Run(Check);
+    EncoDeckBatteryTests.Run(Check);
     DeviceProtocolTests.Run(Check);
     DeviceSafetyTests.Run(Check);
+    DevicePollingTests.Run(Check);
+    TextClarityTests.Run(Check);
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);
@@ -96,6 +151,13 @@ try
     BrandsHeadsetTests.Run(Check);
     BrandsMouseTests.Run(Check);
     BrandsGapTests.Run(Check);
+    BrandsReferenceTests.Run(Check);
+    ReferenceRazerTests.Run(Check);
+    ReferenceLogitechTests.Run(Check);
+    ReferenceHeadsetTests.Run(Check);
+    ReferenceKeyboardTests.Run(Check);
+    ReferenceMouseTests.Run(Check);
+    ReferenceMchoseTests.Run(Check);
     BrandsMoreTests.Run(Check);
     BrandsZhuaudioGravaStarTests.Run(Check);
     OfficialDriverTests.Run(Check);
@@ -110,6 +172,8 @@ try
     SurfaceTransparencyTests.Run(Check);
     ExpandSnapTests.Run(Check);
     MotionReviewTests.Run(Check);
+    ThemeMotionTests.Run(Check);
+    InteractionFxTests.Run(Check);
     IdleCostTests.Run(Check);
     MusicCostTests.Run(Check);
     MusicTitleMarqueeTests.Run(Check);
@@ -125,11 +189,15 @@ try
     await AppUpdateTests.Run(root, Check);
     ReleaseHistoryTests.Run(root, Check);
     await InstallerUpdateTests.Run(root, Check);
+    await DownloadRouteTests.Run(root, Check);
     await PortableUpdateTests.Run(root, Check);
     SettingsMigrationTests.Run(root, Check);
+    ConfigBackupTests.Run(root, Check);
     MemoryModeTests.Run(Check);
     OffPeakTests.Run(root, Check);
+    UsageTrendTests.Run(Check);
     FullscreenRuleTests.Run(Check);
+    IndicatorCapsuleTests.Run(Check);
     LanguageTests.Run(root, Check);
     await ConfiguredProviderTests.Run(Check);
     await ZCodeUsageTests.Run(root, Check);
@@ -145,6 +213,10 @@ try
     await CursorUsageTests.Run(root, Check);
     await CursorPricesTests.Run(root, Check);
     PointerMotionTests.Run(Check);
+    AgendaTests.Run(root, Check);
+    AgendaReminderTests.Run(root, Check);
+    AgendaStripTests.Run(Check);
+    AgendaHabitTests.Run(Check);
     var priceTime = DateTimeOffset.UtcNow;
     const string catalogJson = """
         {"data":[
@@ -160,7 +232,7 @@ try
     var priceDirectory = Path.Combine(root, "prices");
     using var pricing = new Pricing(priceDirectory, priceClient, () => priceTime);
     await pricing.RefreshAsync();
-    // DeepSeek's own prices are built in beside the catalog's.
+    // DeepSeek's own prices and Seed 2.1 Pro's are built in beside the catalog's.
     int builtIn = Pricing.BuiltInModels.Count;
     Check("Live catalog loaded without credentials", pricing.ModelCount == 4 + builtIn && handler.Calls == 1 && !handler.SawAuthorization);
     await pricing.RefreshAsync();
@@ -835,7 +907,7 @@ try
     using (var missing = new Pricing(Path.Combine(root, "no-cache"), priceClient, () => priceTime))
     {
         await missing.RefreshAsync();
-        Check("Offline first start has only DeepSeek's built-in prices", missing.ModelCount == builtIn && missing.Estimate(entry) is null &&
+        Check("Offline first start has only the built-in prices", missing.ModelCount == builtIn && missing.Estimate(entry) is null &&
             missing.Estimate(peakEntry) == 1.506m && missing.LastError is not null);
         Check("Reported costs do not depend on catalog availability", missing.Estimate(eventItem!) == .0345131m);
     }

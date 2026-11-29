@@ -10,7 +10,7 @@ using BrimDeck.Core;
 namespace BrimDeck;
 public sealed partial class SettingsWindow
 {
-    internal const int WeatherSettingsPage = 19;
+    internal const int WeatherSettingsPage = 24;
     private void WeatherSettings()
     {
         var state=WeatherData.Load(() => S);var cityRows=new StackPanel();bool active=true;

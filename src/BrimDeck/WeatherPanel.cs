@@ -119,7 +119,7 @@ public partial class MainWindow
         WeatherContent.Visibility = Visibility.Visible;
         ModelToolbar.Visibility = ApplicationPages.Visibility = Visibility.Collapsed;
         ClockLabel.Visibility = Visibility.Visible;
-        ApplyHeader(PanelHeader.For(36, 20));
+        ApplyPageHeader(PanelHeader.For(36, 20));
         if (_weatherView is null)
         {
             if (!_expanded && !_preview) return;

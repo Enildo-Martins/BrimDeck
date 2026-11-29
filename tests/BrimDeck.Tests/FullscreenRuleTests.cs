@@ -137,8 +137,8 @@ internal static class FullscreenRuleTests
         check("A background window its app's rule says nothing about takes the global rule",
             browser.Behavior(ScreenContext.BackgroundFullscreen, "firefox", "", ScreenContext.Maximized) == WindowBehavior.Line
             && browser.Behavior(ScreenContext.BackgroundFullscreen, "chrome", "", ScreenContext.Borderless) == WindowBehavior.Hide);
-        // A window over the panel's place: off by default, the global choice everywhere, the app rules say nothing about it.
-        check("A window over the panel keeps the style by default", new DeckSettings().Behavior(ScreenContext.Occupied, "Any", "") == WindowBehavior.Normal);
+        // A window over the panel's place: the indicator by default, the global choice everywhere, the app rules say nothing about it.
+        check("A window over the panel shows the indicator by default", new DeckSettings().Behavior(ScreenContext.Occupied, "Any", "") == WindowBehavior.Line);
         var occupied = new DeckSettings
         {
             Occupied = WindowBehavior.Line, AlwaysOnTop = false,
@@ -151,8 +151,18 @@ internal static class FullscreenRuleTests
         var savedChoice = JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Occupied = WindowBehavior.Hide }))!;
         var broken = JsonSerializer.Deserialize<DeckSettings>("""{"Occupied":7}""")!;
         broken.Normalize();
-        check("The choice for a window over the panel is saved, and an unknown one falls back to keeping the style",
-            savedChoice.Occupied == WindowBehavior.Hide && broken.Occupied == WindowBehavior.Normal
-            && JsonSerializer.Deserialize<DeckSettings>("{}")!.Occupied == WindowBehavior.Normal);
+        check("The choice for a window over the panel is saved, and an unknown one falls back to the indicator",
+            savedChoice.Occupied == WindowBehavior.Hide && broken.Occupied == WindowBehavior.Line
+            && JsonSerializer.Deserialize<DeckSettings>("{}")!.Occupied == WindowBehavior.Line);
+        // Pass-through keeps the style with mouse pass-through on; it was added after the other three, whose saved numbers stay.
+        check("The behaviors saved before pass-through keep their numbers",
+            (int)WindowBehavior.Normal == 0 && (int)WindowBehavior.Line == 1 && (int)WindowBehavior.Hide == 2);
+        var through = JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Borderless = WindowBehavior.PassThrough, Occupied = WindowBehavior.PassThrough }))!;
+        through.Normalize();
+        check("Pass-through is saved for a context and the overlapping window",
+            through.Behavior(ScreenContext.Borderless, "Game", "") == WindowBehavior.PassThrough && through.Behavior(ScreenContext.Occupied) == WindowBehavior.PassThrough
+            && through.Behavior(ScreenContext.Desktop) == WindowBehavior.Normal);
+        check("Pass-through does not show the indicator", !new DeckSettings { Style = CompactStyle.Notch, Maximized = WindowBehavior.PassThrough, Borderless = WindowBehavior.PassThrough,
+            Exclusive = WindowBehavior.PassThrough, Occupied = WindowBehavior.PassThrough }.IndicatorMayShow);
     }
 }

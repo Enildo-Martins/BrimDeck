@@ -27,11 +27,11 @@ static class BrandsZhuaudioGravaStarTests
     {
         HidShape Wired(int vendor, int product, byte report) => BrandFamilyTests.Shape(vendor, product, 0xFF02, 0x0001, -1, 64, 0, 520, null, [report]);
         (int V, int P, byte R)[] vgn = [(0x258A, 0x024E, 9), (0x258A, 0x027E, 9), (0x258A, 0x026A, 9), (0x258A, 0x010C, 6), (0x391D, 0x2003, 9), (0x391D, 0x2004, 9), (0x391D, 0x2005, 9), (0x391D, 0x2006, 9)];
-        check("Bytech 916 cables, VGN HUB's: each on its table's feature report (010C's 6, the rest 9) with 520 bytes on a vendor page, the request on that report; another report, a short one or a standard page is not taken",
+        check("Bytech 916 cables, VGN HUB's: each on its table's feature report (010C's 6, the rest 9) with 520 bytes on a vendor page, the request on that report, 010C (shared with LEOBOG and LANGTU) unnamed; another report, a short one or a standard page is not taken",
             vgn.All(p => BrandFamilies.Find(Wired(p.V, p.P, p.R)) is { Family.Brand: "VGN keyboard" } f && f.Ways.Count == 1 && f.Ways[0].Request.SequenceEqual(Bytech916.Request(p.R))
                 && f.Ways[0].Transport == WayTransport.Feature && Dongles.Find(p.V, p.P, 0xFF02, "", 520, -1, 1, 64, 0) is null
                 && BrandFamilies.Find(Wired(p.V, p.P, p.R == 9 ? (byte)6 : (byte)9)) is null)
-            && BrandFamilies.Find(Wired(0x258A, 0x010C, 6)) is { } vxe && vxe.Family.DisplayName(Wired(0x258A, 0x010C, 6)) == "VXE V87pro"
+            && BrandFamilies.Find(Wired(0x258A, 0x010C, 6)) is { } vxe && vxe.Family.DisplayName(Wired(0x258A, 0x010C, 6)) is null && vxe.Family.DisplayName(Wired(0x258A, 0x024E, 9)) == "VGN V98Pro V3"
             && BrandFamilies.Find(BrandFamilyTests.Shape(0x258A, 0x026A, 0xFF02, 1, -1, 64, 0, 519, null, [9])) is null
             && BrandFamilies.Find(BrandFamilyTests.Shape(0x258A, 0x026A, 0x0001, 6, -1, 64, 0, 520, null, [9])) is null);
         int[] gravaStar = [0x019D, 0x0293, 0x0294, 0x0295, 0x0296, 0x0297, 0x02A5, 0x02DD, 0x02E9, 0x01B9];
@@ -89,14 +89,14 @@ static class BrandsZhuaudioGravaStarTests
             && BrimDeck.Core.Zhuaudio.Battery(Hex("05 EE 80 00 09 00 FF 01 05 FE 07 65 00 00 AA", 64)) is null
             && BrimDeck.Core.Zhuaudio.Battery(Hex("05 EE 80 00 09 00 FF 01 05 FE 07 4B 00 00 00", 64)) is null
             && BrimDeck.Core.Zhuaudio.Battery(BrimDeck.Core.Zhuaudio.PropertyRequest(0x07)) is null);
-        (int Vendor, int Product)[] cmedia = [(0x0D8C, 0x0334), (0x20F8, 0xA962), (0x20F8, 0xA963), (0x20F8, 0xA964), (0x046A, 0x01ED), (0x0E6A, 0x0110), (0x4C4A, 0x4255)];
-        check("ZhuAudio C-Media: the seven pairs of the ZG3 driver's INF take 55 65 01 on a vendor collection declaring report 0x55 with 64 bytes, and no older reader does; other reports, pages, lengths and pairs are not taken",
+        (int Vendor, int Product)[] cmedia = [(0x20F8, 0xA962), (0x20F8, 0xA963), (0x20F8, 0xA964), (0x046A, 0x01ED), (0x4C4A, 0x4255)];
+        check("ZhuAudio C-Media: the five pairs of the ZG3 driver's INF take 55 65 01 on a vendor collection declaring report 0x55 with 64 bytes, and no older reader does; other reports, pages, lengths and pairs are not taken",
             cmedia.All(p => Brand(Shape(p.Vendor, p.Product, 0xFF90, 1, 64, 64, [0x55])) == "ZhuAudio C-Media"
                 && Dongles.Find(p.Vendor, p.Product, 0xFF90, "", 0, -1, 1, 64, 64, -1, new HashSet<byte> { 0x55 }) is null && Headsets.Find(p.Vendor, p.Product) is null
                 && Brand(Shape(p.Vendor, p.Product, 0xFF90, 1, 64, 64, [0x01])) is null && Brand(Shape(p.Vendor, p.Product, 0x000C, 1, 64, 64, [0x55])) is null
                 && Brand(Shape(p.Vendor, p.Product, 0xFF90, 1, 64, 32, [0x55])) is null)
             && Brand(Shape(0x0D8C, 0x0352, 0xFF90, 1, 64, 64, [0x55])) is null
-            && BrandFamilies.Find(Shape(0x0D8C, 0x0334, 0xFF90, 1, 64, 64, [0x55]))!.Value.Ways[0].Request.SequenceEqual(Hex("55 65 01", 64)));
+            && BrandFamilies.Find(Shape(0x20F8, 0xA962, 0xFF90, 1, 64, 64, [0x55]))!.Value.Ways[0].Request.SequenceEqual(Hex("55 65 01", 64)));
         check("ZhuAudio C-Media: 55 65 <level> <state> as XearONE reads it: 2 on battery, 3 charging, 4 full, 1A not linked (asleep); 0x20 (no battery), the request read back, 0 and over 100 are none",
             BrimDeck.Core.Zhuaudio.CmediaBattery(Hex("55 65 50 02", 64)) == new BatteryRead(80)
             && BrimDeck.Core.Zhuaudio.CmediaBattery(Hex("55 65 50 03", 64)) == new BatteryRead(80, true)

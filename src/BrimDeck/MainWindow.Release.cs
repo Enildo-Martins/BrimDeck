@@ -20,15 +20,15 @@ public partial class MainWindow
             switch (page)
             {
                 case DeckPage.Usage:
-                    held |= _usageBuilt is not null || _usageHeader is not null;
+                    held |= _usageBuilt is not null;
                     ModelToolbar.Children.Clear(); ApplicationPages.Children.Clear();
-                    _usageBuilt = null; _usageHeader = null; _usageForm = ""; _modelScroll = null;
+                    _usageBuilt = null; _usageForm = ""; _modelScroll = null;
                     break;
                 case DeckPage.Music:
                     _musicControls = null; _musicFullControl = null; _musicSmtcHint = null; _musicControlButtons.Clear();
                     _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _musicMessage = null; _musicInfo = null;
-                    _lyricCurrent = null; _lyricPrevious = null; _lyricNext = null; _lyricsAbove = []; _lyricsBelow = [];
-                    _musicRenderKey = ""; _musicSong = ""; _musicForm = ""; _musicCoverShown = null; _musicHadLyrics = false;
+                    _lyricCurrent = null; _lyricsAbove = []; _lyricsBelow = [];
+                    _musicRenderKey = ""; _musicSong = null; _musicForm = ""; _musicCoverShown = null; _coverFadeAt = 0; _coverFadeUnder = null; _musicHadLyrics = false;
                     break;
                 case DeckPage.Monitor:
                     held |= _monitorView is not null;
@@ -46,6 +46,16 @@ public partial class MainWindow
                     break;
                 case DeckPage.Weather:
                     held |= ReleaseWeatherView();
+                    break;
+                case DeckPage.Agenda:
+                    held |= _agenda is not null;
+                    ReleaseAgenda();
+                    break;
+                case DeckPage.Notices:
+                    held |= _pageRows.Count > 0 || _pageEmpty is not null;
+                    _noticeBatches?.Cancel(); _noticeBatches = null; _wordBatches?.Cancel(); _wordBatches = null;
+                    _waitingPlates.Clear(); _focusGlow = null; _liveRows.Clear(); _pageRows.Clear(); _pageEmpty = null; _pageScroll = null; _pageKey = ""; _noticeLayout = default;
+                    NoticeToolbar.Children.Clear(); _noticeSearchHost = null; _noticeSearchBox = null; _noticeSearchHint = null; _noticeFilter = null; _noticeFilterKey = "";
                     break;
             }
             released |= held;
