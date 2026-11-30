@@ -1,7 +1,8 @@
 namespace BrimDeck.Core;
 
-// What the next two hours of precipitation look like: 24 bars of five minutes each, in millimetres per hour (0 where dry), and
-// when it starts and stops, in minutes from now. Snow: the precipitation at its start is snow.
+// What the next two hours of precipitation look like: 24 bars of five minutes each, in millimetres per hour (0 where dry, NaN where
+// the source's minutes do not reach), and when it starts and stops, in minutes from now. Snow: the precipitation at its start is
+// snow. A bar the minutes do not cover says nothing: it is neither rain nor dry.
 public sealed record RainOutlook(double[] Bars, int? StartsIn, int? StopsIn, bool Snow)
 {
     public bool Raining => StartsIn == 0;
@@ -28,8 +29,7 @@ public static class WeatherSummary
             .Select(point => (At: point.At!.Value, point.Span, Precip: point.Precip!.Value))
             .OrderBy(point => point.At).ToList();
         if (points.Count == 0) return null;
-        var bars = new double[Bars];
-        bool covered = false;
+        var bars = Enumerable.Repeat(double.NaN, Bars).ToArray();
         for (int i = 0; i < Bars; i++)
         {
             var at = now.AddMinutes(i * BarMinutes + BarMinutes / 2.0);
@@ -37,19 +37,19 @@ public static class WeatherSummary
             {
                 if (at < from || at >= from.AddMinutes(span)) continue;
                 bars[i] = Math.Max(0, precip) * 60 / span;
-                if (i == 0) covered = true;
                 break;
             }
         }
-        // Minutes that end before now, or start an hour later, say nothing about now.
-        if (!covered && !(points[0].At <= now.AddMinutes(BarMinutes))) return null;
+        // Minutes that end before now, or start later, say nothing about now.
+        if (double.IsNaN(bars[0])) return null;
         int start = Array.FindIndex(bars, bar => bar > 0);
-        int? startsIn = start < 0 ? null : start == 0 ? 0 : Math.Max(1, (int)Math.Round((now.AddMinutes(start * BarMinutes) - now).TotalMinutes));
+        int? startsIn = start < 0 ? null : start == 0 ? 0 : start * BarMinutes;
         int? stopsIn = null;
         if (start >= 0)
         {
-            int stop = Array.FindIndex(bars, start, bar => bar <= 0);
-            if (stop > 0) stopsIn = stop * BarMinutes;
+            // The first dry bar after the start; a bar without data before it leaves the end unknown.
+            int stop = Array.FindIndex(bars, start, bar => !(bar > 0));
+            if (stop > 0 && !double.IsNaN(bars[stop])) stopsIn = stop * BarMinutes;
         }
         bool snow = start >= 0 && (HourAt(s, now.AddMinutes(start * BarMinutes)) is { } hour ? WeatherText.Snow(hour.Code) : s.PrecipType == "snow");
         return new RainOutlook(bars, startsIn, stopsIn, snow);
@@ -81,7 +81,9 @@ public static class WeatherSummary
         }
         else if (hours.Count > 0)
         {
-            int wet = hours.FindIndex(item => item.Time >= local.AddHours(-1) && item.Time < local.AddHours(24) && Wet(item.Hour));
+            // Minutes that see two dry hours outweigh the hours for those two hours.
+            var from = outlook is not null && outlook.Bars.All(bar => !double.IsNaN(bar)) ? local.AddHours(2) : local.AddHours(-1);
+            int wet = hours.FindIndex(item => item.Time >= from && item.Time < local.AddHours(24) && Wet(item.Hour));
             if (wet >= 0)
             {
                 var (hour, time) = hours[wet];
@@ -120,7 +122,12 @@ public static class WeatherSummary
         if (rain.Raining)
             return rain.StopsIn is { } stops ? Loc.T($"{what}将在 {stops} 分钟后停。", $"{whatEn} stopping in {stops} min.") : Until(rain.Snow, dryHour);
         string begin = Loc.T($"{rain.StartsIn} 分钟后开始下{what}", $"{whatEn} starting in {rain.StartsIn} min");
-        if (rain.StopsIn is { } stop) return Loc.T($"{begin}，{stop - rain.StartsIn} 分钟后停。", $"{begin}, stopping {stop - rain.StartsIn} min later.");
+        // Its end by the clock, "16 时前后停": minutes after a start would be read as minutes from now.
+        if (rain.StopsIn is { } stop)
+        {
+            var at = now.AddMinutes(stop).AddMinutes(30);
+            return Loc.T($"{begin}，{at.Hour} 时前后停。", $"{begin}, stopping around {WeatherText.Hour(at.Hour)}.");
+        }
         if (dryHour is { } end) return Loc.T($"{begin}，{end.Hour} 时前后停。", $"{begin}, stopping around {WeatherText.Hour(end.Hour)}.");
         return Loc.T(begin + "。", begin + ".");
     }

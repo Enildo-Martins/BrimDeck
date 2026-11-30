@@ -14,6 +14,8 @@ namespace BrimDeck;
 internal sealed partial class WeatherView
 {
     private const double DayRow = 33, BarWidth = 120, TemperatureColumn = 40;
+    // A narrow page's bar: what the other columns leave with 64 for the weather ("多云转小雨").
+    private static double NarrowBar(double width) => Math.Max(40, width - 258 - 64);
     // Lights a day's row as the pointer does (the README renderer's).
     internal Action<int>? HoverDay { get; private set; }
 
@@ -62,7 +64,7 @@ internal sealed partial class WeatherView
         void Column(double size) => grid.ColumnDefinitions.Add(new ColumnDefinition { Width = size > 0 ? new GridLength(size) : new GridLength(1, GridUnitType.Star) });
         bool roomy = width >= 400;
         // weekday, date, icon, weather, chance, low, bar, high, with gaps of 8; the temperatures carry their unit ("-18°C").
-        foreach (var size in new double[] { 36, 8, 34, 8, 20, 8, 0, 8, 32, 8, TemperatureColumn, 8, roomy ? BarWidth : Math.Max(40, width - 310), 8, TemperatureColumn }) Column(size);
+        foreach (var size in new double[] { 36, 8, 34, 8, 20, 8, 0, 8, 32, 8, TemperatureColumn, 8, roomy ? BarWidth : NarrowBar(width), 8, TemperatureColumn }) Column(size);
         void Put(FrameworkElement element, int column) { if (element is not WeatherInkText) element.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(element, column); grid.Children.Add(element); }
         WeatherInkText Right(WeatherInkText text) { text.HorizontalAlignment = HorizontalAlignment.Right; return text; }
         // The row's words in their sizes on one baseline, the weekday's, centred in the row.
@@ -75,11 +77,11 @@ internal sealed partial class WeatherView
         Put(OnLine(Text(WeatherText.DayCondition(day), 12, Look.Secondary)), 6);
         if (day.RainProb is { } chance && chance >= 30) Put(Right(OnLine(Text(WeatherText.Percent(chance), 11.5, Look.Accent))), 8);
         Put(Right(OnLine(Text(Degree(day.LowC), 12.5, Look.Secondary))), 10);
-        double barWidth = roomy ? BarWidth : Math.Max(40, width - 310);
+        double barWidth = roomy ? BarWidth : NarrowBar(width);
         Put(RangeBar(day, isToday ? s.Temperature : null, min, max, barWidth), 12);
         Put(Right(OnLine(Text(Degree(day.HighC), 12.5, Look.Primary, FontWeights.SemiBold))), 14);
         var face = new Border { Height = DayRow, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(8, 0, 8, 0), Child = grid, Background = Brushes.Transparent };
-        string note = (isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek)) + "  " + DayNote(day);
+        string note = (isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek)) + "  " + DayNote(s, day);
         void Light() { face.Background = UI.Brush(AgendaDraw.Tint(Look.Primary, .06)); SetNote(note); }
         hovers.Add(Light);
         face.MouseEnter += (_, _) => Light();
@@ -88,11 +90,14 @@ internal sealed partial class WeatherView
         return face;
     }
 
-    // A day's wind and air quality, as far as the source gives them: "东南风 3 级 · 空气 良".
-    private string DayNote(DayPoint day)
+    // A day's wind and air quality, as far as the source gives them: "东南风 3 级 · 空气 良". The day's air is its worst hour's,
+    // from the source's hourly air quality, which reaches a few days.
+    private string DayNote(WeatherSnapshot s, DayPoint day)
     {
         var parts = new List<string>();
         if (WeatherText.Wind(day.WindMaxKmh, day.WindDir, day.WindDirDeg, null, Prefs.Wind, wind: true) is { } wind) parts.Add(wind);
+        var air = s.Air?.HourAqi.Where(pair => pair.Key.StartsWith(day.Date, StringComparison.Ordinal)).Select(pair => pair.Value).DefaultIfEmpty(-1).Max() ?? -1;
+        if (air >= 0) parts.Add(Loc.T("空气 ", "Air ") + WeatherText.AirLevel(air));
         return string.Join(" · ", parts);
     }
 

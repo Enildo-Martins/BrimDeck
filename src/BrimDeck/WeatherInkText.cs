@@ -7,7 +7,7 @@ using System.Windows.Media;
 namespace BrimDeck;
 
 // One line of text placed so that the outline of its own glyphs is centred in the height it is given, without moving it to a
-// whole pixel: the weather page's rows are measured by their ink (dev-docs: weather-page.md, 10.1), and every icon, dot and word
+// whole pixel: the weather page's rows are measured by their ink, and every icon, dot and word
 // in a row must lie within half a DIP of the row's middle line. Unlike InkCentredText, which centres a word by the letters as
 // one display draws them and weighs thin strokes less, this takes the text's own geometry, descenders and hooks included.
 internal sealed class WeatherInkText : FrameworkElement
@@ -17,7 +17,7 @@ internal sealed class WeatherInkText : FrameworkElement
     // Where the ink's top goes below the element's top, in place of centring it: the large temperature's unit, level with the top
     // of the digits.
     public double? InkTopAt { get; set; }
-    // Words that share a line with words of another size or another shape stand on one baseline (dev-docs: weather-page.md, 10.3):
+    // Words that share a line with words of another size or another shape stand on one baseline:
     // BaselineWith puts this text's baseline where the other's is (both in rows of one height), and InkOf centres the text by the
     // outline of other words in its font and size (a switch's words, by all of them together), not by its own.
     public WeatherInkText? BaselineWith { get; set; }
@@ -29,6 +29,8 @@ internal sealed class WeatherInkText : FrameworkElement
         // Placed where its ink or its baseline says, not moved to a whole pixel by the layout's rounding, which moves each text by
         // its own fraction and would part two baselines meant to be one.
         text.UseLayoutRounding = false;
+        // One line, whatever the panel's text style says: the placement is that of one line.
+        text.TextWrapping = TextWrapping.NoWrap;
         AddVisualChild(text);
         AddLogicalChild(text);
         VerticalAlignment = VerticalAlignment.Stretch;

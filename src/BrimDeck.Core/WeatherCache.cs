@@ -103,18 +103,23 @@ public static class WeatherCache
     {
         public void Dispose() => Bypass.Value = saved;
     }
-    // What one refresh got: how many entries were new or still in date, and how many fell back to an outdated copy, with the newest
-    // such copy's time. Watch makes one for the calling flow; the sources' parallel requests share it.
+    // What one refresh got: the entries taken from the network, those still in date in the cache, and the requests that brought
+    // nothing (with the newest outdated copy's time where one stood in). Watch makes one for the calling flow; the sources'
+    // parallel requests share it.
     public sealed class Outcome
     {
-        private int _current, _outdated;
+        private int _fetched, _cached, _missed, _outdated;
         private long _outdatedAt;
-        public int Current => _current;
+        public int Fetched => _fetched;
+        public int Cached => _cached;
         public int Outdated => _outdated;
         public DateTimeOffset? OutdatedAt => _outdated == 0 ? null : new DateTimeOffset(Interlocked.Read(ref _outdatedAt), TimeSpan.Zero);
-        // Nothing new: every entry asked for fell back to an outdated copy.
-        public bool Failed => _outdated > 0 && _current == 0;
-        internal void Hit() => Interlocked.Increment(ref _current);
+        // Nothing new: the refresh went to the network and got nothing back, whatever was still in date in the cache (offline, the
+        // history's and the days' entries are often in date, and a refresh that used only them is no update).
+        public bool Failed => _missed > 0 && _fetched == 0;
+        internal void Hit() => Interlocked.Increment(ref _cached);
+        internal void Got() => Interlocked.Increment(ref _fetched);
+        internal void Missed() => Interlocked.Increment(ref _missed);
         internal void Fallback(DateTimeOffset at)
         {
             Interlocked.Increment(ref _outdated);
@@ -173,9 +178,10 @@ public static class WeatherCache
             {
                 Store(id, ns, key, fresh);
                 lock (Pending) { pending.Latest = fresh; pending.Writes++; }
-                Watching.Value?.Hit();
+                Watching.Value?.Got();
                 return fresh;
             }
+            Watching.Value?.Missed();
             if (allowStale && TryLookup<T>(id, ns, key, out var stale, out var staleAt)) { Watching.Value?.Fallback(staleAt); return stale; }
             return null;
         }

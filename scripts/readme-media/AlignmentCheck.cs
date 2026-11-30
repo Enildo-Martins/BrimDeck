@@ -10,7 +10,7 @@ using System.Windows.Shapes;
 
 namespace ReadmeMedia;
 
-// Where the ink of each part of a row sits against the row's middle line (dev-docs: weather-page.md, 10.1), measured on a picture
+// Where the ink of each part of a row sits against the row's middle line, measured on a picture
 // drawn at four times the size: in each part's rectangle, the rows of pixels that differ clearly from the rectangle's most common
 // color give the ink's top and bottom. A row is a horizontal stack or a one-row grid of two or more parts; its line is the middle
 // of the nearest box around it with a height of its own (a button's face, a row of a fixed height), else of the row itself. The

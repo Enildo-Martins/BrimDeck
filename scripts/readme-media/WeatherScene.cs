@@ -12,7 +12,7 @@ using BrimDeck.Core.Notices;
 
 namespace ReadmeMedia;
 
-// The weather page with invented weather, at the design's states (dev-docs: weather-page.md, sections 5, 6, 7 and 11): the hours,
+// The weather page with invented weather, at the design's states (the page's states, sizes, collapsed part, alerts and settings): the hours,
 // rain coming with an hour's readings under the pointer, a warning's text, the days with one under the pointer, the details, the
 // city menu, the first use, no data and the first fetch, an update failed, a source without most readings, the English page in
 // Fahrenheit, eighteen below with three warnings and a long name, the narrow and low panels; then every built-in theme and high
@@ -448,7 +448,7 @@ internal sealed partial class Renderer
         // The page's own rows, not the window's list of pages.
         await Align("weather-settings", (FrameworkElement)Program.Field(window, "_content")!, root);
         // The line under "使用当前位置" as the maintainer saw it, made by the page's own text helper, at 150 % and 400 %: whether
-        // its characters keep one face, one size and one baseline (dev-docs: weather-page.md, 10.3).
+        // its characters keep one face, one size and one baseline.
         foreach (var mode in new[] { TextFormattingMode.Ideal, TextFormattingMode.Display })
             foreach (var scale in new[] { 1.5, 4.0 })
             {

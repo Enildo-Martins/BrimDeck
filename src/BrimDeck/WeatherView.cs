@@ -10,7 +10,7 @@ using State = BrimDeck.WeatherData.State;
 
 namespace BrimDeck;
 
-// The weather page (dev-docs: weather-page.md). Two columns: on the left "now" (the place, the temperature and weather, what needs
+// The weather page. Two columns: on the left "now" (the place, the temperature and weather, what needs
 // knowing now, four readings, the update time); on the right one of the hours, the days and the details, chosen with the switch
 // at its top right and remembered (WeatherSettings.Pane), or a warning's whole text. Under 600 wide it is one column; under 220 high
 // the left keeps the place, the temperature and one line, and the hours become eight cells.
@@ -200,14 +200,14 @@ internal sealed partial class WeatherView : Grid
             }
             ok = isFresh;
             if (!ok) _reason = Offline() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
-                : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck tries again shortly.");
+                : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck will try again shortly.");
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine("[WeatherView] " + ex);
             _reason = Offline() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
-                : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck tries again shortly.");
+                : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck will try again shortly.");
         }
         finally
         {
@@ -306,7 +306,7 @@ internal sealed partial class WeatherView : Grid
         }
         stack.Children.Add(StateIcon(CloudOff));
         stack.Children.Add(Centered(Words(Loc.T("无法获取天气", "Weather unavailable"), 15, 22, Look.Primary, FontWeights.SemiBold)));
-        var reason = Words(_reason ?? Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck tries again shortly."), 12.5, 19, Look.Secondary, wrap: true);
+        var reason = Words(_reason ?? Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck will try again shortly."), 12.5, 19, Look.Secondary, wrap: true);
         reason.MaxWidth = 420; reason.TextAlignment = TextAlignment.Center; reason.Margin = new Thickness(0, 6, 0, 0);
         stack.Children.Add(Centered(reason));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 16, 0, 0) };

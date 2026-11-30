@@ -344,7 +344,11 @@ internal sealed partial class WeatherView
                 var dot = new Ellipse { Width = small ? 6 : 6.5, Height = small ? 6 : 6.5, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
                 Add(canvas, dot, X(i) - dot.Width / 2, y - dot.Height / 2);
                 var degree = Words(Degree(value), small ? 11.5 : 12, 16, Past(i) ? Look.Tertiary : Look.Primary);
-                Add(canvas, degree, Inside(degree, X(i)), y - 23);
+                // Above the curve where the figure lies: the highest of this hour's point and its neighbours', which a figure
+                // with its unit reaches over.
+                double over = y;
+                foreach (int j in new[] { i - 1, i + 1 }) if (j >= 0 && j < points.Length && !double.IsNaN(ringY(j))) over = Math.Min(over, (y + ringY(j)) / 2);
+                Add(canvas, degree, Inside(degree, X(i)), Math.Min(y, over + 2) - 23);
             }
             if (hours[i].Hour.Code is { } code)
                 Add(canvas, new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? .5 : 1 }, X(i) - icon / 2, 0);
@@ -498,7 +502,7 @@ internal sealed partial class WeatherView
         return geometry;
     }
 
-    // The tip of an hour: "16时  小雨 11°C  降水 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
+    // The tip of an hour: "16时  小雨 11°C  降水概率 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
     private FrameworkElement HourTip(WeatherSnapshot s, HourPoint hour, DateTime time, double? temperature, double room)
     {
         var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
@@ -509,7 +513,7 @@ internal sealed partial class WeatherView
         if (temperature is not null) main.Add(Degree(temperature));
         if (main.Count > 0) line.Inlines.Add(new Run("　" + string.Join(" ", main)));
         var rest = new List<string>();
-        if (hour.RainProb is { } chance) rest.Add(Loc.T("降水 ", "Precipitation ") + WeatherText.Percent(chance));
+        if (hour.RainProb is { } chance) rest.Add(Loc.T("降水概率 ", "Chance of precipitation ") + WeatherText.Percent(chance));
         if (WeatherText.Wind(hour.WindKmh, null, hour.WindDirDeg, null, Prefs.Wind, wind: true) is { } wind) rest.Add(wind);
         if (hour.Aqi is { } aqi) rest.Add(Loc.T("空气 ", "Air ") + WeatherText.AirLevel(aqi));
         if (hour.Humidity is { } humidity) rest.Add(Loc.T("湿度 ", "Humidity ") + WeatherText.Percent(humidity));

@@ -33,8 +33,12 @@ public partial class MainWindow
         if (!_app.Exiting && !_preview && IsLoaded && (badge || alerts))
         {
             var city = settings.WeatherCities.ElementAtOrDefault(settings.WeatherSelected);
-            var source = settings.Weather.SourceFor(city);
-            key = new(city, source, source == "hefeng" ? settings.Weather.HeFengHost : "", source == "hefeng" ? HeFengMonitor.Generation : 0);
+            // No city chosen means the current location, which is read only while it is in use.
+            if (city is not null || settings.Weather.UseLocation)
+            {
+                var source = settings.Weather.SourceFor(city);
+                key = new(city, source, source == "hefeng" ? settings.Weather.HeFengHost : "", source == "hefeng" ? HeFengMonitor.Generation : 0);
+            }
         }
         if (_liveWeather?.Key == key) return;
         _liveWeather?.Release(CompactWeatherChanged);

@@ -14,6 +14,8 @@ public sealed class MinutePoint
 // 没有颜色时是严重程度（minor、moderate、severe、extreme）；Instruction 是防御指引，IssuedAt 是发布时间，来源没给时为空。
 public sealed class WarningItem
 {
+    // 来源给的预警编号（和风 id），没有时为空。
+    public string Id { get; set; } = "";
     public string Title { get; set; } = "";
     public string Text { get; set; } = "";
     public string Level { get; set; } = "";

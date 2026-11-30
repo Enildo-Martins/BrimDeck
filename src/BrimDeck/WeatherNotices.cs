@@ -9,8 +9,44 @@ namespace BrimDeck;
 internal static class WeatherNotices
 {
     private static readonly string AppKey = NoticeKeys.Internal("weather");
-    // The places whose current precipitation was alerted already: one alert for one spell, until two dry hours lie ahead again.
-    private static readonly HashSet<string> RainAlerted = new(StringComparer.Ordinal);
+
+    // What was alerted, kept in weather/alerted.json so that neither a restart nor a deleted notice brings an alert back: the
+    // warnings given (each until it expires, a day after its issue when it gives no expiry), the places whose warnings were
+    // looked at once (warnings in force when a place is first looked at, after choosing another city, are not new), and the
+    // places whose current spell of precipitation was alerted (until two dry hours lie ahead again).
+    private sealed class Record
+    {
+        public Dictionary<string, DateTimeOffset> Warnings { get; set; } = new(StringComparer.Ordinal);
+        public HashSet<string> Places { get; set; } = new(StringComparer.Ordinal);
+        public HashSet<string> Rain { get; set; } = new(StringComparer.Ordinal);
+    }
+    private static Record? _record;
+    private static string RecordPath => System.IO.Path.Combine(WeatherFiles.Root, "weather", "alerted.json");
+    private static Record Alerted
+    {
+        get
+        {
+            if (_record is not null) return _record;
+            try { _record = System.IO.File.Exists(RecordPath) ? System.Text.Json.JsonSerializer.Deserialize<Record>(System.IO.File.ReadAllText(RecordPath)) : null; }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException or System.Text.Json.JsonException) { }
+            return _record ??= new Record();
+        }
+    }
+    private static void SaveRecord()
+    {
+        var now = DateTimeOffset.Now;
+        foreach (var key in Alerted.Warnings.Where(pair => pair.Value < now).Select(pair => pair.Key).ToList()) Alerted.Warnings.Remove(key);
+        try
+        {
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(RecordPath)!);
+            System.IO.File.WriteAllText(RecordPath, System.Text.Json.JsonSerializer.Serialize(Alerted));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
+    }
+
+    // One warning however its text or expiry is revised: the source's number, else the place, kind, level and issue time.
+    internal static string WarningKey(string site, WarningItem warning) => warning.Id.Length > 0 ? site + "|" + warning.Id
+        : string.Join("|", site, warning.Type, warning.Level, warning.IssuedAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? warning.Title);
 
     // Whether city is the place the panel shows: the chosen saved city, or, with none chosen, the located one.
     private static bool Shown(App app, City city)
@@ -26,16 +62,21 @@ internal static class WeatherNotices
         CheckRain(app, city, snapshot);
     }
 
-    // The notice center keeps one notice per warning (by place, content and expiry), so a warning already given is not given again.
+    // A warning is given once (Record); those in force when the place is first looked at are taken as known.
     internal static void PostWarnings(App app, City city, IEnumerable<WarningItem> warnings)
     {
         if (!app.Settings.NoticesEnabled || !app.Settings.Weather.Warnings || !Shown(app, city)) return;
         var now = DateTimeOffset.Now;
-        string site = string.IsNullOrWhiteSpace(city.LocationId) ? "name:" + city.Name : "id:" + city.LocationId;
+        string site = string.IsNullOrWhiteSpace(city.LocationId) ? "name:" + city.StorageKey() : "id:" + city.LocationId;
+        bool first = Alerted.Places.Add(site);
+        bool changed = first;
         foreach (var warning in WeatherText.Active(warnings, now))
         {
-            string identity = string.Join("|", site, warning.Type, warning.Level, warning.Title, warning.Text,
-                warning.ExpireTime?.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            string identity = WarningKey(site, warning);
+            if (Alerted.Warnings.ContainsKey(identity)) continue;
+            Alerted.Warnings[identity] = warning.ExpireTime ?? (warning.IssuedAt ?? now).AddDays(1);
+            changed = true;
+            if (first) continue;
             var key = "weather:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
             var tone = WeatherText.Tone(warning);
             app.Notices.Post(new NoticeInput
@@ -47,16 +88,24 @@ internal static class WeatherNotices
                 Glow = Swatch(tone), Ink = Ink(tone)
             });
         }
+        if (changed) SaveRecord();
     }
 
     private static void CheckRain(App app, City city, WeatherSnapshot snapshot)
     {
         var now = WeatherClock.Now(snapshot);
+        // Minutes that do not reach now say nothing: the record stays as it is.
         if (WeatherSummary.Outlook(snapshot, now) is not { } rain) return;
         string place = city.StorageKey();
-        if (!rain.Any) { RainAlerted.Remove(place); return; }
+        if (!rain.Any)
+        {
+            // Dry for the two hours the minutes cover, every bar with data: the spell is over.
+            if (rain.Bars.All(bar => !double.IsNaN(bar)) && Alerted.Rain.Remove(place)) SaveRecord();
+            return;
+        }
         // Precipitation under way, or alerted already: this spell is known.
-        if (rain.Raining || !RainAlerted.Add(place)) { RainAlerted.Add(place); return; }
+        if (rain.Raining || !Alerted.Rain.Add(place)) { if (Alerted.Rain.Add(place)) SaveRecord(); return; }
+        SaveRecord();
         if (!app.Settings.NoticesEnabled || !app.Settings.Weather.RainAlerts) return;
         app.Notices.Post(new NoticeInput
         {

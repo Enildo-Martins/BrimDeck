@@ -166,19 +166,19 @@ public sealed partial class SettingsWindow
         string[] sources = [BrimDeck.Core.WeatherSettings.AutoSource, HeFengSource.Id, "openmeteo"];
         var source = Row(Loc.T("来源", "Source"), ProfileCombo(Loc.T("来源", "Source"), [Loc.T("自动", "Automatic"), WeatherSources.Name(HeFengSource.Id), "Open-Meteo"],
                 Math.Max(0, Array.IndexOf(sources, S.Weather.Source)), index => { Change(s => s.Weather.Source = sources[index]); Notify(); }, 160),
-            Note(Loc.T("自动：填写和风天气后使用和风天气，否则使用 Open-Meteo。", "Automatic: QWeather once it is filled in, else Open-Meteo.")));
+            Note(Loc.T("选“自动”时，设置了和风天气就用和风天气，否则用 Open-Meteo。", "With Automatic, QWeather is used once it is set up, otherwise Open-Meteo.")));
         var dot = new Ellipse { Width = 7, Height = 7, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center };
         var status = TextLine("", 11.5, TextSecondary);
         var statusText = new WeatherInkText(status) { Height = 28, Margin = new Thickness(6, 0, 16, 0) };
         void ShowStatus()
         {
             var check = HeFengMonitor.Current;
-            var (text, color, filled) = !S.Weather.HeFengReady ? (Loc.T("未填写", "Not filled in"), TextTertiary, false)
+            var (text, color, filled) = !S.Weather.HeFengReady ? (Loc.T("未设置", "Not set up"), TextTertiary, false)
                 : check.State switch
                 {
-                    HeFengState.Connected => (Loc.T("已连通", "Connected"), _palette.Positive, true),
-                    HeFengState.Failed => (Loc.T("连接失败", "Failed"), _palette.Negative, true),
-                    _ => (Loc.T("已填写", "Filled in"), TextSecondary, true)
+                    HeFengState.Connected => (Loc.T("连接正常", "Connected"), _palette.Positive, true),
+                    HeFengState.Failed => (Loc.T("连接失败", "Connection failed"), _palette.Negative, true),
+                    _ => (Loc.T("已设置", "Set up"), TextSecondary, true)
                 };
             status.Text = text; status.Foreground = UI.Brush(TextSecondary);
             dot.Stroke = UI.Brush(color); dot.Fill = filled ? UI.Brush(color) : Brushes.Transparent;
@@ -186,12 +186,12 @@ public sealed partial class SettingsWindow
         }
         void OnStatus(HeFengCheck _) { if (!Dispatcher.CheckAccess()) Dispatcher.BeginInvoke(ShowStatus); else ShowStatus(); }
         ShowStatus();
-        var fill = ActionButton(Loc.T("填写", "Fill in"), () => { ShowHeFengDialog(); ShowStatus(); });
+        var fill = ActionButton(Loc.T("设置", "Set up"), () => { ShowHeFengDialog(); ShowStatus(); });
         fill.Style = (Style)FindResource("SettingsOutlineButton");
         var hefengControls = new StackPanel { Orientation = Orientation.Horizontal };
         hefengControls.Children.Add(dot); hefengControls.Children.Add(statusText); hefengControls.Children.Add(fill);
         var hefeng = Row(WeatherSources.Name(HeFengSource.Id), hefengControls,
-            Note(Loc.T("可选。填写自己的 API Host 与 API Key 后，自动来源改用和风天气。", "Optional. Once your own API host and API key are filled in, the automatic source uses QWeather.")));
+            Note(Loc.T("可选。需要你自己在和风天气申请的 API Host 与 API Key，能提供气象预警、分钟降水和生活指数。", "Optional. Needs your own QWeather API host and API key, and adds weather warnings, minute-by-minute precipitation and lifestyle indices.")));
         Group(source, hefeng);
 
         // The place found as the page opens: the row under "使用当前位置" says where and how.
@@ -373,10 +373,26 @@ public sealed partial class SettingsWindow
     private void ShowHeFengDialog()
     {
         var shell = SyncDialog(WeatherSources.Name(HeFengSource.Id), 460);
-        var intro = TextLine(Loc.T("在和风天气控制台创建项目与凭据后，把 API Host 和 API Key 填在这里。密钥加密保存在本机。",
-            "Create a project and a credential in the QWeather console, then enter the API host and API key here. The key is stored encrypted on this PC."), 12, TextSecondary);
-        intro.TextWrapping = TextWrapping.Wrap; intro.Margin = new Thickness(0, 0, 0, 16);
-        shell.Body.Children.Add(intro);
+        // The steps in the console, by the names QWeather's own documents give its pages.
+        string[] steps = Loc.IsEnglish
+            ? ["Sign in to the QWeather console (console.qweather.com). Under Project Management, open a project (create one if there is none), choose Create credential in its credentials, pick API KEY as the authentication method and create it. Copy the API key it shows.",
+               "On the console's Settings page, copy your API host. It looks like h2a9cf3mhs.xy.qweatherapi.com.",
+               "Paste both below. They are saved when this window closes; the key is stored encrypted on this PC."]
+            : ["登录和风天气控制台（console.qweather.com），在“项目管理”中打开一个项目（没有时先创建），在凭据设置区域点“创建凭据”，身份认证方式选“API KEY”后创建，复制显示的 API KEY。",
+               "在控制台的“设置”页复制 API Host，形如 h2a9cf3mhs.xy.qweatherapi.com。",
+               "把两项粘贴到下面。关闭窗口时保存，密钥加密保存在本机。"];
+        var list = new StackPanel { Margin = new Thickness(0, 0, 0, 16) };
+        for (int i = 0; i < steps.Length; i++)
+        {
+            var step = new Grid { Margin = new Thickness(0, i > 0 ? 6 : 0, 0, 0) };
+            step.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
+            step.ColumnDefinitions.Add(new ColumnDefinition());
+            step.Children.Add(TextLine((i + 1) + ".", 12, TextSecondary));
+            var words = TextLine(steps[i], 12, TextSecondary); words.TextWrapping = TextWrapping.Wrap;
+            Grid.SetColumn(words, 1); step.Children.Add(words);
+            list.Children.Add(step);
+        }
+        shell.Body.Children.Add(list);
         FrameworkElement Field(string label, Control input)
         {
             var cell = new StackPanel { Margin = new Thickness(0, 0, 0, 14) };
@@ -384,9 +400,7 @@ public sealed partial class SettingsWindow
             cell.Children.Add(caption); cell.Children.Add(input);
             return cell;
         }
-        void Changed() { _app.QueueSave(); HeFengMonitor.Invalidate(); foreach (var deck in _app.Decks) deck.WeatherSelectionChanged(); }
         var host = new TextBox { Style = (Style)FindResource("SettingsField"), Text = S.Weather.HeFengHost };
-        host.TextChanged += (_, _) => { S.Weather.HeFengHost = host.Text.Trim(); Changed(); };
         shell.Body.Children.Add(Field("API Host", host));
         var key = new PasswordBox { Style = (Style)FindResource("SettingsPassword"), MaxLength = 4096 };
         string saved = "";
@@ -394,33 +408,38 @@ public sealed partial class SettingsWindow
         catch
         {
             key.IsEnabled = false;
-            shell.Body.Children.Add(TextLine(Loc.T("无法读取已保存的密钥。请检查密钥文件后重新打开设置。", "Cannot read the saved key. Check the secret store and reopen settings."), 11, TextSecondary));
+            shell.Body.Children.Add(TextLine(Loc.T("无法读取已保存的密钥。请检查密钥文件后重新打开设置。", "The saved key cannot be read. Check the key file, then open the settings again."), 11, TextSecondary));
         }
-        bool restoring = false;
-        key.PasswordChanged += (_, _) =>
+        // Saved once, when the window closes or before a test, and only what changed; the panels read again then.
+        bool Save()
         {
-            if (restoring) return;
-            try { WeatherSecrets.Write(key.Password); saved = key.Password; Changed(); }
-            catch
+            bool changed = false;
+            if (host.Text.Trim() != S.Weather.HeFengHost) { S.Weather.HeFengHost = host.Text.Trim(); changed = true; }
+            if (key.IsEnabled && key.Password != saved)
             {
-                restoring = true;
-                try { key.Password = saved; } finally { restoring = false; }
-                MessageBox.Show(shell.Window, Loc.T("密钥保存失败。请检查写入权限后重试。", "Could not save the key. Check write permissions and try again."));
+                try { WeatherSecrets.Write(key.Password); saved = key.Password; changed = true; }
+                catch { MessageBox.Show(shell.Window, Loc.T("密钥保存失败。请检查写入权限后重试。", "The key could not be saved. Check the write permissions and try again.")); }
             }
-        };
+            if (!changed) return false;
+            _app.QueueSave(); HeFengMonitor.Invalidate();
+            foreach (var deck in _app.Decks) deck.WeatherSelectionChanged();
+            return true;
+        }
+        shell.Window.Closed += (_, _) => Save();
         shell.Body.Children.Add(Field("API Key", key));
         var result = TextLine("", 11.5, TextSecondary); result.TextWrapping = TextWrapping.Wrap; result.VerticalAlignment = VerticalAlignment.Center; result.Margin = new Thickness(12, 0, 0, 0);
         var test = ActionButton(Loc.T("测试连接", "Test connection"), () => { });
         test.Style = (Style)FindResource("SettingsOutlineButton");
         test.Click += async (_, _) =>
         {
+            Save();
             test.IsEnabled = false; result.Text = Loc.T("正在测试…", "Testing…"); result.Foreground = UI.Brush(TextSecondary);
             HeFengCheck check;
             try { check = await HeFengSource.ProbeAsync(S.Weather, _app.Lifetime.Token); }
             catch { check = new(HeFengState.Failed, Loc.T("无法完成测试", "The test could not complete"), default); }
             test.IsEnabled = true;
             (result.Text, result.Foreground) = check.State == HeFengState.Connected
-                ? (Loc.T("已连通", "Connected") + $" · {check.Elapsed.TotalSeconds:0.0}s", UI.Brush(_palette.Positive))
+                ? (Loc.T("连接正常", "Connected"), UI.Brush(_palette.Positive))
                 : (check.Detail, UI.Brush(check.State == HeFengState.Failed ? _palette.Negative : TextSecondary));
         };
         var testRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };

@@ -199,20 +199,24 @@ internal static class WeatherData
     internal static bool LocatedByWindows { get; private set; }
     // Whether a location was found since BrimDeck started (LocatedByWindows says nothing before).
     internal static bool Located { get; private set; }
+    // Each locating keeps its own Windows position; the result and how it was found are set together, so two at once (the page
+    // and the background reading) cannot pair one's place with the other's way.
     internal static async Task<City?> LocateAsync(WeatherSettings settings, CancellationToken token)
     {
-        var city = await LocateCoreAsync(settings, token);
-        if (city is not null) Located = true;
-        LocatedByWindows = city is not null && _lastFix is { } fix && fix.Source != Windows.Devices.Geolocation.PositionSource.IPAddress && Math.Abs(fix.Latitude - city.Latitude) < 1e-9 && Math.Abs(fix.Longitude - city.Longitude) < 1e-9;
+        var found = new WindowsLocation.Fix?[1];
+        var city = await LocateCoreAsync(settings, token, found);
+        if (city is not null)
+        {
+            LocatedByWindows = found[0] is { } fix && fix.Source != Windows.Devices.Geolocation.PositionSource.IPAddress && Math.Abs(fix.Latitude - city.Latitude) < 1e-9 && Math.Abs(fix.Longitude - city.Longitude) < 1e-9;
+            Located = true;
+        }
         return city;
     }
-    private static WindowsLocation.Fix? _lastFix;
-    private static async Task<City?> LocateCoreAsync(WeatherSettings settings, CancellationToken token)
+    private static async Task<City?> LocateCoreAsync(WeatherSettings settings, CancellationToken token, WindowsLocation.Fix?[] windowsFix)
     {
         bool hefeng=settings.HeFengReady;
         WindowsLocation.Fix? fix=null;
-        _lastFix=null;
-        try { fix=await WindowsLocation.PositionAsync(token); _lastFix=fix; }
+        try { fix=await WindowsLocation.PositionAsync(token); windowsFix[0]=fix; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { }
         // 系统坐标独立成城市，反查或 IP 失败时还能用它取数，只是名字退回「当前位置」。
@@ -335,7 +339,8 @@ internal static class WeatherData
         bool fresh = HasWeather(snapshot) && !outcome.Failed;
         if (HasWeather(snapshot))
         {
-            if (!fresh && outcome.OutdatedAt is { } at) snapshot.FetchedAt = at.ToLocalTime();
+            // Not new: the data is as old as the newest outdated copy that stood in, else as the snapshot shown before.
+            if (!fresh) snapshot.FetchedAt = outcome.OutdatedAt?.ToLocalTime() ?? (TryReadSnapshot(CacheKey(city, sourceId), out var before) ? before.FetchedAt : snapshot.FetchedAt);
             if (fresh) WeatherLive.FromDetails(city, sourceId, snapshot);
             return (snapshot, fresh);
         }

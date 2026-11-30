@@ -150,7 +150,8 @@ internal sealed partial class WeatherView
         if (s.WeatherCode is { } code)
         {
             var first = new StackPanel { Orientation = Orientation.Horizontal, Height = 22 };
-            first.Children.Add(new WeatherIcon(WeatherIcons.For(code, s.IsDay), Inks, 22) { VerticalAlignment = VerticalAlignment.Center });
+            // Faded with outdated data, as the temperature is grayed.
+            first.Children.Add(new WeatherIcon(WeatherIcons.For(code, s.IsDay), Inks, 22) { VerticalAlignment = VerticalAlignment.Center, Opacity = outdated ? .5 : 1 });
             var name = Text(WeatherText.Condition(code, s.IsDay), 15, Look.Primary, FontWeights.SemiBold);
             name.Margin = new Thickness(6, 0, 0, 0);
             first.Children.Add(name);
@@ -181,7 +182,7 @@ internal sealed partial class WeatherView
         if (compact && warnings.Length > 0) return stack;
         bool firstUse = !compact && AutoSelected && !Prefs.LocationChosen && WeatherData.Located && !WeatherData.LocatedByWindows;
         string sentence = firstUse ? Loc.T("位置按网络地址估计，只到城市一级。", "The location is estimated from the network address, to the city only.")
-            : Outdated(s) ? Loc.T($"无法连接天气服务，下面是 {Age(s)}前的数据。", $"The weather service cannot be reached. Below is the data of {Age(s)} ago.")
+            : Outdated(s) ? Loc.T($"无法连接天气服务，下面是 {Age(s)}前的数据。", $"The weather service cannot be reached. Showing data from {Age(s)} ago.")
             : WeatherSummary.Sentence(s, now, Unit);
         if (warnings.Length > 0 && raining) lines = 1;
         // Whole sentences only: as many as fit in the lines there are, never one cut short; a first sentence longer than them
@@ -286,8 +287,9 @@ internal sealed partial class WeatherView
         var fill = UI.Brush(Look.Accent);
         for (int i = 0; i < WeatherSummary.Bars; i++)
         {
+            // Dry, or not covered by the source's minutes: no bar.
             double value = rain.Bars[i];
-            if (value <= 0) continue;
+            if (!(value > 0)) continue;
             // Millimetres an hour on a square root: light rain shows, heavy rain (8 mm/h and more) fills the height.
             double h = Math.Max(3, Math.Round(height * Math.Min(1, Math.Sqrt(value / 8))));
             var rect = new Border { Width = bar, Height = h, Background = fill, CornerRadius = new CornerRadius(1.5, 1.5, 0, 0) };

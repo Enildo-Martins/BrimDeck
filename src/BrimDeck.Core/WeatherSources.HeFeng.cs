@@ -45,7 +45,7 @@ public sealed class HeFengSource : IWeatherSource
     {
         // 先判空再归一化：NormalizeHost("") 会得到 "https://"，拿它当有效 Host 会白发一个必失败的请求。
         string rawHost = settings.HeFengHost.Trim(), key = WeatherSecrets.Key;
-        if (rawHost.Length == 0 || key.Length == 0) return new(HeFengState.NotSent, Loc.T("请填写 Host 和 Key", "Enter a host and key"), default);
+        if (rawHost.Length == 0 || key.Length == 0) return new(HeFengState.NotSent, Loc.T("请填写 API Host 和 API Key", "Enter the API host and the API key"), default);
         string host = NormalizeHost(rawHost);
         var context = new Context(host, key, new City("北京", 39.90, 116.41), settings, HeFengMonitor.Generation);
         var watch = System.Diagnostics.Stopwatch.StartNew();
@@ -53,7 +53,7 @@ public sealed class HeFengSource : IWeatherSource
         HeFengMonitor.Report(context.Generation, result.Status, result.Body, watch.Elapsed);
         var (state, detail) = HeFengMonitor.Classify(result.Status, result.Body);
         return result.Status == 0
-            ? new(HeFengState.NotSent, Loc.T("请求额度或冷却限制", "Quota or cooldown limit"), watch.Elapsed)
+            ? new(HeFengState.NotSent, Loc.T("请求太频繁，请稍后再试", "Too many requests. Try again later."), watch.Elapsed)
             : new(state ?? HeFengState.Failed, detail ?? $"HTTP {result.Status}", watch.Elapsed);
     }
 
@@ -653,6 +653,7 @@ public sealed class HeFengSource : IWeatherSource
                 if (Json.Get(item, "color") is { } color) level = Json.Text(color, "code") ?? level;
                 result.Add(new WarningItem
                 {
+                    Id = Json.Text(item, "id") ?? "",
                     Title = Json.Text(item, "headline") ?? "",
                     Text = Json.Text(item, "description") ?? "",
                     Level = level,
