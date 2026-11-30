@@ -223,6 +223,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("notice-perf")) await NoticePerfScene();
             // What switching to each page of the open panel costs; for checking.
             if (scenes.Contains("page-switch-perf")) await PageSwitchPerfScene();
+            if (scenes.Contains("page-toolbar")) await PageToolbarScene();
             // The notices page refreshed while its list is at the top: the scroll bar keeps its length; for checking.
             if (scenes.Contains("notice-refresh")) await NoticeRefreshScene();
             // The collapsed count of unread notices on each form, and where it is set; for checking.
