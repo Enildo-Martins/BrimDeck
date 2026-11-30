@@ -25,7 +25,7 @@ internal sealed partial class WeatherView
         var now = Now(s);
         // Too low for the hints between the temperature and the readings: the column keeps the place, the temperature and one
         // line, as under 220 high.
-        bool low = Short || height < 22 + 8 + 58 + 12 + 24 + 42 + 26;
+        bool low = Short || height < 22 + 8 + 58 + 14 + 24 + 12 + 45 + 29;
         _place = Place(s, width + 6, 0);
         _place.Margin = new Thickness(-6, 0, 0, 0);
         _place.HorizontalAlignment = HorizontalAlignment.Left;
@@ -36,8 +36,9 @@ internal sealed partial class WeatherView
         // The lowest panels keep the place and the temperature only, when a line no longer fits under them.
         if (!low || height - 22 - 8 - 58 - 8 >= 20)
         {
+            // 14 under the temperature (9 when low); at least 12 above the readings' line.
             var hints = Hints(s, now, width, low ? 1 : 2, compact: low);
-            hints.Margin = new Thickness(0, low ? 8 : 12, 0, 0);
+            hints.Margin = new Thickness(0, low ? 9 : 14, 0, low ? 0 : 12);
             Grid.SetRow(hints, 2); column.Children.Add(hints);
         }
         if (!low)
@@ -183,11 +184,13 @@ internal sealed partial class WeatherView
             : Outdated(s) ? Loc.T($"无法连接天气服务，下面是 {Age(s)}前的数据。", $"The weather service cannot be reached. Below is the data of {Age(s)} ago.")
             : WeatherSummary.Sentence(s, now, Unit);
         if (warnings.Length > 0 && raining) lines = 1;
+        // Whole sentences only: as many as fit in the lines there are, never one cut short; a first sentence longer than them
+        // takes the lines it needs.
+        if (!firstUse && !Outdated(s)) sentence = Fit(WeatherSummary.Sentences(s, now, Unit), width, lines);
         if (sentence.Length > 0)
         {
-            var summary = Words(sentence, 13, 20, Look.Primary, wrap: lines > 1);
-            summary.MaxHeight = 20 * lines;
-            summary.Margin = new Thickness(0, stack.Children.Count > 0 ? 6 : 0, 0, 0);
+            var summary = Words(sentence, 13, 20, Look.Primary, wrap: true);
+            summary.Margin = new Thickness(0, stack.Children.Count > 0 ? 9 : 0, 0, 0);
             stack.Children.Add(summary);
         }
         if (firstUse)
@@ -201,6 +204,21 @@ internal sealed partial class WeatherView
         }
         else if (!compact && raining) stack.Children.Add(RainBars(rain!, width));
         return stack;
+    }
+
+    // The sentences that fit in the lines, from the first.
+    private static string Fit(List<string> sentences, double width, int lines)
+    {
+        string joint = Loc.T("", " "), shown = "";
+        foreach (var sentence in sentences)
+        {
+            string next = shown.Length == 0 ? sentence : shown + joint + sentence;
+            var probe = Words(next, 13, 20, "#FFFFFF", wrap: true);
+            probe.Measure(new Size(width, double.PositiveInfinity));
+            if (shown.Length > 0 && probe.DesiredSize.Height > 20 * lines + .5) break;
+            shown = next;
+        }
+        return shown;
     }
 
     // "2 小时" / "2 hours": how old the shown data is.
@@ -248,13 +266,12 @@ internal sealed partial class WeatherView
         string rest = AgendaDraw.Tint(color, tone == WarningTone.Yellow ? .13 : .15);
         var face = new Border
         {
-            Height = 24, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(8, 0, 6, 0), Child = grid,
+            Height = 24, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(8, 0, 8, 0), Child = grid,
             Background = UI.Brush(rest), BorderBrush = open ? UI.Brush(color) : null, BorderThickness = new Thickness(open ? 1 : 0)
         };
         var button = AgendaDraw.Bare(face, words, () => { _warning = _warning is null ? 0 : null; Show(force: true); },
             (over, down) => face.Background = UI.Brush(AgendaDraw.Tint(color, down ? .26 : over ? .2 : tone == WarningTone.Yellow ? .13 : .15)));
-        button.Margin = new Thickness(-8, 0, -8, 0);
-        button.Width = width + 16;
+        button.Width = width;
         button.HorizontalAlignment = HorizontalAlignment.Left;
         return button;
     }
@@ -262,7 +279,7 @@ internal sealed partial class WeatherView
     // The next two hours' precipitation: 24 bars of five minutes in the accent, on a line, with "现在", "1 小时", "2 小时" under it.
     private FrameworkElement RainBars(RainOutlook rain, double width)
     {
-        var stack = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var stack = new StackPanel { Margin = new Thickness(0, 9, 0, 0) };
         const double height = 26, gap = 2;
         var canvas = new Canvas { Width = width, Height = height };
         double bar = (width - gap * (WeatherSummary.Bars - 1)) / WeatherSummary.Bars;
@@ -347,7 +364,7 @@ internal sealed partial class WeatherView
             Grid.SetColumn(items[i], grid.ColumnDefinitions.Count - 1);
             grid.Children.Add(items[i]);
         }
-        return new Border { BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 8, 0, 0), Child = grid, ClipToBounds = true };
+        return new Border { BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), Child = grid, ClipToBounds = true };
     }
 
     // ---- The update time ----
@@ -355,7 +372,7 @@ internal sealed partial class WeatherView
     // "14:05 更新 · 和风天气", in the caution color with a warning mark after a failed update; the update button at the right.
     private FrameworkElement Footer(WeatherSnapshot s, double width)
     {
-        var grid = new Grid { Height = 20, Margin = new Thickness(0, 6, 0, 0) };
+        var grid = new Grid { Height = 20, Margin = new Thickness(0, 9, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var row = new StackPanel { Orientation = Orientation.Horizontal };

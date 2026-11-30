@@ -894,7 +894,10 @@ public sealed class DeckSettings
     // keeps the collapsed part's reading and the alerts up to date.
     public bool WeatherPage { get; set; } = true;
     public double WeatherWidth { get; set; } = 760;
-    public double WeatherHeight { get; set; } = 330;
+    public double WeatherHeight { get; set; } = 350;
+    // The weather page's default size the saved one was taken under: 2 is 760 x 350. A file without it was written by a build whose
+    // default was 660 x 360 or 760 x 330 (SettingsMigrations.WeatherDefaultSize).
+    public int WeatherLayout { get; set; } = 2;
     // Cities, the selected city and the per-domain source schedule are ordinary settings, saved in settings.json like every
     // other settings page. WeatherData keeps only downloaded snapshots under weather/snapshot/.
     public List<City> WeatherCities { get; set; } = [];
@@ -1313,8 +1316,8 @@ public sealed class DeckSettings
         MonitorHeight = double.IsFinite(MonitorHeight) ? Math.Clamp(MonitorHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : MonitorSizes.Default.Height;
         ClipboardWidth = double.IsFinite(ClipboardWidth) ? Math.Clamp(ClipboardWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : ShelfSizes.Default.Width;
         ClipboardHeight = double.IsFinite(ClipboardHeight) ? Math.Clamp(ClipboardHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : ShelfSizes.Default.Height;
-        WeatherWidth = double.IsFinite(WeatherWidth) ? Math.Clamp(WeatherWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 660;
-        WeatherHeight = double.IsFinite(WeatherHeight) ? Math.Clamp(WeatherHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 360;
+        WeatherWidth = double.IsFinite(WeatherWidth) ? Math.Clamp(WeatherWidth, DeckPages.MinWidth, DeckPages.MaxWidth) : 760;
+        WeatherHeight = double.IsFinite(WeatherHeight) ? Math.Clamp(WeatherHeight, DeckPages.MinHeight, DeckPages.MaxHeight) : 350;
         if (!Enum.IsDefined(TransferDragOut)) TransferDragOut = TransferDragOut.Copy;
         if (!Enum.IsDefined(ShelfShown)) ShelfShown = ShelfShown.Both;
         if (!Enum.IsDefined(ShelfArrangement)) ShelfArrangement = ShelfArrangement.Split;

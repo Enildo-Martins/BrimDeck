@@ -75,14 +75,14 @@ internal sealed partial class Renderer
         Located(true);
 
         // ---- The states at the default size ----
-        await Open(760, 330);
-        await Shot("w1-main", Main());
+        await Open(760, 350);
+        await Shot("w1-main", Main(), after: view => LayoutReport((FrameworkElement)view, "w1-main"));
         // The page switch: the weather icon's ink against its neighbours'.
         var usage = (FrameworkElement)Program.Field(_deck, "AIUsageButton")!;
         await Align("weather-page-switch", (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(System.Windows.Media.VisualTreeHelper.GetParent(usage)));
         var rain = Rain();
         await Shot("w2-rain", rain, after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
-        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", -3); });
+        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", -3); }, after: view => LayoutReport((FrameworkElement)view, "w3-warning"));
         await Shot("w15-earlier", Main(), before: view => Set(view, "_hourShift", -14));
         await Shot("w15-earlier-hover", Main(), before: view => Set(view, "_hourShift", -14), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(10));
         await Shot("w15-later", Main(), before: view => Set(view, "_hourShift", 12));
@@ -98,7 +98,8 @@ internal sealed partial class Renderer
         await Shot("w10-sparse", Sparse());
         await Shot("w10-sparse-details", Sparse(), WeatherPane.Details);
         await Shot("w10-sparse-days", Sparse(), WeatherPane.Days);
-        await Shot("w11-extreme", Extreme());
+        await Shot("w11-extreme", Extreme(), after: view => LayoutReport((FrameworkElement)view, "w11-extreme"));
+        File.WriteAllText(Path.Combine(output, "weather-layout.txt"), _layout.ToString());
         await Shot("w11-extreme-warning", Extreme(), before: view => Set(view, "_warning", 1));
         await Shot("w11-extreme-details", Extreme(), WeatherPane.Details);
         await Shot("w14-loading", null, fetching: true);
@@ -120,7 +121,7 @@ internal sealed partial class Renderer
         }
 
         // ---- Themes ----
-        await Open(760, 330);
+        await Open(760, 350);
         foreach (var theme in PanelThemes.BuiltIns)
         {
             _settings.PanelTheme = theme.Id;
@@ -231,6 +232,41 @@ internal sealed partial class Renderer
         Console.WriteLine("weather-w6-cities-menu");
         await Align("weather-w6-cities-menu", host, host);
         host.Child = null;
+    }
+
+    // Where the left column's parts lie, in DIPs from the panel's left edge (the page lies 16 in): the warning's box, the column's
+    // content, the line between the columns and the right column; the rain bars against the readings' line; the chart's size.
+    private readonly StringBuilder _layout = new();
+    private void LayoutReport(FrameworkElement view, string name)
+    {
+        view.UpdateLayout();
+        FrameworkElement? Find(DependencyObject parent, Func<FrameworkElement, bool> match)
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+            {
+                if (VisualTreeHelper.GetChild(parent, i) is not FrameworkElement child || !child.IsVisible) continue;
+                if (match(child)) return child;
+                if (Find(child, match) is { } found) return found;
+            }
+            return null;
+        }
+        Rect At(FrameworkElement element) { var r = element.TransformToAncestor(view).TransformBounds(new Rect(element.RenderSize)); r.Offset(16, 0); return r; }
+        string Name(FrameworkElement element) => System.Windows.Automation.AutomationProperties.GetName(element);
+        var column = Find(view, element => element is Grid { Width: > 0 } grid && Grid.GetColumn(grid) == 0 && grid.RowDefinitions.Count == 5);
+        var line = Find(view, element => element is Border && Grid.GetColumn(element) == 2 && element.Parent == view);
+        var pane = Find(view, element => Grid.GetColumn(element) == 4 && element.Parent == view);
+        var warning = column is null ? null : Find(column, element => element is Button { Content: Border { Height: 24 } });
+        var rain = Find(view, element => Name(element) is "未来两小时降水强度" or "Precipitation in the next two hours");
+        var readings = column is null ? null : Find(column, element => element is Border { BorderThickness.Top: 1 });
+        var chart = Find(view, element => Name(element) is "逐小时的气温与降水概率" or "Hourly temperature and chance of precipitation");
+        var text = new StringBuilder($"[{name}]");
+        if (column is not null) text.Append(CultureInfo.InvariantCulture, $" column {At(column).Left:0.##}..{At(column).Right:0.##} (width {column.ActualWidth:0.##})");
+        if (line is not null) text.Append(CultureInfo.InvariantCulture, $"; line at {At(line).Left:0.##}, {At(line).Left - At(column!).Right:0.##} after the column");
+        if (pane is not null && line is not null) text.Append(CultureInfo.InvariantCulture, $"; right column from {At(pane).Left:0.##}, {At(pane).Left - At(line).Right:0.##} after the line, {pane.ActualWidth:0.##} wide");
+        if (warning is not null) text.Append(CultureInfo.InvariantCulture, $"; warning box {At(warning).Left:0.##}..{At(warning).Right:0.##}");
+        if (rain is not null && readings is not null) text.Append(CultureInfo.InvariantCulture, $"; rain bars end {At(rain).Bottom:0.##}, readings' line {At(readings).Top:0.##}: {At(readings).Top - At(rain).Bottom:0.##} apart");
+        if (chart is not null) text.Append(CultureInfo.InvariantCulture, $"; chart {chart.ActualWidth:0.##} x {chart.ActualHeight:0.##}");
+        _layout.AppendLine(text.ToString());
     }
 
     // The collapsed part as each choice makes it, and the two alerts on the island, each on a capsule.

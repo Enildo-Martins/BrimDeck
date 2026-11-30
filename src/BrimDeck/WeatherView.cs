@@ -22,7 +22,8 @@ internal sealed partial class WeatherView : Grid
     // The page's margins in the panel: 16 at the sides, 14 at the bottom; its top is the header's row.
     public const double Side = 16, Bottom = 14;
     // The left column, its gap to the line included, and the right column's gap after the line.
-    private const double NowWidth = 252, NowGap = 20, PaneGap = 18;
+    // The left column 272 wide: its content 258 and 14 to the line; 14 from the line to the right column.
+    private const double NowWidth = 272, NowGap = 14, PaneGap = 14;
     internal static readonly TimeSpan AutoInterval = TimeSpan.FromMinutes(15);
     private static readonly TimeSpan RetryInterval = TimeSpan.FromMinutes(5);
 

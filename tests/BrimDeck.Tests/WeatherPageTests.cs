@@ -151,7 +151,15 @@ static class WeatherPageTests
     {
         var one = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":660,"WeatherHeight":360,"Weather":{"CitySources":{"auto":"openmeteo","city/x":"openmeteo"},"MutedWarningCities":["auto"],"CompactGlyph":false,"HeFengDailyLimit":10}}""");
         check("Weather settings: one source chosen for every place stays chosen; warnings muted for the location stay off; the old default size takes the new one",
-            one.Weather.Source == "openmeteo" && !one.Weather.Warnings && one.WeatherWidth == 760 && one.WeatherHeight == 330);
+            one.Weather.Source == "openmeteo" && !one.Weather.Warnings && one.WeatherWidth == 760 && one.WeatherHeight == 350);
+        var trial = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":760,"WeatherHeight":330,"Profiles":[{"Values":{"WeatherWidth":660,"WeatherHeight":360}}]}""");
+        check("Weather settings: the trial builds' default size takes the present one, in every profile",
+            trial.WeatherWidth == 760 && trial.WeatherHeight == 350 && trial.Profiles[0].Values?["WeatherHeight"]?.GetValue<double>() == 350);
+        var chosen = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherLayout":2,"WeatherWidth":760,"WeatherHeight":330}""");
+        check("Weather settings: once the file is marked, 760 x 330 is a size the user chose and stays", chosen.WeatherHeight == 330);
+        var partly = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherCities":[{"Name":"a","Latitude":1,"Longitude":1},{"Name":"b","Latitude":2,"Longitude":2}],"Weather":{"CitySources":{"city/a":"hefeng"}}}""");
+        check("Weather settings: a city without a source of its own was automatic, so one source set for another city is not everyone's",
+            partly.Weather.Source == WeatherSettings.AutoSource);
         var mixed = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":700,"WeatherHeight":360,"Weather":{"CitySources":{"auto":"openmeteo","city/x":"hefeng"},"MutedWarningCities":["city/x"]}}""");
         check("Weather settings: different sources go back to automatic; a chosen size is kept",
             mixed.Weather.Source == WeatherSettings.AutoSource && mixed.Weather.Warnings && mixed.WeatherWidth == 700);

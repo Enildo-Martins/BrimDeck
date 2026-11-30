@@ -65,7 +65,10 @@ public static class WeatherSummary
     // Whether an hour is wet: its weather is precipitation, or its chance of it is 60 % or more.
     public static bool Wet(HourPoint hour) => WeatherText.Precipitation(hour.Code) || hour.RainProb >= 60;
 
-    public static string Sentence(WeatherSnapshot s, DateTimeOffset now, TemperatureUnit unit)
+    public static string Sentence(WeatherSnapshot s, DateTimeOffset now, TemperatureUnit unit) => string.Join(Loc.T("", " "), Sentences(s, now, unit));
+
+    // The summary's sentences, the most pressing first, each whole: a page short of room shows the first ones only.
+    public static List<string> Sentences(WeatherSnapshot s, DateTimeOffset now, TemperatureUnit unit)
     {
         var parts = new List<string>();
         var hours = s.Hours.Select(hour => (Hour: hour, Time: WeatherText.Local(hour.Time))).Where(item => item.Time is not null).Select(item => (item.Hour, Time: item.Time!.Value)).ToList();
@@ -97,7 +100,7 @@ public static class WeatherSummary
             if (night is not null && yesterday is not null) parts.Add(Loc.T($"{night}，{yesterday}。", $"{Capital(night)}, {yesterday}."));
             else parts.Add(Loc.T((night ?? yesterday) + "。", Capital(night ?? yesterday!) + "."));
         }
-        return string.Join(Loc.T("", " "), parts);
+        return parts;
     }
 
     private static string Ended(string text) => text.EndsWith('。') || text.EndsWith('.') || text.EndsWith('！') || text.EndsWith('!') ? text : text + Loc.T("。", ".");

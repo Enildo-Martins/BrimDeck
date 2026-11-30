@@ -50,7 +50,8 @@ internal sealed partial class WeatherView
                 if (s.Current.ObservedAt is { } observed) note = Loc.T(WeatherText.Clock(observed.ToOffset(now.Offset).DateTime) + " 观测", "Observed " + WeatherText.Clock(observed.ToOffset(now.Offset).DateTime));
                 break;
             default:
-                content = Hours(s, now, width, Short ? body - 2 : body, out _);
+                // The chart leaves 16 under it (246 high at 760 x 350).
+                content = Hours(s, now, width, Short ? body - 2 : Math.Max(0, body - 16), out _);
                 title = _hoursTitle; note = _hoursNote;
                 break;
         }

@@ -221,7 +221,8 @@ internal sealed partial class WeatherView
         double X(double index) => (index + .5) * slot;
         bool small = height < 170;
         double icon = small ? 18 : 20;
-        double bandTop = icon + (small ? 8 : 20), baseline = height - (small ? 36 : 40);
+        // The bars' base line 42 above the foot (204 of 246): the hours under it at 6, the sun's marks at 24.
+        double bandTop = icon + (small ? 8 : 20), baseline = height - (small ? 36 : 42);
         double band = Math.Max(0, baseline - bandTop);
         var first = hours[0].Time;
         double At(DateTime time) => X((time - first).TotalHours);
