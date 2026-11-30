@@ -149,7 +149,6 @@ public partial class MainWindow : Window
         }) { Interval = TimeSpan.FromSeconds(1) };
         InitializeComponent();
         CompactRings.IsVisibleChanged += (_, _) => UpdateWeatherDemand();
-        Toolbar.SizeChanged += (_, _) => FitWeatherCityButton();
         Closed += (_, _) => { _liveWeather?.Release(CompactWeatherChanged); _liveWeather = null; ReleaseWeatherView(); };
         MenuDismissal.Attach(this);
         // Out of sight until the boot (or, without animations, until it has its place): the window shows before it is placed.
@@ -724,7 +723,7 @@ public partial class MainWindow : Window
         _grips?.InvalidateVisual();
         if (sameTheme) { Island.Pattern = Look.Texture(dpiScale: dpi) ?? Look.Scanlines(dpiScale: dpi); FitShadowCache(dpi); return; }
         Foreground = UI.Brush(Look.Primary);
-        _weatherView?.ApplyWeatherTheme(Look);
+        _weatherView?.Show(force: true);
         Look.Dress(Island, dpiScale: dpi);
         if (IslandShadow.Effect is System.Windows.Media.Effects.DropShadowEffect shadow) Look.Dress(shadow);
         // Pixel art draws the island's text unsmoothed, as on a pixel screen, and casts a stepped shadow.
@@ -1197,7 +1196,7 @@ public partial class MainWindow : Window
         else _surface.BeginAnimation(SolidColorBrush.ColorProperty, Timed(new ColorAnimation { To = tone, EasingFunction = easeInOut }, duration, tint), HandoffBehavior.SnapshotAndReplace);
         // The panel is rebuilt when data or settings change, never here: a rebuild on the first frame reads as a stall.
         if (expanded) { RefreshStatus(); UpdateMusicPosition(); }
-        else { RenderSyncButton(); RenderWeatherChrome(); }
+        else RenderSyncButton();
         UpdateMusicTimer();
         UpdateMonitorDemand();
         UpdateWeatherDemand();

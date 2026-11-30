@@ -16,7 +16,7 @@ namespace BrimDeck;
 
 public partial class MainWindow
 {
-    private static readonly DependencyProperty SuppressMusicToolTipsProperty = DependencyProperty.RegisterAttached(
+    internal static readonly DependencyProperty SuppressMusicToolTipsProperty = DependencyProperty.RegisterAttached(
         "SuppressMusicToolTips", typeof(bool), typeof(MainWindow), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
     static MainWindow()
     {

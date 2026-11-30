@@ -211,33 +211,6 @@
                     <Button x:Name="NoticeSearchButton" Style="{StaticResource PanelGlyphButton}" Width="28" Margin="0,0,4,0" VerticalAlignment="Center" Click="NoticeSearch_Click" Visibility="Collapsed">
                       <Viewbox Width="15" Height="15"><Canvas Width="24" Height="24"><Path Data="M 10.5,3.5 A 7,7 0 1 1 10.5,17.5 A 7,7 0 1 1 10.5,3.5 Z M 15.6,15.6 L 21,21" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/></Canvas></Viewbox>
                     </Button>
-                    <Button x:Name="WeatherCityButton" Style="{StaticResource PanelSourceButton}" Width="Auto" Padding="8,0" Margin="0,0,2,0" Click="WeatherCity_Click" Visibility="Collapsed">
-                      <Grid>
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <!-- The location pin is the shared Location glyph (WeatherMetaIcon), added in code so its path lives in one place. -->
-                        <Viewbox x:Name="WeatherCityPin" Width="11" Height="11" Margin="0,0,5,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="WeatherCityLabel" Grid.Column="1" FontFamily="{DynamicResource FontPanel}" FontSize="12"
-                                   Foreground="{Binding Foreground, ElementName=WeatherCityButton}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock Grid.Column="2" Text="&#xE96E;" FontFamily="{StaticResource FontIcon}" FontSize="12" Margin="5,1,0,-1"
-                                   Foreground="{Binding Foreground, ElementName=WeatherCityButton}" VerticalAlignment="Center"/>
-                      </Grid>
-                    </Button>
-                    <Button x:Name="WeatherRefreshButton" Style="{StaticResource PanelGlyphButton}" Visibility="Collapsed" Click="WeatherRefresh_Click" Margin="0,0,4,0" VerticalAlignment="Center">
-                      <Grid Width="24" Height="24">
-                      <!-- Countdown to the next automatic update: a static ring filled once a second, 12 o'clock, counterclockwise. -->
-                      <Path x:Name="WeatherRefreshTrack" Stroke="{DynamicResource PanelTrack}" StrokeThickness="1.2" Visibility="Collapsed">
-                        <Path.Data><EllipseGeometry Center="12,12" RadiusX="10" RadiusY="10"/></Path.Data>
-                      </Path>
-                      <Path x:Name="WeatherRefreshProgress" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.2"
-                            StrokeStartLineCap="Round" StrokeEndLineCap="Round" Visibility="Collapsed"/>
-                      <Viewbox x:Name="WeatherRefreshGlyph" Width="18" Height="18" HorizontalAlignment="Center" VerticalAlignment="Center"><Grid Width="24" Height="24">
-                        <Path x:Name="WeatherRefreshArrows" Data="M 3,11 A 9,9 0 0 1 18.4,5.6 L 21,8 M 21,3 L 21,8 L 16,8 M 21,13 A 9,9 0 0 1 5.6,18.4 L 3,16 M 3,21 L 3,16 L 8,16"
-                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.65" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round">
-                          <Path.RenderTransform><RotateTransform x:Name="WeatherRefreshRotation" CenterX="12" CenterY="12"/></Path.RenderTransform>
-                        </Path>
-                      </Grid></Viewbox>
-                      </Grid>
-                    </Button>
                   </StackPanel>
                   <Button x:Name="SettingsButton" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource PanelSettingsButton}" Content="&#xE713;" FontFamily="{StaticResource FontIconMdl2}" FontSize="16" Click="Settings_Click"/>
                 </Grid>

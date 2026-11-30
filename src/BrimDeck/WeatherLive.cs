@@ -5,7 +5,11 @@ using BrimDeck.Core;
 
 namespace BrimDeck;
 
-// All leases and timer callbacks run on the application dispatcher.
+// The background reading of the place the panel shows: the collapsed part's temperature, and the alerts (WeatherNotices), which need
+// fresh warnings and minutes while the weather page is not open. One per selection, shared by the panels that ask for it
+// (MainWindow.UpdateWeatherDemand). It asks only for the current conditions, the warnings and the minutes, through the same cache
+// and request gate as the page, every 10 minutes (QWeather) or 15 (Open-Meteo). All leases and timer callbacks run on the
+// application dispatcher.
 internal sealed class WeatherLive
 {
     internal sealed record Reading(string Name, double Temperature, double? Feels, int? Code, bool Day, DateTimeOffset At);
@@ -34,37 +38,6 @@ internal sealed class WeatherLive
 
     internal static void Located(City city) => _lastLocation = (city, DateTimeOffset.UtcNow);
 
-    // 收起态读数更新时通知预览重画；只读，不触发任何请求。
-    internal static event Action? PreviewChanged;
-
-    // 设置页的收起态预览只读这份缓存：城市与来源一致、且没过收起面板的过期线才可用。
-    // city 为空表示自动定位，用最近一次定位成功的城市比对；详情请求改写 _recent 不会串到别的城市。
-    internal static Reading? Preview(City? city, string source)
-    {
-        Restore();
-        if (_recent is not { } recent || recent.Source != source) return null;
-        var identity = city ?? _lastLocation?.City;
-        if (identity is null || recent.City != identity) return null;
-        var limit = TimeSpan.FromMinutes(source == "hefeng" ? 20 : 30);
-        return DateTimeOffset.UtcNow - recent.Value.At >= limit ? null : recent.Value;
-    }
-
-    internal static WeatherSnapshot ForDisplay(WeatherSnapshot snapshot)
-    {
-        if (_recent is not { } cached || WeatherData.CacheKey(cached.City, cached.Source) != snapshot.CityKey ||
-            cached.Value.At <= (snapshot.Current.ObservedAt ?? snapshot.FetchedAt) ||
-            DateTimeOffset.UtcNow - cached.Value.At >= TimeSpan.FromMinutes(cached.Source == "hefeng" ? 20 : 30))
-            return snapshot;
-        var display = snapshot.ShallowCopy();
-        display.Current = snapshot.Current.Copy();
-        display.Current.Temperature = cached.Value.Temperature;
-        display.Current.FeelsLike = cached.Value.Feels;
-        display.Current.Code = cached.Value.Code;
-        display.Current.IsDay = cached.Value.Day;
-        display.Current.ObservedAt = cached.Value.At;
-        return display;
-    }
-
     internal static void Wake()
     {
         foreach (var live in Active.Values)
@@ -77,7 +50,6 @@ internal sealed class WeatherLive
         var reading = new Reading(city.Brief, temp, snapshot.Current.FeelsLike, snapshot.WeatherCode, snapshot.IsDay, at);
         if (_recent is { } previous && previous.City == city && previous.Source == source && previous.Value.At > at) return;
         _recent = (city, source, reading);
-        PreviewChanged?.Invoke();
         foreach (var live in Active.Values.ToArray())
         {
             if (live.Key.Source != source || (live.Key.City ?? live._located) != city || live.Latest?.At >= at) continue;
@@ -96,7 +68,8 @@ internal sealed class WeatherLive
     private DateTimeOffset _next;
     internal Reading? Latest { get; private set; }
     internal TimeSpan Interval => TimeSpan.FromMinutes(_selection.Source == "hefeng" ? 10 : 15);
-    internal bool Stale => Latest is { } r && DateTimeOffset.UtcNow - r.At >= Interval * 2;
+    // The collapsed part shows nothing after two hours without a reading.
+    internal bool Stale => Latest is not { } r || DateTimeOffset.UtcNow - r.At >= TimeSpan.FromHours(2);
     internal Selection Key => _selection;
 
     private WeatherLive(Selection selection, Func<WeatherSettings> settings)
@@ -172,10 +145,22 @@ internal sealed class WeatherLive
             if (city is not null && source?.CanServe(city, settings) == true)
             {
                 var app = System.Windows.Application.Current as App;
-                bool warnings = app?.Settings.NoticesEnabled == true && settings.WarningsEnabled(_selection.City) && source.Info.Domains.Contains(WeatherDomain.Warning);
-                var part = await source.FetchAsync(city, settings, warnings ? [WeatherDomain.Current, WeatherDomain.Warning] : [WeatherDomain.Current], request.Token);
+                bool notices = app?.Settings.NoticesEnabled == true;
+                var need = new List<WeatherDomain> { WeatherDomain.Current };
+                if (notices && settings.Warnings && source.Info.Domains.Contains(WeatherDomain.Warning)) need.Add(WeatherDomain.Warning);
+                if (notices && settings.RainAlerts && source.Info.Domains.Contains(WeatherDomain.Minutely)) need.Add(WeatherDomain.Minutely);
+                var part = await source.FetchAsync(city, settings, need, request.Token);
                 request.Token.ThrowIfCancellationRequested();
-                if (app is not null && part?.Warnings is { } alerts) WeatherNotices.PostWarnings(app, city, _selection.City, alerts);
+                if (app is not null && part is not null)
+                {
+                    var view = new WeatherSnapshot
+                    {
+                        Name = city.Name, TimeZoneId = part.TimeZone ?? city.TimeZoneId ?? "", UtcOffsetMinutes = (int)Math.Round(Geo.UtcOffsetHours(city) * 60),
+                        Current = part.Current ?? new(), Minutes = [.. part.Minutes ?? []], MinuteSummary = part.MinuteSummary ?? "", Warnings = [.. part.Warnings ?? []]
+                    };
+                    if (part.Warnings is not null) view.Sources[nameof(WeatherDomain.Warning)] = source.Info.Name;
+                    WeatherNotices.Check(app, city, view);
+                }
                 if (part?.Current is { Temperature: double temp } current && double.IsFinite(temp))
                 {
                     var at = current.ObservedAt ?? now;
@@ -183,8 +168,7 @@ internal sealed class WeatherLive
                     {
                         Latest = new(city.Brief, temp, current.FeelsLike, current.Code, current.IsDay ?? true, at);
                         _recent = (city, _selection.Source, Latest);
-                        PreviewChanged?.Invoke();
-                        WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, _selection.Source, Latest, _selection.City is null ? _locatedAt : null)));
+                                        WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, _selection.Source, Latest, _selection.City is null ? _locatedAt : null)));
                     }
                     _next = now + Interval;
                 }

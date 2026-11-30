@@ -157,7 +157,8 @@ public static class WeatherCodes
         if (value.Contains("阵雪")) return 85;
         if (value.Contains("雪")) return 71;
         if (value.Contains("雾")) return 45;
-        if (value.Contains("霾") || value.Contains("浮尘") || value.Contains("扬沙") || value.Contains("沙尘")) return 45;
+        if (value.Contains("霾")) return 5;
+        if (value.Contains("浮尘") || value.Contains("扬沙") || value.Contains("沙尘")) return 7;
         if (value.Contains("阴")) return 3;
         if (value.Contains("多云")) return 2;
         if (value.Contains("晴")) return 0;
@@ -174,8 +175,9 @@ public static class WeatherCodes
         "399" => 61, "499" => 73, "400" or "408" => 71, "401" or "409" => 73, "402" or "410" or "403" => 75,
         // 404 雨夹雪 / 405 雨雪 / 406 阵雨夹雪是雨雪混合：并进 77（米雪）或 71（雪）都会把雨雪天气画成纯雪。
         "404" or "405" or "406" => 68, "407" => 85,
+        // 雾归 45；霾与沙尘不是 WMO 天气码的一档，借用地面观测的 05（霾）与 07（扬沙）区分，图标与名称随之不同。
         "500" or "501" or "509" or "510" or "514" or "515" => 45,
-        "502" or "511" or "512" or "513" => 45, "503" or "504" or "507" or "508" => 45,
+        "502" or "511" or "512" or "513" => 5, "503" or "504" or "507" or "508" => 7,
         "900" => 0, "901" => 0, "999" => 3, _ => 3
     };
 

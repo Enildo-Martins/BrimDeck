@@ -143,92 +143,53 @@ public sealed record City(string Name, double Latitude, double Longitude, string
 // Weather domains requested by the aggregator.
 public enum WeatherDomain { Current, Hourly, Daily, Minutely, Warning, Indices, Air, History }
 
-public enum WeatherMetric { Wind, Feels, Humidity, Gust, DewPoint, Celestial, Precip, Pressure, Aqi, Cloud, Visibility, Uv, Temp }
-// QWeather lifestyle index IDs are also stored in settings.json.
-public enum LifestyleIndex
-{
-    Sport = 1, CarWash = 2, Clothing = 3, Fishing = 4, Ultraviolet = 5, Travel = 6,
-    Pollen = 7, Comfort = 8, ColdRisk = 9, AirDispersion = 10, AirConditioning = 11,
-    Sunglasses = 12, Makeup = 13, DryingClothes = 14, Traffic = 15, SunProtection = 16
-}
-public sealed record LifestyleSlot(LifestyleIndex Type, bool Visible = true);
-public sealed record WeatherChip(WeatherMetric Metric, bool Visible = true);
+// Which of the right column's three views the weather page shows; the last one chosen is kept.
+public enum WeatherPane { Hours, Days, Details }
+// The temperature unit of the weather page and the collapsed part. Fahrenheit also shows pressure in inHg and distances in miles.
+public enum TemperatureUnit { Celsius, Fahrenheit }
+// How wind speed is written: the Beaufort scale ("东北 3 级"), or a speed.
+public enum WindUnit { Scale, Kmh, Ms, Mph }
 
-// Per-city source choices and QWeather credentials.
+// The weather settings (the settings page "天气"): the source, the units, the collapsed part and the two alerts.
+// Source: "auto" (QWeather once its host and key are filled in, else Open-Meteo), or one source's id.
 public sealed class WeatherSettings
 {
-    private static readonly WeatherMetric[] ChipMetrics = Enum.GetValues<WeatherMetric>().Where(metric => metric != WeatherMetric.Temp).ToArray();
-    private static readonly LifestyleIndex[] DefaultIndices =
-    [
-        LifestyleIndex.Clothing, LifestyleIndex.CarWash, LifestyleIndex.Ultraviolet, LifestyleIndex.Sport,
-        LifestyleIndex.ColdRisk, LifestyleIndex.AirDispersion, LifestyleIndex.Fishing, LifestyleIndex.Travel,
-        LifestyleIndex.Pollen, LifestyleIndex.Comfort, LifestyleIndex.AirConditioning, LifestyleIndex.Sunglasses,
-        LifestyleIndex.Makeup, LifestyleIndex.DryingClothes, LifestyleIndex.Traffic, LifestyleIndex.SunProtection
-    ];
-    public List<LifestyleSlot> LifestyleIndices { get; set; } = DefaultIndices.Select(type => new LifestyleSlot(type)).ToList();
-    public List<WeatherChip> Chips { get; set; } = ChipMetrics.Select(metric => new WeatherChip(metric)).ToList();
-    public Dictionary<string, string> CitySources { get; set; } = [];
-    public HashSet<string> MutedWarningCities { get; set; } = [];
-    public bool WarningsEnabled(City? city) => !MutedWarningCities.Contains(city?.StorageKey() ?? "auto");
-    public string SourceFor(City? city) => CitySources.GetValueOrDefault(city?.StorageKey() ?? "auto") ?? (HeFengKeyConfigured && HeFengHost.Trim().Length > 0 ? "hefeng" : "openmeteo");
-    public int HeFengDailyLimit { get; set; } = 1500;
-    public int HeFengMonthlyLimit { get; set; } = 50000;
-    // 「Key 是否已配置」只有一个来源：密钥存储本身。原来它是一个持久化布尔值，密钥另存 DPAPI，
-    // 两者一旦不同步（导入旧设置、恢复备份、档案接管、旧版本残留）就会矛盾：设置页手动测试能连通，
-    // 正式取数却因为这里为假把和风整个跳过，界面空白且没有任何提示。改成只读派生，无从失同步。
+    public const string AutoSource = "auto";
+    public string Source { get; set; } = AutoSource;
+    // Whether the current location is offered in the city menu and shown when no saved city is chosen.
+    public bool UseLocation { get; set; } = true;
+    // The first-use hint (location estimated from the network address) was answered; it does not show again.
+    public bool LocationChosen { get; set; }
+    public TemperatureUnit Temperature { get; set; }
+    public WindUnit Wind { get; set; }
+    public WeatherPane Pane { get; set; }
+    public bool Warnings { get; set; } = true;
+    public bool RainAlerts { get; set; } = true;
+    // The collapsed part: the icon and the temperature always; the place (its last level) and the condition when switched on;
+    // the temperature as measured or as it feels.
+    public bool CompactCity { get; set; }
+    public bool CompactCondition { get; set; }
+    public bool CompactFeelsLike { get; set; }
+    // 「Key 是否已配置」只有一个来源：密钥存储本身，不另存布尔值，避免两者失同步。
     [JsonIgnore]
     public bool HeFengKeyConfigured => WeatherSecrets.HasKey;
     public string HeFengHost { get; set; } = "";
-    public bool CompactCity { get; set; }
-    public bool CompactGlyph { get; set; } = true;
-    public bool CompactCondition { get; set; }
-    public bool CompactTemperature { get; set; } = true;
-    public bool CompactFeelsLike { get; set; }
-    // Keep each six-slot row intact. A disabled slot can receive an overflow chip
-    // from the other row when their visible counts differ by at least three.
-    public List<WeatherChip>[] ChipRows(int columns)
+    [JsonIgnore]
+    public bool HeFengReady => HeFengKeyConfigured && HeFengHost.Trim().Length > 0;
+    // The source used for every city: the chosen one, or by Auto QWeather when it is filled in, else Open-Meteo.
+    public string SourceFor(City? city) => Source switch
     {
-        var rows = Chips.Chunk(6).Select(row => row.ToList()).ToArray();
-        int Count(int row) => Math.Min(columns, rows[row].Count(chip => chip.Visible));
-        while (Math.Abs(Count(0) - Count(1)) >= 3)
-        {
-            int from = Count(0) > Count(1) ? 0 : 1;
-            var donor = rows[from];
-            var receiver = rows[1 - from];
-            var enabled = donor.Where(chip => chip.Visible).ToArray();
-            var moving = enabled[Math.Min(columns, enabled.Length - 1)];
-            var empty = receiver.First(chip => !chip.Visible);
-            donor[donor.IndexOf(moving)] = empty;
-            receiver.Remove(empty);
-            receiver.Add(moving);
-        }
-        return rows;
-    }
-
-    public WeatherSettings Copy() => new()
-    {
-        Chips = [.. Chips],
-        LifestyleIndices = [.. LifestyleIndices ?? []],
-        CitySources = new(CitySources ?? []),
-        MutedWarningCities = new(MutedWarningCities ?? []),
-        HeFengDailyLimit = HeFengDailyLimit,
-        HeFengMonthlyLimit = HeFengMonthlyLimit,
-        HeFengHost = HeFengHost ?? "",
-        CompactCity = CompactCity,
-        CompactGlyph = CompactGlyph,
-        CompactCondition = CompactCondition,
-        CompactTemperature = CompactTemperature,
-        CompactFeelsLike = CompactFeelsLike
+        "hefeng" or "openmeteo" => Source,
+        _ => HeFengReady ? "hefeng" : "openmeteo"
     };
+
+    public WeatherSettings Copy() => (WeatherSettings)MemberwiseClone();
     public void Normalize()
     {
-        LifestyleIndices = (LifestyleIndices ?? []).Where(slot => slot is not null && Enum.IsDefined(slot.Type))
-            .Concat(DefaultIndices.Select(type => new LifestyleSlot(type))).DistinctBy(slot => slot.Type).ToList();
-        Chips = (Chips ?? []).Where(chip => chip is not null && ChipMetrics.Contains(chip.Metric))
-            .Concat(ChipMetrics.Select(metric => new WeatherChip(metric))).DistinctBy(chip => chip.Metric).ToList();
-        MutedWarningCities ??= [];
-        CitySources = (CitySources ?? []).Where(pair => pair.Value is "hefeng" or "openmeteo")
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        Source = Source is "hefeng" or "openmeteo" ? Source : AutoSource;
+        if (!Enum.IsDefined(Temperature)) Temperature = TemperatureUnit.Celsius;
+        if (!Enum.IsDefined(Wind)) Wind = WindUnit.Scale;
+        if (!Enum.IsDefined(Pane)) Pane = WeatherPane.Hours;
         HeFengHost = (HeFengHost ?? "").Trim();
     }
 }
@@ -929,10 +890,11 @@ public sealed class DeckSettings
     public bool MonitorPower { get; set; } = true;
     // The maximum number of saved cities. Kept as one constant so the settings page and Normalize enforce the same limit.
     public const int MaxWeatherCities = 10;
-    // The weather page: the forecast for the chosen city or automatic location (WeatherData); it fetches only while it shows.
+    // The weather page: the forecast for the chosen city or the current location (WeatherData). While it does not show, WeatherLive
+    // keeps the collapsed part's reading and the alerts up to date.
     public bool WeatherPage { get; set; } = true;
-    public double WeatherWidth { get; set; } = 660;
-    public double WeatherHeight { get; set; } = 360;
+    public double WeatherWidth { get; set; } = 760;
+    public double WeatherHeight { get; set; } = 330;
     // Cities, the selected city and the per-domain source schedule are ordinary settings, saved in settings.json like every
     // other settings page. WeatherData keeps only downloaded snapshots under weather/snapshot/.
     public List<City> WeatherCities { get; set; } = [];
@@ -1488,6 +1450,8 @@ public sealed class DeckSettings
         // 被过滤或超限截断的选中项回退到自动定位，绝不滑到相邻城市。
         WeatherSelected = selectedAt >= 0 && selectedAt < WeatherCities.Count ? selectedAt : -1;
         Weather ??= new(); Weather.Normalize();
+        // Without the current location the page shows a saved city: the first one when none is chosen.
+        if (!Weather.UseLocation && WeatherSelected < 0 && WeatherCities.Count > 0) WeatherSelected = 0;
         NoticeWslDistros = (NoticeWslDistros ?? []).Where(name => name is not null).Select(name => name.Trim()).Where(NoticeIntake.IsDistroName).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         NoticeStaySeconds = Math.Clamp(NoticeStaySeconds, MinNoticeStay, MaxNoticeStay);
         NoticeStyles ??= new();

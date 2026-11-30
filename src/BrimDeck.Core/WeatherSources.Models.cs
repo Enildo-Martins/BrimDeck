@@ -10,13 +10,16 @@ public sealed class MinutePoint
     public int SpanMinutes { get; set; }
 }
 
-// 气象预警：一条预警的标题、正文、等级与类型
+// 气象预警：一条预警的标题、正文、等级与类型。Level 是和风的颜色代码（blue、yellow、orange、red 等），
+// 没有颜色时是严重程度（minor、moderate、severe、extreme）；Instruction 是防御指引，IssuedAt 是发布时间，来源没给时为空。
 public sealed class WarningItem
 {
     public string Title { get; set; } = "";
     public string Text { get; set; } = "";
     public string Level { get; set; } = "";
     public string Type { get; set; } = "";
+    public string Instruction { get; set; } = "";
+    public DateTimeOffset? IssuedAt { get; set; }
     // 和风 expireTime：到点即失效；来源没给（null）时按仍有效处理。
     public DateTimeOffset? ExpireTime { get; set; }
 }
@@ -188,6 +191,9 @@ public sealed class WeatherSnapshot
     public CurrentPart Current {get;set;} = new();
     public AirPart? Air {get;set;}
     public HourPoint[] Hours {get;set;}=[];
+    // 今天已经过去的小时（当地 0 时到当前整点之前）：来源不提供过去的逐小时数据，取本机记下的逐小时历史（WeatherHourHistory）；
+    // 没有记录的小时不列出。
+    public HourPoint[] Earlier {get;set;}=[];
     public DayPoint[] Days {get;set;}=[];
     public MinutePoint[] Minutes {get;set;}=[];
     public string MinuteSummary {get;set;}="";

@@ -5,7 +5,7 @@ using BrimDeck.Core;
 namespace BrimDeck.Core;
 
 // 和风天气：需要用户自己的 Key/Host。v1 覆盖实况、逐时、每日（含日月与晨昏蒙影）与空气；
-// v7 补充分钟降水、官方预警与生活指数；时光机补过去 10 天。选定它时只读它的返回，缺项显示 "-"。
+// v7 补充分钟降水、官方预警与生活指数；时光机补昨天（摘要比较用）。选定它时只读它的返回，缺项显示 "-"。
 public sealed class HeFengSource : IWeatherSource
 {
     public const string Id = "hefeng";
@@ -155,7 +155,7 @@ public sealed class HeFengSource : IWeatherSource
     // Key 走 X-QW-Api-Key 请求头：比放在查询字符串里安全，也避免同时使用两种认证方式。
     // 实测请求并回报探针状态，与通用传输层的 SendAsync 区分开。
     private static Task<HttpResult> RequestAsync(Context context, string url, CancellationToken token)
-        => WeatherHttp.GetAsync("hefeng", url, token, request => request.Headers.TryAddWithoutValidation("X-QW-Api-Key", context.Key), limits: context.Settings);
+        => WeatherHttp.GetAsync("hefeng", url, token, request => request.Headers.TryAddWithoutValidation("X-QW-Api-Key", context.Key));
 
     private static async Task<string?> FetchRawAsync(Context context, string url, CancellationToken token, bool probe = false)
     {
@@ -178,9 +178,10 @@ public sealed class HeFengSource : IWeatherSource
         if (id is null) return null;
         // 按城市当地日期回溯：跨时区时用本机日期会整体错一天。
         var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(Geo.UtcOffsetHours(context.City))).Date;
-        // 并发 4 路：冷启动要补 10 天，但不该把 10 个请求同时砸出去。
+        // 并发上限仍为 4 路。
         using var gate = new SemaphoreSlim(4);
-        var days = await Task.WhenAll(Enumerable.Range(1, 10).Select(async offset =>
+        // 只取昨天：页面不再显示历史天气，摘要只用昨天的最高温比较。
+        var days = await Task.WhenAll(Enumerable.Range(1, 1).Select(async offset =>
         {
             string stamp = today.AddDays(-offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             // 历史是定稿数据：昨天那条还可能被再分析修订，留 24 小时；更早的日期基本不再变，留 7 天。
@@ -645,6 +646,9 @@ public sealed class HeFengSource : IWeatherSource
                     Text = Json.Text(item, "description") ?? "",
                     Level = level,
                     Type = type,
+                    Instruction = Json.Text(item, "instruction") ?? "",
+                    IssuedAt = Json.Text(item, "issuedTime") is { } issued
+                        && DateTimeOffset.TryParse(issued, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null,
                     ExpireTime = Json.Text(item, "expireTime") is { } expiry
                         && DateTimeOffset.TryParse(expiry, CultureInfo.InvariantCulture, DateTimeStyles.None, out var expires) ? expires : null
                 });

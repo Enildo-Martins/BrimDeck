@@ -34,7 +34,6 @@ internal static class WeatherData
     private static readonly Dictionary<string,DateTimeOffset> Written=new(StringComparer.Ordinal);
     private static readonly Dictionary<string, WeatherSnapshot> Snapshots = new(StringComparer.Ordinal);
     private static string _autoKey = "";
-    internal static event Action? SnapshotChanged;
     private static int _started;
     // 进程内只做一次：清理过期缓存条目、恢复当日请求计数。
     private static void Start()
@@ -109,7 +108,6 @@ internal static class WeatherData
             }
         }
         RequestGate.Flush();
-        SnapshotChanged?.Invoke();
     }
     // 城市搜索：配置了和风 Key/Host 就只用和风 GeoAPI——能精确命中区县（搜「洪山区」得「洪山区 · 武汉市 · 湖北省」），
     // 返回的 LocationID 与和风时光机同源。请求失败不退回 Open-Meteo，避免同一次搜索混用两套层级和精度。
@@ -124,7 +122,7 @@ internal static class WeatherData
             string plain = new(raw.Where(ch => ch is not ('\'' or '’')).ToArray());
             if (plain.Length > 0 && plain != raw) attempts.Insert(0, plain);
         }
-        if (WeatherSecrets.Key.Length > 0 && settings.HeFengHost.Trim().Length > 0)
+        if (settings.HeFengReady)
         {
             bool failed = false;
             foreach (var attempt in attempts)
@@ -163,7 +161,7 @@ internal static class WeatherData
         // 不该把城市搜索一起停掉——否则用户搜新词会全部落空，看起来像搜索坏了。
         // 超时 8 秒：搜索是交互操作，不该让输入框等满 20 秒。
         var result = await WeatherHttp.GetAsync(HeFengSource.GeoId, $"{host}/geo/v2/city/lookup?location={Uri.EscapeDataString(query)}&number=10&lang={lang}", token,
-            request => request.Headers.TryAddWithoutValidation("X-QW-Api-Key", WeatherSecrets.Key), 8, settings);
+            request => request.Headers.TryAddWithoutValidation("X-QW-Api-Key", WeatherSecrets.Key), 8);
         if (result.Body is { Length: > 0 } raw)
         {
             using var probe = JsonDocument.Parse(raw);
@@ -196,11 +194,24 @@ internal static class WeatherData
     // 2) 系统只给出 IP 级结果（来源是 IP 或误差 > 2 km）→ 反查只取城市与省两级；
     // 3) 拿不到系统坐标：才退回 IP 定位（城市级），名字和坐标都来自 IP。
     // 系统定位与是否配置和风无关：没 Key 时坐标照样要拿，只是名字只能靠 IP 或 Open-Meteo 补。
+    // How the last location was found: by Windows (its own position) or from the network address only.
+    internal static bool LocatedByWindows { get; private set; }
+    // Whether a location was found since BrimDeck started (LocatedByWindows says nothing before).
+    internal static bool Located { get; private set; }
     internal static async Task<City?> LocateAsync(WeatherSettings settings, CancellationToken token)
     {
-        bool hefeng=WeatherSecrets.Key.Length>0&&settings.HeFengHost.Trim().Length>0;
+        var city = await LocateCoreAsync(settings, token);
+        if (city is not null) Located = true;
+        LocatedByWindows = city is not null && _lastFix is { } fix && fix.Source != Windows.Devices.Geolocation.PositionSource.IPAddress && Math.Abs(fix.Latitude - city.Latitude) < 1e-9 && Math.Abs(fix.Longitude - city.Longitude) < 1e-9;
+        return city;
+    }
+    private static WindowsLocation.Fix? _lastFix;
+    private static async Task<City?> LocateCoreAsync(WeatherSettings settings, CancellationToken token)
+    {
+        bool hefeng=settings.HeFengReady;
         WindowsLocation.Fix? fix=null;
-        try { fix=await WindowsLocation.PositionAsync(token); }
+        _lastFix=null;
+        try { fix=await WindowsLocation.PositionAsync(token); _lastFix=fix; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch { }
         // 系统坐标独立成城市，反查或 IP 失败时还能用它取数，只是名字退回「当前位置」。
@@ -300,22 +311,30 @@ internal static class WeatherData
             };
         } catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; } catch { return FromFix(); }
     }
-    // 天气聚合入口：当前、24 小时、24 天（历史 10 + 今天 + 未来 13）、日升日落与空气质量由 WeatherAggregator 统一拼装。
-    // 历史单独一轮，progress 让界面先画不含历史的版本，历史到了再用返回值整体替换。
+    // 天气聚合入口：当前、逐时、逐日（含昨天）、日升日落与空气质量由 WeatherAggregator 统一拼装。
+    // Fresh：这一次取到了新数据；为 false 时返回的是同城上次成功的快照（或空快照），界面据此显示“更新失败”。
+    // 这一轮全部退回过期缓存时也算失败，快照的 FetchedAt 改为那份缓存的时间。
     internal static string CacheKey(City city, string sourceId) => WeatherKeys.CacheKey(city, sourceId);
-    internal static async Task<WeatherSnapshot> CurrentAsync(City city, WeatherSettings schedule, string sourceId, CancellationToken token, City? warningSelection, Action<WeatherSnapshot>? progress = null)
+    internal static async Task<(WeatherSnapshot Snapshot, bool Fresh)> CurrentAsync(City city, WeatherSettings schedule, string sourceId, CancellationToken token, Action<WeatherSnapshot>? progress = null)
     {
-        var snapshot = await WeatherAggregator.FetchAsync(city, schedule, sourceId, token, progress is null ? null : partial =>
-        {
-            token.ThrowIfCancellationRequested();
-            WeatherLive.FromDetails(city, sourceId, partial);
-            progress(partial);
-        });
+        WeatherSnapshot snapshot;
+        WeatherCache.Outcome outcome;
+        using (WeatherCache.Watch(out outcome))
+            snapshot = await WeatherAggregator.FetchAsync(city, schedule, sourceId, token, progress is null ? null : partial =>
+            {
+                token.ThrowIfCancellationRequested();
+                WeatherLive.FromDetails(city, sourceId, partial);
+                progress(partial);
+            });
         token.ThrowIfCancellationRequested();
-        if (System.Windows.Application.Current is App app && snapshot.Sources.ContainsKey(nameof(WeatherDomain.Warning)))
-            WeatherNotices.PostWarnings(app, city, warningSelection, snapshot.Warnings);
-        WeatherLive.FromDetails(city, sourceId, snapshot);
-        if (HasWeather(snapshot)) return snapshot;
+        if (System.Windows.Application.Current is App app) WeatherNotices.Check(app, city, snapshot);
+        bool fresh = HasWeather(snapshot) && !outcome.Failed;
+        if (HasWeather(snapshot))
+        {
+            if (!fresh && outcome.OutdatedAt is { } at) snapshot.FetchedAt = at.ToLocalTime();
+            if (fresh) WeatherLive.FromDetails(city, sourceId, snapshot);
+            return (snapshot, fresh);
+        }
         // 预警返回有效空列表也是成功，但不能因此把同城上次成功的实况/预报当成缺测覆盖掉。
         if (TryReadSnapshot(CacheKey(city, sourceId), out var cached))
         {
@@ -327,9 +346,9 @@ internal static class WeatherData
                 cached.Sources = new Dictionary<string, string>(cached.Sources, StringComparer.Ordinal);
                 foreach (var (domain, source) in snapshot.Sources) cached.Sources[domain] = source;
             }
-            return cached;
+            return (cached, false);
         }
-        return snapshot;
+        return (snapshot, false);
     }
 
     // 只有天气相关域的成功才算一次可用取数；只有预警/指数成功时回退同城缓存的天气。

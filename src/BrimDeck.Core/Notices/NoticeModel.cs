@@ -93,8 +93,12 @@ public sealed record NoticeInput
     public NoticeAlign? Align { get; init; }
     // Where a plain notice shows (NoticeMessage.Slot); null is the whole island.
     public NoticeSlot? Slot { get; init; }
-    // "#RRGGBB" for the backlight of a notice that stays until handled; null takes the category's or the setting's.
+    // "#RRGGBB" for the backlight of a notice that stays until handled; null takes the category's or the setting's. A notice of
+    // BrimDeck's own (Internal) uses it for level 2 as well (the weather's alerts).
     public string? Glow { get; init; }
+    // The color of the title on the island: a theme color key ("accent", "caution", "danger") or "#RRGGBB" (made readable); null is
+    // the primary text color. Only BrimDeck's own notices set it (the weather's alerts).
+    public string? Ink { get; init; }
     // A second line beside the source's name.
     public string Context { get; init; } = "";
     public bool HideIcon { get; init; }
@@ -160,6 +164,7 @@ public sealed class Notice
     public NoticeAlign? Align { get; set; }
     public NoticeSlot? Slot { get; set; }
     public string? Glow { get; set; }
+    public string? Ink { get; set; }
     public string Context { get; set; } = "";
     public bool HideIcon { get; set; }
     // NoticeInput.Unlisted, Awaited and Timeout. None of them outlives BrimDeck: an unlisted notice is never saved, and after a

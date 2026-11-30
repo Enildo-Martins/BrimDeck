@@ -327,7 +327,7 @@ public sealed class NoticeHub
     // What a sender gave beside the words (NoticeInput.Slot and the fields after it), taken with every message.
     private static void Extras(Notice notice, NoticeInput input)
     {
-        notice.Slot = input.Slot; notice.Glow = input.Glow; notice.Context = input.Context; notice.HideIcon = input.HideIcon;
+        notice.Slot = input.Slot; notice.Glow = input.Glow; notice.Ink = input.Ink; notice.Context = input.Context; notice.HideIcon = input.HideIcon;
         notice.Awaited = input.Awaited; notice.Timeout = input.Timeout;
         notice.Questions = input.Questions; notice.Code = input.Code;
         // An update whose toast could not be read keeps the link it had.

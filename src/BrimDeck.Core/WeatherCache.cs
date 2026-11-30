@@ -103,6 +103,38 @@ public static class WeatherCache
     {
         public void Dispose() => Bypass.Value = saved;
     }
+    // What one refresh got: how many entries were new or still in date, and how many fell back to an outdated copy, with the newest
+    // such copy's time. Watch makes one for the calling flow; the sources' parallel requests share it.
+    public sealed class Outcome
+    {
+        private int _current, _outdated;
+        private long _outdatedAt;
+        public int Current => _current;
+        public int Outdated => _outdated;
+        public DateTimeOffset? OutdatedAt => _outdated == 0 ? null : new DateTimeOffset(Interlocked.Read(ref _outdatedAt), TimeSpan.Zero);
+        // Nothing new: every entry asked for fell back to an outdated copy.
+        public bool Failed => _outdated > 0 && _current == 0;
+        internal void Hit() => Interlocked.Increment(ref _current);
+        internal void Fallback(DateTimeOffset at)
+        {
+            Interlocked.Increment(ref _outdated);
+            long ticks = at.UtcTicks, seen;
+            while ((seen = Interlocked.Read(ref _outdatedAt)) < ticks && Interlocked.CompareExchange(ref _outdatedAt, ticks, seen) != seen) { }
+        }
+    }
+    private static readonly AsyncLocal<Outcome?> Watching = new();
+    public static IDisposable Watch(out Outcome outcome)
+    {
+        var saved = Watching.Value;
+        outcome = new Outcome();
+        Watching.Value = outcome;
+        return new WatchScope(saved);
+    }
+    private sealed class WatchScope(Outcome? saved) : IDisposable
+    {
+        public void Dispose() => Watching.Value = saved;
+    }
+
     private static readonly JsonSerializerOptions Json = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -115,7 +147,7 @@ public static class WeatherCache
     {
         string id = ns + "/" + key;
         bool freshOnly = Bypass.Value > 0;
-        if (!freshOnly && TryLookup<T>(id, ns, key, out var value, out var at) && DateTimeOffset.Now - at < ttl) return value;
+        if (!freshOnly && TryLookup<T>(id, ns, key, out var value, out var at) && DateTimeOffset.Now - at < ttl) { Watching.Value?.Hit(); return value; }
         PendingKey pending;
         int observed;
         lock (Pending)
@@ -130,9 +162,9 @@ public static class WeatherCache
         {
             await pending.Gate.WaitAsync(token);
             entered = true;
-            if (freshOnly && observed != pending.Writes && pending.Latest is T shared) return shared;
+            if (freshOnly && observed != pending.Writes && pending.Latest is T shared) { Watching.Value?.Hit(); return shared; }
             // 排队期间前一个请求可能已经写好，命中就不必再发一次。
-            if (!freshOnly && TryLookup<T>(id, ns, key, out value, out at) && DateTimeOffset.Now - at < ttl) return value;
+            if (!freshOnly && TryLookup<T>(id, ns, key, out value, out at) && DateTimeOffset.Now - at < ttl) { Watching.Value?.Hit(); return value; }
             // 委托解析响应抛 JsonException 时同样回退过期缓存，而不是把异常直接抛给调用方。
             T? fresh;
             try { fresh = await fetch(token); }
@@ -141,9 +173,11 @@ public static class WeatherCache
             {
                 Store(id, ns, key, fresh);
                 lock (Pending) { pending.Latest = fresh; pending.Writes++; }
+                Watching.Value?.Hit();
                 return fresh;
             }
-            return allowStale && TryLookup<T>(id, ns, key, out var stale, out _) ? stale : null;
+            if (allowStale && TryLookup<T>(id, ns, key, out var stale, out var staleAt)) { Watching.Value?.Fallback(staleAt); return stale; }
+            return null;
         }
         finally
         {

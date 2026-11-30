@@ -221,7 +221,7 @@ public static class WeatherAggregator
             }
         }
 
-        // 逐时窗口固定以「当前整点」为起点、共 24 条：当前 + 未来 23 小时。
+        // 逐时窗口以「当前整点」为起点：当前 + 未来 23 小时，来源给到更远时最多 48 条。
         // 过去的小时不展示（各预报源都拿不到，不联网补、不冒充预报）。当前小时和风要到下一整点才给，
         // 优先用本地历史兜底：每次成功刷新都把当时的整点数据存进 weather/hour-history，
         // 同一小时内的后续刷新就能用上实测；本地也没有就留空（null），界面隐藏数值。
@@ -250,12 +250,19 @@ public static class WeatherAggregator
                 if (air.HourAqi.TryGetValue(hour.Time, out var aqi)) hour.Aqi = aqi;
         if (recordHours && used.ContainsKey(WeatherDomain.Hourly))
             WeatherHourHistory.Record(historyKey, hours.Values);
-        var hourList = Enumerable.Range(0, 24).Select(offset =>
+        // 至少 24 条（当前 + 23 小时）；来源给到更远时延长到 48 条，末尾没有数据的小时不留。
+        var hourList = Enumerable.Range(0, 48).Select(offset =>
         {
             var instant = anchor.AddHours(offset);
             string time = HourKey(instant.ToOffset(ClockOffset(zone, city, instant)));
             return hours.GetValueOrDefault(time) ?? new HourPoint { Time = time };
-        }).ToArray();
+        }).ToList();
+        while (hourList.Count > 24 && !hourList[^1].HasData()) hourList.RemoveAt(hourList.Count - 1);
+        // 今天已经过去的小时：当地 0 时起、当前整点之前，有数据的才列出。
+        var localStart = anchor.ToOffset(ClockOffset(zone, city, anchor));
+        string midnight = new DateTimeOffset(localStart.Year, localStart.Month, localStart.Day, 0, 0, 0, localStart.Offset).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+        var earlier = hours.Values.Where(hour => string.CompareOrdinal(hour.Time, midnight) >= 0 && string.CompareOrdinal(hour.Time, hourList[0].Time) < 0 && hour.HasData())
+            .OrderBy(hour => hour.Time, StringComparer.Ordinal).ToArray();
         // 没有夜间分段的来源（Open-Meteo 等）从逐时窗口当晚 18–23 点补一个夜间天气码，
         foreach (var (date, point) in dayMap)
         {
@@ -285,7 +292,8 @@ public static class WeatherAggregator
             // 结构化对象直接赋值：来源层的 nullable 契约原样带进快照，不再拍平成哨兵数组。
             Current = current,
             Air = air,
-            Hours = hourList,
+            Hours = [.. hourList],
+            Earlier = earlier,
             Days = dates.Select(date => dayMap[WeatherClock.DateKey(date)]).ToArray(),
             Minutes = minutes.OrderBy(m => m.Time, StringComparer.Ordinal).ToArray(),
             MinuteSummary = minuteSummary ?? "",

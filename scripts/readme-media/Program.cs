@@ -235,6 +235,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("clock-dates")) await ClockDatesScene();
             if (scenes.Contains("clock-settings")) await ClockSettingsScene();
             if (scenes.Contains("agenda")) await AgendaScene();
+            // The weather page in each of its states, sizes and themes, the collapsed part, the alerts and the settings; for checking.
+            if (scenes.Contains("weather")) await WeatherScene();
             // The collapsed row with the planner part in each of its states; for checking.
             if (scenes.Contains("agenda-strip")) await AgendaStripScene();
             // Memory and the drives showing what is in use and what is free, expanded and collapsed, and the option; for checking.
@@ -442,6 +444,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             MusicTrackNotice = false, QuotaAlerts = true, UsageAutoSync = true, MusicText = CompactMusicText.None,
             // The file transfer's count joins the collapsed row only in the image that is about it (DevicesScene).
             NotchTransfer = false, CapsuleTransfer = false,
+            // The weather is never fetched here: neither the collapsed part nor the alerts read it in the background.
+            NotchWeather = false, CapsuleWeather = false, Weather = new() { Warnings = false, RainAlerts = false },
             // Off by default; the monitor page's image shows them.
             MonitorTemperatures = true,
             Apps =

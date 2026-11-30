@@ -476,6 +476,8 @@ internal sealed partial class IslandNotice : Window
         // For level 3 the notice's own (its sender's color, or the one of a warning, an error or a success) comes before the
         // level's style, unless the application has its own looks.
         if (_item.Level == NoticeLevel.Persistent && !OwnLooks(_item) && Notice is { } own && NoticeTones.Glow(own) is { } tone && ColorConverter.ConvertFromString(tone) is Color toned) return toned;
+        // BrimDeck's own notices that name a backlight (the weather's alerts) keep it at level 2 too.
+        if (_item.Level == NoticeLevel.Glow && !OwnLooks(_item) && Notice is { Origin: NoticeOrigin.Internal, Glow: { Length: > 0 } glow } && ColorConverter.ConvertFromString(glow) is Color lit) return lit;
         if (_item is not { Style.Color: { Length: > 0 } chosen }) return GlowColor;
         if (chosen == NoticeStyle.AppColor)
             return Notice is { } notice ? _look.AppColor(Center.Icons.AccentFor(notice, Settings.NoticeRule(notice.AppKey))) : GlowColor;
@@ -1025,6 +1027,14 @@ internal sealed partial class IslandNotice : Window
 
     private TextBlock? _announced;
 
+    // The title's color: a notice of BrimDeck's own may name one (NoticeInput.Ink), as a theme key or a color made readable.
+    private string TitleInk()
+    {
+        if (_look.HighContrast || Notice is not { Origin: NoticeOrigin.Internal, Ink: { Length: > 0 } ink }) return _look.Primary;
+        if (ink.StartsWith('#')) return PanelTheme.Readable(ink, PanelThemes.TextContrast);
+        try { return PanelTheme.Hex(ink); } catch (KeyNotFoundException) { return _look.Primary; }
+    }
+
     // Where the icon and the words sit when they fit: the sender's choice for this notice, else in the middle.
     private NoticeAlign Align => Notice?.Align ?? NoticeAlign.Center;
 
@@ -1059,7 +1069,7 @@ internal sealed partial class IslandNotice : Window
         Canvas.SetTop(icon, (_island.Height - plate) / 2);
         _content.Children.Add(icon);
         var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 12.5 * scale, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
-        line.Inlines.Add(new Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(_look.Primary) });
+        line.Inlines.Add(new Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(TitleInk()) });
         if (summary.Length > 0) line.Inlines.Add(new Run("  " + summary) { Foreground = UI.Brush(_look.Secondary), FontSize = 12 * scale });
         Directed(line, title + summary);
         var (said, saidSummary) = Settings.CodesHidden ? Texts(spoken: true) : (title, summary);
