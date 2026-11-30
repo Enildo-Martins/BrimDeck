@@ -70,8 +70,8 @@ internal sealed class WeatherLive
     // How often it reads, by the memory mode: smooth every 10 minutes (QWeather) or 15 (Open-Meteo), balanced every 15, saver every
     // 30; it locates every hour, every two in the saver mode.
     private static MemoryMode Mode => (System.Windows.Application.Current as App)?.Settings.MemoryMode ?? MemoryMode.Balanced;
-    internal TimeSpan Interval => TimeSpan.FromMinutes(Mode switch { MemoryMode.Smooth => _selection.Source == "hefeng" ? 10 : 15, MemoryMode.Saver => 30, _ => 15 });
-    private static TimeSpan LocateEvery => TimeSpan.FromHours(Mode == MemoryMode.Saver ? 2 : 1);
+    internal TimeSpan Interval => WeatherPlan.Interval(Mode, _selection.Source);
+    private static TimeSpan LocateEvery => WeatherPlan.LocateEvery(Mode);
     // The collapsed part shows nothing after two hours without a reading.
     internal bool Stale => Latest is not { } r || DateTimeOffset.UtcNow - r.At >= TimeSpan.FromHours(2);
     internal Selection Key => _selection;

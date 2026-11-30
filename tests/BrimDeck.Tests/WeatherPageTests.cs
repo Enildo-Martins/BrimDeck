@@ -149,6 +149,11 @@ static class WeatherPageTests
 
     private static void Settings(Action<string, bool> check)
     {
+        // A day of background reading on a simulated clock (collapsed part and both alerts in use, located by Windows).
+        int smooth = WeatherPlan.HeFengPerDay(MemoryMode.Smooth), balanced = WeatherPlan.HeFengPerDay(MemoryMode.Balanced), saver = WeatherPlan.HeFengPerDay(MemoryMode.Saver);
+        Console.WriteLine($"QWeather requests a day: smooth {smooth}, balanced {balanced}, saver {saver}");
+        check("Background reading: a day's QWeather requests stay well within 50,000 a month in every mode, the saver mode asking least",
+            smooth * 31 < 50_000 && saver < balanced && balanced < smooth && WeatherPlan.Interval(MemoryMode.Saver, "hefeng") == TimeSpan.FromMinutes(30));
         var one = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":660,"WeatherHeight":360,"Weather":{"CitySources":{"auto":"openmeteo","city/x":"openmeteo"},"MutedWarningCities":["auto"],"CompactGlyph":false,"HeFengDailyLimit":10}}""");
         check("Weather settings: one source chosen for every place stays chosen; warnings muted for the location stay off; the old default size takes the new one",
             one.Weather.Source == "openmeteo" && !one.Weather.Warnings && one.WeatherWidth == 760 && one.WeatherHeight == 350);
