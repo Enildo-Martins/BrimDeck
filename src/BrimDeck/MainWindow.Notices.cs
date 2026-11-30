@@ -1720,7 +1720,11 @@ public partial class MainWindow
     private void PaintGlow(Border glow, Notice notice)
     {
         var color = PanelTheme.Readable(_app.Notices.Icons.GlowFor(notice, Settings.NoticeRule(notice.AppKey), NoticeLetter.ShowsPicture(notice, Settings)) ?? PanelTheme.ColorOf("textSecondary"));
-        glow.Background = new RadialGradientBrush(Color.FromArgb(NoticeLines.GlowAlpha, color.R, color.G, color.B), Color.FromArgb(0, color.R, color.G, color.B));
+        byte center = NoticeGlow.Center(new ThemeColor(255, color.R, color.G, color.B), PanelTheme.Current);
+        var stops = new GradientStopCollection();
+        foreach (var (offset, share) in NoticeGlow.Stops) stops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(center * share), color.R, color.G, color.B), offset));
+        var brush = new RadialGradientBrush(stops); brush.Freeze();
+        glow.Background = brush;
     }
 
     private void NoticeIconLoaded(string iconRef)

@@ -51,7 +51,7 @@ internal static class NoticeLetter
         double fontSize = Math.Round(size * .45);
         // The plate lies on the surface, on a list row in any of its states and, as the focus's cover, on the glow behind the focus.
         var palette = PanelTheme.Current;
-        var glow = new ThemeColor(NoticeLines.GlowAlpha, accent.R, accent.G, accent.B);
+        var glow = new ThemeColor(NoticeGlow.Bright, accent.R, accent.G, accent.B);
         var grounds = new List<ThemeColor>(palette.SurfaceStops);
         grounds.AddRange(new[] { "fill", "fillSelected", "hover", "pressed" }.Select(key => palette[key].Over(palette.Surface)));
         grounds.AddRange(palette.SurfaceStops.Select(stop => glow.Over(stop)));
