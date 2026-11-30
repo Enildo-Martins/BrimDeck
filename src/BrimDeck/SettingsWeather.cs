@@ -109,7 +109,8 @@ public sealed partial class SettingsWindow
             add.ToolTip = add.IsEnabled ? null : Loc.T($"最多保存 {DeckSettings.MaxWeatherCities} 个城市，请先删除一个。", $"At most {DeckSettings.MaxWeatherCities} cities can be saved. Remove one first.");
             addRow.BorderBrush = UI.Brush(_palette.RowDivider); addRow.BorderThickness = new Thickness(0, state.Cities.Count > 0 ? 1 : 0, 0, 0);
         }
-        _fillWeatherCities = FillCities;
+        Action fillRows = FillCities;
+        _fillWeatherCities = fillRows;
         FillCities();
         var group = new StackPanel();
         group.Children.Add(useLocation);
@@ -208,7 +209,9 @@ public sealed partial class SettingsWindow
         }
         if (S.Weather.UseLocation) _ = LocateAsync();
         HeFengMonitor.Changed += OnStatus;
-        cityRows.Unloaded += (_, _) => { HeFengMonitor.Changed -= OnStatus; lifetime.Cancel(); lifetime.Dispose(); _fillWeatherCities = null; };
+        // The page rebuilt (opened again from the panel, or after a change) sets its own rows first and this one leaves after: only its
+        // own rows are let go, or the new page's would no longer be filled when a city is added.
+        cityRows.Unloaded += (_, _) => { HeFengMonitor.Changed -= OnStatus; lifetime.Cancel(); lifetime.Dispose(); if (ReferenceEquals(_fillWeatherCities, fillRows)) _fillWeatherCities = null; };
         if (_weatherAddCityPending)
         {
             _weatherAddCityPending = false;
