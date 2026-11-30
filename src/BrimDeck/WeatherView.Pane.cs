@@ -143,16 +143,23 @@ internal sealed partial class WeatherView
         return head;
     }
 
-    // The warning's name in its tone's color, when it was issued, its text and what to do; the source gives no issuer of its own.
+    // The warning's name in its tone's color; its issuer and when it was issued ("杭州市气象台 · 今天 13:40 发布", the time alone
+    // where the source names no issuer); its text and what to do.
     private FrameworkElement WarningText(WarningItem warning, DateTimeOffset now)
     {
         var stack = new StackPanel();
         stack.Children.Add(Words(WeatherText.WarningName(warning), 15, 22, ToneColor(WeatherText.Tone(warning)), FontWeights.SemiBold));
+        var line = new List<string>();
+        if (!string.IsNullOrWhiteSpace(warning.Sender)) line.Add(warning.Sender.Trim());
         if (warning.IssuedAt is { } issued)
         {
             var local = issued.ToOffset(now.Offset).DateTime;
             string day = local.Date == now.Date ? Loc.T("今天", "today") : local.Date == now.Date.AddDays(-1) ? Loc.T("昨天", "yesterday") : local.ToString(Loc.IsEnglish ? "MMM d" : "M月d日", CultureInfo.InvariantCulture);
-            var meta = Words(Loc.T($"{day} {WeatherText.Clock(local)} 发布", $"Issued {day} at {WeatherText.Clock(local)}"), 11.5, 17, Look.Tertiary);
+            line.Add(Loc.T($"{day} {WeatherText.Clock(local)} 发布", $"Issued {day} at {WeatherText.Clock(local)}"));
+        }
+        if (line.Count > 0)
+        {
+            var meta = Words(string.Join(" · ", line), 11.5, 17, Look.Tertiary);
             meta.Margin = new Thickness(0, 2, 0, 0);
             stack.Children.Add(meta);
         }

@@ -75,6 +75,9 @@ internal sealed partial class Renderer
         // ---- The states at the default size ----
         await Open(760, 330);
         await Shot("w1-main", Main());
+        // The page switch: the weather icon's ink against its neighbours'.
+        var usage = (FrameworkElement)Program.Field(_deck, "AIUsageButton")!;
+        await Align("weather-page-switch", (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(System.Windows.Media.VisualTreeHelper.GetParent(usage)));
         var rain = Rain();
         await Shot("w2-rain", rain, after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
         await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", 0); });
@@ -439,9 +442,9 @@ internal sealed partial class Renderer
         return s;
     }
 
-    private static WarningItem Warn(string type, string level, string text, string instruction, int minutesAgo) => new()
+    private static WarningItem Warn(string type, string level, string text, string instruction, int minutesAgo, string sender = "") => new()
     {
-        Type = type, Level = level, Text = text, Instruction = instruction, IssuedAt = WeatherNow.AddMinutes(-minutesAgo), ExpireTime = WeatherNow.AddHours(20)
+        Type = type, Level = level, Text = text, Instruction = instruction, IssuedAt = WeatherNow.AddMinutes(-minutesAgo), ExpireTime = WeatherNow.AddHours(20), Sender = sender
     };
 
     private static WeatherSnapshot Warning()
@@ -455,7 +458,8 @@ internal sealed partial class Renderer
                 Loc.T("大风黄色预警信号：受强冷空气影响，预计今天傍晚到明天上午，全市有 7～8 级偏北大风，钱塘江沿岸、湖区和高山地区可达 9 级。杭州市气象台 11 月 25 日 13 时 40 分发布。",
                     "Gale yellow warning: with a strong cold air mass, northerly winds of force 7 to 8 are expected across the city from this evening to tomorrow morning, reaching force 9 along the river, the lakes and in the hills."),
                 Loc.T("请关好门窗，加固围板、棚架、广告牌等容易被风吹动的搭建物；行人尽量少骑自行车，不要在广告牌、临时搭建物下面逗留；水上作业和过往船舶回港避风。",
-                    "Close doors and windows and secure hoardings, frames and signs; avoid cycling and do not stay under signs or temporary structures; boats should return to port."), 40),
+                    "Close doors and windows and secure hoardings, frames and signs; avoid cycling and do not stay under signs or temporary structures; boats should return to port."), 40,
+                Loc.T("杭州市气象台", "Hangzhou Meteorological Observatory")),
             Warn(Loc.T("寒潮", "Cold wave"), "blue", Loc.T("预计未来 48 小时内最低气温下降 8 ℃ 以上。", "Temperatures are expected to fall by more than 8 °C within 48 hours."), "", 90)
         ];
         s.Sources["Warning"] = "test";

@@ -647,6 +647,7 @@ public sealed class HeFengSource : IWeatherSource
                     Level = level,
                     Type = type,
                     Instruction = Json.Text(item, "instruction") ?? "",
+                    Sender = Json.Text(item, "senderName") ?? "",
                     IssuedAt = Json.Text(item, "issuedTime") is { } issued
                         && DateTimeOffset.TryParse(issued, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null,
                     ExpireTime = Json.Text(item, "expireTime") is { } expiry

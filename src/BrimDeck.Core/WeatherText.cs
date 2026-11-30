@@ -149,7 +149,7 @@ public static class WeatherText
     public static string? AirStandard(string? standard) => standard switch
     {
         "us_aqi" => "US AQI",
-        "qaqi" => Loc.T("国际 AQI", "International AQI"),
+        "qaqi" => Loc.T("和风 AQI", "QWeather AQI"),
         _ => null
     };
 

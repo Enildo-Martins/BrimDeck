@@ -10,7 +10,7 @@ public enum WeatherIconKind { Sunny, Moon, PartlyCloudyDay, PartlyCloudyNight, C
 public enum WeatherInk { Cloud, Sun, Moon, Rain, Snow, Mist, Dust }
 
 // The colors of the weather icons' parts, from the panel's theme: the cloud in the primary text color, the sun and lightning in the
-// caution color, the moon half way between the two, rain drops in the accent, snow and hail half way between the accent and the
+// caution color, the moon in an indigo night blue (#9B9DF4, moved just far enough to read on the theme's surface), rain drops in the accent, snow and hail half way between the accent and the
 // primary text, fog and haze in the secondary text, dust half way between the caution color and the secondary text. Under high
 // contrast every part is the primary text.
 internal sealed class WeatherInks
@@ -21,10 +21,12 @@ internal sealed class WeatherInks
         string primary = look.Primary, sun = look.Hex("caution"), accent = look.Accent, secondary = look.Secondary;
         string Solid(string color) { var c = (Color)ColorConverter.ConvertFromString(color); return Color.FromRgb(c.R, c.G, c.B).ToString(); }
         string[] colors = look.HighContrast ? [primary, primary, primary, primary, primary, primary, primary]
-            : [primary, sun, AgendaDraw.Mix(sun, primary, .5), accent, AgendaDraw.Mix(accent, primary, .5), Solid(secondary), AgendaDraw.Mix(sun, Solid(secondary), .5)];
+            : [primary, sun, look.Readable(Moon), accent, AgendaDraw.Mix(accent, primary, .5), Solid(secondary), AgendaDraw.Mix(sun, Solid(secondary), .5)];
         _brushes = [.. colors.Select(color => (Brush)UI.Brush(color))];
     }
     public Brush this[WeatherInk ink] => _brushes[(int)ink];
+    // The moon's own color: neither a theme color nor yellow, a night blue clearly apart from the rain's accent.
+    private const string Moon = "#9B9DF4";
 }
 
 // The weather icons: Material Symbols Rounded, filled (Google, Apache License 2.0; see ThirdPartyNotices.txt). Each icon is the

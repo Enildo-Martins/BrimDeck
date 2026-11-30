@@ -19,6 +19,8 @@ public sealed class WarningItem
     public string Level { get; set; } = "";
     public string Type { get; set; } = "";
     public string Instruction { get; set; } = "";
+    // 发布单位（和风 senderName），来源没给时为空。
+    public string Sender { get; set; } = "";
     public DateTimeOffset? IssuedAt { get; set; }
     // 和风 expireTime：到点即失效；来源没给（null）时按仍有效处理。
     public DateTimeOffset? ExpireTime { get; set; }
