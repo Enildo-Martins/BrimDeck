@@ -116,6 +116,9 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _shelf = Activator.CreateInstance(Type.GetType("BrimDeck.ShelfService, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
         Program.SetProperty(app, "Shelf", _shelf);
         FillShelf(folder);
+        // The clipboard page's toolbar asks the clipboard sync whether it is connected on every render. Made on the empty folder of
+        // this run and never applied, it connects to nothing and says it is not connected; ClipboardSyncScene sets up its own.
+        Program.SetProperty(app, "ClipboardSync", Activator.CreateInstance(Type.GetType("BrimDeck.ClipboardSyncService, BrimDeck")!, Program.Any, null, [app, folder], null)!);
         // The devices: the object the panels read, made without its constructor, so none of its sources exists. Disposed, it
         // ignores every demand; its roster holds the invented readings.
         var devices = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Type.GetType("BrimDeck.Native.DeviceBatteries, BrimDeck")!);
