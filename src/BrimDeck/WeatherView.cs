@@ -90,7 +90,8 @@ internal sealed partial class WeatherView : Grid
         if (Frozen) { Show(force: true); return; }
         var key = CurrentKey();
         if (_shownKey != key) ShowKey(key);
-        Show(force: true);
+        // Drawn already in this view's first frame (Render) unless something it shows changed since.
+        Show();
         if (!_fetching && (!_tried || _snapshot is null || _shownKey != key || DateTimeOffset.Now - _snapshot.FetchedAt >= AutoInterval || _failed && DateTimeOffset.Now >= _due))
             await Refresh();
         else Schedule(_due - DateTimeOffset.Now);
@@ -152,7 +153,7 @@ internal sealed partial class WeatherView : Grid
 
     private async Task Refresh(bool force = false)
     {
-        if (Frozen) return;
+        if (Frozen || WeatherData.Offline) return;
         _token?.Cancel();
         var cts = new CancellationTokenSource();
         _token = cts;
@@ -250,6 +251,8 @@ internal sealed partial class WeatherView : Grid
         if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
         _width = width; _height = height;
         _panelWidth = panelWidth; _panelHeight = panelHeight;
+        // A page built again (let go while hidden) draws the last data at once, in its first frame; the update follows once loaded.
+        if (_snapshot is null && !_fetching) { var key = CurrentKey(); if (key.Length > 0 && _shownKey != key) ShowKey(key); }
         Show();
     }
 
@@ -257,8 +260,9 @@ internal sealed partial class WeatherView : Grid
     private bool Narrow => _panelWidth < 600;
     private bool Short => _panelHeight < 220;
 
-    // The data is more than an hour old and the last fetch failed: the readings show in the secondary color.
-    private bool Outdated(WeatherSnapshot s) => _failed && (Clock?.Invoke() ?? DateTimeOffset.Now) - s.FetchedAt > TimeSpan.FromHours(1);
+    // Data more than an hour old is dimmed until an update succeeds (while it runs, too); Unreachable is that after a failed one.
+    private bool Outdated(WeatherSnapshot s) => (Clock?.Invoke() ?? DateTimeOffset.Now) - s.FetchedAt > TimeSpan.FromHours(1);
+    private bool Unreachable(WeatherSnapshot s) => _failed && Outdated(s);
 
     // What the page shows; a change of any of it draws it again.
     private string ShownKey()

@@ -178,17 +178,17 @@ internal sealed partial class WeatherView
         var stack = new StackPanel { ClipToBounds = false };
         var warnings = WeatherText.Active(s.Warnings, now);
         var rain = WeatherSummary.Outlook(s, now);
-        bool raining = rain is { Any: true } && !Outdated(s);
+        bool raining = rain is { Any: true } && !Unreachable(s);
         if (warnings.Length > 0) stack.Children.Add(WarningRow(warnings, width));
         if (compact && warnings.Length > 0) return stack;
         bool firstUse = !compact && AutoSelected && !Prefs.LocationChosen && WeatherData.Located && !WeatherData.LocatedByWindows;
         string sentence = firstUse ? Loc.T("位置按网络地址估计，只到城市一级。", "The location is estimated from the network address, to the city only.")
-            : Outdated(s) ? Loc.T($"无法连接天气服务，下面是 {Age(s)}前的数据。", $"The weather service cannot be reached. Showing data from {Age(s)} ago.")
+            : Unreachable(s) ? Loc.T($"无法连接天气服务，下面是 {Age(s)}前的数据。", $"The weather service cannot be reached. Showing data from {Age(s)} ago.")
             : WeatherSummary.Sentence(s, now, Unit);
         if (warnings.Length > 0 && raining) lines = 1;
         // Whole sentences only: as many as fit in the lines there are, never one cut short; a first sentence longer than them
         // takes the lines it needs.
-        if (!firstUse && !Outdated(s)) sentence = Fit(WeatherSummary.Sentences(s, now, Unit), width, lines);
+        if (!firstUse && !Unreachable(s)) sentence = Fit(WeatherSummary.Sentences(s, now, Unit), width, lines);
         if (sentence.Length > 0)
         {
             var summary = Words(sentence, 13, 20, Look.Primary, wrap: true);

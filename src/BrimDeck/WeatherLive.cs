@@ -67,7 +67,11 @@ internal sealed class WeatherLive
     private DateTimeOffset _locatedAt;
     private DateTimeOffset _next;
     internal Reading? Latest { get; private set; }
-    internal TimeSpan Interval => TimeSpan.FromMinutes(_selection.Source == "hefeng" ? 10 : 15);
+    // How often it reads, by the memory mode: smooth every 10 minutes (QWeather) or 15 (Open-Meteo), balanced every 15, saver every
+    // 30; it locates every hour, every two in the saver mode.
+    private static MemoryMode Mode => (System.Windows.Application.Current as App)?.Settings.MemoryMode ?? MemoryMode.Balanced;
+    internal TimeSpan Interval => TimeSpan.FromMinutes(Mode switch { MemoryMode.Smooth => _selection.Source == "hefeng" ? 10 : 15, MemoryMode.Saver => 30, _ => 15 });
+    private static TimeSpan LocateEvery => TimeSpan.FromHours(Mode == MemoryMode.Saver ? 2 : 1);
     // The collapsed part shows nothing after two hours without a reading.
     internal bool Stale => Latest is not { } r || DateTimeOffset.UtcNow - r.At >= TimeSpan.FromHours(2);
     internal Selection Key => _selection;
@@ -86,7 +90,7 @@ internal sealed class WeatherLive
         {
             Latest = cached.Value;
             _next = cached.Value.At + Interval;
-            if (selection.City is null && DateTimeOffset.UtcNow - _locatedAt >= TimeSpan.FromHours(1)) _next = default;
+            if (selection.City is null && DateTimeOffset.UtcNow - _locatedAt >= LocateEvery) _next = default;
         }
         _timer.Tick += Tick;
         Schedule(TimeSpan.Zero);
@@ -129,7 +133,7 @@ internal sealed class WeatherLive
             var settings = _settings();
             using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
             request.CancelAfter(TimeSpan.FromSeconds(40));
-            if (_selection.City is null && (_located is null || now - _locatedAt >= TimeSpan.FromHours(1)))
+            if (_selection.City is null && (_located is null || now - _locatedAt >= LocateEvery))
             {
                 var located = await WeatherData.LocateAsync(settings, request.Token);
                 if (located is not null)
@@ -146,10 +150,23 @@ internal sealed class WeatherLive
             {
                 var app = System.Windows.Application.Current as App;
                 bool notices = app?.Settings.NoticesEnabled == true;
-                var need = new List<WeatherDomain> { WeatherDomain.Current };
+                // Only what is in use: the current conditions for a collapsed part showing the weather, the warnings and the minutes
+                // for their alerts. In the smooth mode with the weather page on, the page's whole data is brought up to date too
+                // (each kind by its own lifetime in the cache), so the page opens on current data.
+                bool badge = app?.Decks.Any(deck => deck.ShowsWeatherBadge) == true;
+                var need = new List<WeatherDomain>();
+                if (badge) need.Add(WeatherDomain.Current);
                 if (notices && settings.Warnings && source.Info.Domains.Contains(WeatherDomain.Warning)) need.Add(WeatherDomain.Warning);
                 if (notices && settings.RainAlerts && source.Info.Domains.Contains(WeatherDomain.Minutely)) need.Add(WeatherDomain.Minutely);
-                var part = await source.FetchAsync(city, settings, need, request.Token);
+                if (app is not null && Mode == MemoryMode.Smooth && app.Settings.WeatherPage)
+                {
+                    var (snapshot, fresh) = await WeatherData.CurrentAsync(city, settings, _selection.Source, request.Token);
+                    if (fresh) WeatherData.SaveSnapshot(WeatherData.CacheKey(city, _selection.Source), snapshot, _selection.City is null ? WeatherData.CacheKey(city, _selection.Source) : null);
+                    need.Clear();
+                }
+                var part = need.Count == 0 ? null : await source.FetchAsync(city, settings, need, request.Token);
+                // A pass that ran to its end waits the interval, whatever it asked for (the current conditions below may set it too).
+                _next = now + Interval;
                 request.Token.ThrowIfCancellationRequested();
                 if (app is not null && part is not null)
                 {

@@ -48,7 +48,7 @@ internal sealed partial class WeatherView
     private List<(HourPoint Hour, DateTime Time)> Timeline(WeatherSnapshot s, DateTimeOffset now)
     {
         var hourStart = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
-        var from = Outdated(s) ? hourStart : now.Date.AddDays(-1);
+        var from = Unreachable(s) ? hourStart : now.Date.AddDays(-1);
         var until = hourStart.AddHours(72);
         var known = new SortedDictionary<DateTime, HourPoint>();
         foreach (var hour in s.Hours.Concat(s.Earlier))

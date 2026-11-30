@@ -1,3 +1,4 @@
+using System.IO;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -98,6 +99,27 @@ internal sealed partial class Renderer
             }
             Console.WriteLine($"{name,-22} switch {Stats(switching)} | layout {Stats(layout)} | render {Stats(render)} | first frame {Stats(total)} | queued {Stats(queued)}");
         }
+
+        // The weather page in each memory mode, on a cached snapshot of a saved city, with nothing fetched: kept from before (warm),
+        // and built again because it was let go (cold), as the saver mode does soon after the panel collapses.
+        var weatherFolder = Path.Combine(Path.GetTempPath(), "BrimDeck.PageSwitchWeather." + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(weatherFolder);
+        WeatherFiles.UseRoot(weatherFolder);
+        Type.GetType("BrimDeck.WeatherData, BrimDeck")!.GetProperty("Offline", Program.Any)!.SetValue(null, true);
+        _settings.WeatherPage = true;
+        var weatherCity = new City(Loc.T("五常街道 · 余杭区 · 杭州市 · 浙江省 · 中国", "Wuchang · Yuhang · Hangzhou · Zhejiang · China"), 30.29, 120.0);
+        _settings.WeatherCities = [weatherCity]; _settings.WeatherSelected = 0; _settings.Weather.UseLocation = false; _settings.Weather.LocationChosen = true;
+        var weatherData = Type.GetType("BrimDeck.WeatherData, BrimDeck")!;
+        var cached = Main(); cached.FetchedAt = DateTimeOffset.Now;
+        string weatherKey = (string)weatherData.GetMethod("CacheKey", Program.Any)!.Invoke(null, [weatherCity, _settings.Weather.SourceFor(weatherCity)])!;
+        weatherData.GetMethod("SaveSnapshot", Program.Any)!.Invoke(null, [weatherKey, cached, null]);
+        foreach (var mode in new[] { MemoryMode.Smooth, MemoryMode.Balanced, MemoryMode.Saver })
+        {
+            _settings.MemoryMode = mode;
+            await Measure($"usage->weather {mode}", DeckPage.Weather);
+            await Measure($"usage->weather {mode} cold", DeckPage.Weather, () => Program.Call(_deck, "ReleaseWeatherView", []));
+        }
+        _settings.MemoryMode = MemoryMode.Balanced;
 
         await Measure("usage->monitor", DeckPage.Monitor);
         await Measure("usage->music", DeckPage.Music);

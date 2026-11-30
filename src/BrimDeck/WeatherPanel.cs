@@ -22,15 +22,16 @@ public partial class MainWindow
         if (_weatherView is { } view && !ReferenceEquals(view, source) && IsVisible) view.ReloadSettings();
     }
 
-    // The background reading runs while the collapsed part shows the weather, or while either alert is on (WeatherNotices): the
-    // alerts need fresh warnings and minutes whether the panel is open or not.
+    // The background reading runs while something uses it: the collapsed part showing the weather, either alert (WeatherNotices),
+    // or, in the smooth memory mode, the weather page kept up to date. With none of them nothing is read or located.
     private void UpdateWeatherDemand()
     {
         WeatherLive.Selection? key = null;
         var settings = _app.Settings;
         bool badge = !_expanded && CompactRings.IsVisible && _alert is null && !IsSuppressed && Settings.ShowsWeather(EffectiveStyle);
         bool alerts = settings.NoticesEnabled && (settings.Weather.Warnings || settings.Weather.RainAlerts);
-        if (!_app.Exiting && !_preview && IsLoaded && (badge || alerts))
+        bool page = settings.MemoryMode == MemoryMode.Smooth && settings.WeatherPage;
+        if (!_app.Exiting && !_preview && IsLoaded && !WeatherData.Offline && (badge || alerts || page))
         {
             var city = settings.WeatherCities.ElementAtOrDefault(settings.WeatherSelected);
             // No city chosen means the current location, which is read only while it is in use.
@@ -87,6 +88,9 @@ public partial class MainWindow
         if (_expanded) { _compactWeatherDirty = true; return; }   // 展开时不重绘收起态，记下待收起补画
         if (IsVisible && Settings.ShowsWeather(EffectiveStyle)) RenderCompact();
     });
+
+    // Whether this panel's collapsed row shows the weather part (what the background reading reads the current conditions for).
+    internal bool ShowsWeatherBadge => Settings.ShowsWeather(EffectiveStyle);
 
     // A reading the README renderer shows in place of the background one, which it never fetches.
     internal WeatherLive.Reading? ReadingShown { get; set; }

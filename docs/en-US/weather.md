@@ -36,7 +36,19 @@ Alerts are [live notices](notices.md) that show once on the island, for the plac
 - **Weather warnings**: when a new warning is issued for the place, its name in its level's color. The source must give warnings (QWeather).
 - **Rain alerts**: once when rain or snow is to start within two hours, such as "Rain in 25 min"; once per spell. The source must give minute precipitation: QWeather (in China only, a value every 5 minutes) or Open-Meteo (a value every 15 minutes; outside central Europe and North America it is worked out from hourly data, so the alert may be less accurate).
 
-Both can be turned off in Settings › Weather › Alerts. While the weather page is not open, BrimDeck still updates the current conditions, warnings and minute precipitation of the place in the background (every 10 minutes with QWeather, 15 with Open-Meteo), so the alerts come in time.
+Both can be turned off in Settings › Weather › Alerts. A rain alert soon goes out of date, so it shows on the island only and is not kept in the notice list; weather warnings are kept there.
+
+### Updates in the background
+
+While the weather page is not open, BrimDeck updates in the background only what is in use: the current conditions when the collapsed island shows the weather, warnings when weather warnings are on, and minute precipitation when rain alerts are on. With none of these, and the weather page not updated in the background, nothing is fetched and the location is not looked up. How often depends on Settings › General › Resource use:
+
+| Resource use | Background updates | Location |
+|---|---|---|
+| Smooth | Every 10 minutes (QWeather) or 15 (Open-Meteo); with the weather page on, the hourly and daily forecasts, air quality and the rest are kept up to date too, so the page opens on current data | Every hour |
+| Balanced | Every 15 minutes; the rest of the weather page is updated when the page opens | Every hour |
+| Saver | Every 30 minutes; the rest of the weather page is updated when the page opens | Every 2 hours |
+
+When the weather page opens, it shows the last data at once and updates meanwhile, replacing it in place when the update is done; the update button in the footer turns while it runs. Data more than an hour old is dimmed until an update succeeds.
 
 ## Settings
 

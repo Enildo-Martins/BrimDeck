@@ -197,6 +197,8 @@ internal static class WeatherData
     // 系统定位与是否配置和风无关：没 Key 时坐标照样要拿，只是名字只能靠 IP 或 Open-Meteo 补。
     // How the last location was found: by Windows (its own position) or from the network address only.
     internal static bool LocatedByWindows { get; private set; }
+    // Nothing is fetched or located (the README renderer's timing scenes, which must not reach the network).
+    internal static bool Offline { get; set; }
     // Whether a location was found since BrimDeck started (LocatedByWindows says nothing before).
     internal static bool Located { get; private set; }
     // Each locating keeps its own Windows position; the result and how it was found are set together, so two at once (the page
