@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 using BrimDeck.Core;
 namespace BrimDeck;
 // 数据层：天气取数入口、城市搜索、自动定位、快照落盘与逐时本地历史
-internal static class WeatherData
+internal static partial class WeatherData
 {
     internal sealed class State
     {
@@ -108,47 +108,6 @@ internal static class WeatherData
             }
         }
         RequestGate.Flush();
-    }
-    // 城市搜索：配置了和风 Key/Host 就只用和风 GeoAPI——能精确命中区县（搜「洪山区」得「洪山区 · 武汉市 · 湖北省」），
-    // 返回的 LocationID 与和风时光机同源。请求失败不退回 Open-Meteo，避免同一次搜索混用两套层级和精度。
-    // 未配置和风时才用 Open-Meteo（全球地名库，中文覆盖一般）。
-    // 拼音里的分隔撇号（chang'feng）会被和风当成分词符，先试去掉撇号的写法，失败再用原串。
-    internal static async Task<List<City>> Search(string query, WeatherSettings settings, CancellationToken token)
-    {
-        string raw = query.Trim();
-        var attempts = new List<string> { raw };
-        if (raw.Any(ch => ch is '\'' or '’') && raw.All(ch => char.IsAsciiLetter(ch) || ch is '\'' or '’' or '-'))
-        {
-            string plain = new(raw.Where(ch => ch is not ('\'' or '’')).ToArray());
-            if (plain.Length > 0 && plain != raw) attempts.Insert(0, plain);
-        }
-        if (settings.HeFengReady)
-        {
-            bool failed = false;
-            foreach (var attempt in attempts)
-            {
-                try
-                {
-                    var found = await SearchHeFeng(attempt, settings, token);
-                    if (found.Count > 0) return found;
-                }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch { failed = true; }
-            }
-            // 区分「确实没有这个城市」与「这次请求失败」：两者都返回空列表会让界面把超时/限流
-            // 显示成「未找到」，看起来就是搜索偶尔失灵。失败交给界面提示重试。
-            if (failed) throw new HttpRequestException("QWeather search unavailable");
-            return [];
-        }
-        using var doc = JsonDocument.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=10&language=" + (Loc.IsEnglish ? "en" : "zh") + "&name=" + Uri.EscapeDataString(raw), token));
-        // The results in order, villages that share a city's name left out, the names tidied (GeoNames).
-        var places = new List<GeoPlace>();
-        if (doc.RootElement.TryGetProperty("results", out var list))
-            foreach (var c in list.EnumerateArray())
-                places.Add(new GeoPlace(Json.Text(c, "name") ?? "", Json.Text(c, "admin1"), Json.Text(c, "admin2"), Json.Text(c, "country"), Json.Text(c, "feature_code"),
-                    c.TryGetProperty("population", out var population) && population.ValueKind == JsonValueKind.Number && population.TryGetInt64(out long people) ? people : null,
-                    c.GetProperty("latitude").GetDouble(), c.GetProperty("longitude").GetDouble(), Json.Text(c, "timezone"), Json.Text(c, "country_code")));
-        return [.. GeoNames.Tidy(places).Select(place => new City(GeoNames.FullName(place), place.Latitude, place.Longitude) { TimeZoneId = place.TimeZone, CountryCode = place.CountryCode })];
     }
     // 和风 GeoAPI v2 city/lookup：按地名或「经度,纬度」坐标反查最多 10 个，结构化解析省/市/国家/城市 id。
     // 和风明确禁止缓存 GeoAPI 数据，因此这里不做任何落盘/内存缓存：防抖后的每一次查询都直接请求。
@@ -254,6 +213,23 @@ internal static class WeatherData
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { }
         }
+        // Windows' position named by Xiaomi (in China) or BigDataCloud (abroad); to the city only where the position is coarse.
+        if(fix is { } at)
+        {
+            try
+            {
+                if(await NameAt(at.Latitude,at.Longitude,token) is { Length: > 0 } named)
+                    return new City(at.District?named:City.WithoutDistrict(named),at.Latitude,at.Longitude);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { }
+            return FromFix();
+        }
+        // The network address: China Weather's lookup first (a proxy abroad does not move a user in China), ipwho.is where it
+        // places the address outside mainland China or fails.
+        try { if(await PlaceOfAddress(token) is { } address) return address; }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch { }
         try {
             using var doc=JsonDocument.Parse(await Http.GetStringAsync("https://ipwho.is/?lang="+(Loc.IsEnglish?"en":"zh-CN"),token));
             var root=doc.RootElement;
@@ -284,32 +260,21 @@ internal static class WeatherData
                     return new City(City.WithoutDistrict(found[0].Name), lat, lon) { TimeZoneId = found[0].TimeZoneId, CountryCode = Json.Text(root, "country_code") };
                 }
             }
-            if(root.TryGetProperty("city",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString() is {Length:>0} query) {
-                List<City> found;
-                try { found=await Search(query,settings,token); }
-                catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                catch { found=[]; }
-                if(found.Count>0)
-                {
-                    var best=found.OrderBy(c=>Math.Abs(c.Latitude-lat)+Math.Abs(c.Longitude-lon)).First();
-                    if(fix is { } at)
+            // The address's position named by one lookup (Xiaomi in China, BigDataCloud abroad), to the city only; a name is never
+            // joined from two lookups (a search for the address's city name once found a village of that name 350 km away).
+            try
+            {
+                if(await NameAt(lat,lon,token) is { Length: > 0 } named)
+                    return new City(City.WithoutDistrict(named),lat,lon)
                     {
-                        // IP 城市名离系统坐标三百公里以上，说明 IP 落在运营商出口（跨城 NAT / 代理）：
-                        // 名称按不可信处理，显示「当前位置」。
-                        if(Geo.DistanceKm(at.Latitude,at.Longitude,best.Latitude,best.Longitude)>300)
-                            return new City("当前位置",at.Latitude,at.Longitude);
-                        // 有系统坐标时搜索只用来拿规范的名称与 LocationId，坐标以系统定位为准；
-                        // IP 或搜索带来的国家码可能属于代理出口，不附加到系统坐标上。
-                        return best with { Latitude = at.Latitude, Longitude = at.Longitude, TimeZoneId = null, CountryCode = null };
-                    }
-                    // Without Windows' position the network address alone places us: a place of the same name farther than 100 km
-                    // from it is another place (an address that says "新北" found villages of that name across the mainland, and the
-                    // nearest, in 温州市, was taken), so its name is not used; the address's own city, region and country are.
-                    if (Geo.DistanceKm(lat, lon, best.Latitude, best.Longitude) <= 100) return best;
-                }
+                        CountryCode = Json.Text(root, "country_code"),
+                        TimeZoneId = Json.Get(root, "timezone") is { } zoned ? Json.Text(zoned, "id") : null
+                    };
             }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { }
             var parts=new List<string>();
-            if(root.TryGetProperty("city",out name)&&name.ValueKind==JsonValueKind.String&&name.GetString() is {Length:>0} s)parts.Add(s);
+            if(root.TryGetProperty("city",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString() is {Length:>0} s)parts.Add(s);
             if(root.TryGetProperty("region",out var region)&&region.ValueKind==JsonValueKind.String&&region.GetString() is {Length:>0} r)parts.Add(r);
             if(root.TryGetProperty("country",out var country)&&country.ValueKind==JsonValueKind.String&&country.GetString() is {Length:>0} c&&!parts.Contains(c))parts.Add(c);
             // 系统坐标在手时 IP 名称无从交叉验证（这段没有搜索结果可比），名字退回「当前位置」；

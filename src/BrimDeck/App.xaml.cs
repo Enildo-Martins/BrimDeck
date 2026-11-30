@@ -294,6 +294,13 @@ public partial class App : Application
         }
         if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
+        // A window it has open over it (adding a city, a mail account, QWeather's key) holds the settings while it is open: it comes
+        // to the front with them, or the settings would stay behind other windows, unanswering.
+        if (_settingsWindow.OwnedWindows.OfType<Window>().LastOrDefault(window => window.IsVisible) is { } dialog)
+        {
+            if (dialog.WindowState == WindowState.Minimized) dialog.WindowState = WindowState.Normal;
+            dialog.Activate();
+        }
         _ = notes ? _settingsWindow.ShowReleaseNotesAsync() : update ? _settingsWindow.ShowUpdateNoticeAsync() : _settingsWindow.CheckUpdatesOnOpenAsync();
     }
     public void UpdateSettings(DeckSettings settings)

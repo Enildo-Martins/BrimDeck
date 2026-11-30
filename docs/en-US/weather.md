@@ -52,7 +52,9 @@ When the weather page opens, it shows the last data at once and updates meanwhil
 
 ## Settings
 
-- **Location**: "Use current location", with the place found and how it was found below it; the saved cities, which can be dragged into order and removed (up to 10); "Add city" opens a search window where a click on a result adds it. If a place is not found, enter its full name.
+- **Location**: "Use current location", with the place found and how it was found below it; the saved cities, which can be dragged into order and removed (up to 10); "Add city" opens a search window: type a city, district, town or subdistrict, in part if you like. The first result is chosen at once; press Enter or click to add it, or move the choice with the arrow keys. A city lists its districts below it, and a district its towns and subdistricts.
+
+**Services the search and the location use**: words in Chinese are looked up in Xiaomi Weather's place search (cities and districts, and places abroad) and China Weather's (towns and subdistricts); words in Latin letters in Open-Meteo's place names, or Xiaomi Weather's when Open-Meteo cannot be reached. The current location is named by Xiaomi Weather in China and by BigDataCloud elsewhere; without the Windows position, the network address is looked up at China Weather first and at ipwho.is when it is outside mainland China or that fails. These services receive only the words searched, the position or the network address; the weather itself still comes from Open-Meteo or QWeather.
 - **Display**: the temperature unit (Celsius or Fahrenheit; with Fahrenheit, pressure is in inHg and distances in miles) and the wind speed unit (Beaufort scale, km/h, m/s or mph).
 - **When collapsed** and **Alerts**: see above.
 - **Data source**: "Automatic" uses QWeather once it is filled in, else Open-Meteo; either can also be chosen.

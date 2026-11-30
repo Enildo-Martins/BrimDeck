@@ -240,7 +240,8 @@ public static class WeatherHttp
         }
     }
 
-    public static async Task<HttpResult> GetAsync(string source, string url, CancellationToken token, Action<HttpRequestMessage>? decorate = null, int seconds = 20)
+    // encoding: the body's when the server names none and it is not UTF-8 (China Weather's place by address is GBK).
+    public static async Task<HttpResult> GetAsync(string source, string url, CancellationToken token, Action<HttpRequestMessage>? decorate = null, int seconds = 20, System.Text.Encoding? encoding = null)
     {
         token.ThrowIfCancellationRequested();
         if (!RequestGate.TryEnter(source, out int generation)) return new(null, 0);   // 代次与准入同一临界区，响应回来据此决定能否更新退避
@@ -254,7 +255,7 @@ public static class WeatherHttp
             int status = (int)response.StatusCode;
             RequestGate.Report(source, status, generation);
             if (!response.IsSuccessStatusCode) return new(null, status);
-            return new(await response.Content.ReadAsStringAsync(cts.Token), status);
+            return new(encoding is null ? await response.Content.ReadAsStringAsync(cts.Token) : encoding.GetString(await response.Content.ReadAsByteArrayAsync(cts.Token)), status);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (OperationCanceledException) { RequestGate.Report(source, 408, generation); return new(null, 408); }

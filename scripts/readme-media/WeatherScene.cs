@@ -482,31 +482,32 @@ internal sealed partial class Renderer
     // The window that adds a city, with "五常" typed and its results.
     private async Task WeatherAddCity()
     {
-        foreach (var theme in new[] { SettingsTheme.Dark, SettingsTheme.Light })
+        foreach (var (theme, addCityQuery) in new[] { (SettingsTheme.Dark, "杭州"), (SettingsTheme.Dark, "余杭"), (SettingsTheme.Light, "杭州") })
         {
             _settings.Theme = theme;
             var window = new SettingsWindow(app);
             var body = new StackPanel();
             var frame = (FrameworkElement)Program.Call(window, "SyncDialogFrame", [typeof(string), typeof(StackPanel), typeof(Action), typeof(FrameworkElement)], Loc.T("添加城市", "Add city"), body, (Action)(() => { }), null)!;
-            List<City> found = Loc.IsEnglish
-                ? [new("Springfield · Sangamon County · Illinois · United States", 39.8, -89.6), new("Springfield · Greene County · Missouri · United States", 37.2, -93.3),
-                   new("Springfield · Hampden County · Massachusetts · United States", 42.1, -72.6), new("Springfield · Lane County · Oregon · United States", 44.0, -123.0)]
-                : [new("五常市 · 哈尔滨市 · 黑龙江 · 中国", 44.93, 127.16), new("安家镇 · 五常 · 黑龙江 · 中国", 44.9, 127.2), new("八家子乡 · 五常 · 黑龙江 · 中国", 44.8, 127.3),
-                   new("背荫河镇 · 五常 · 黑龙江 · 中国", 45.0, 127.0), new("常堡乡 · 五常 · 黑龙江 · 中国", 44.7, 127.4), new("红旗乡 · 五常 · 黑龙江 · 中国", 44.6, 127.5)];
-            Program.Call(window, "FillAddCity", [typeof(StackPanel), typeof(Action), typeof(CancellationToken), typeof(string), typeof(List<City>)], body, (Action)(() => { }), CancellationToken.None, Loc.T("五常", "Springfield"), found);
+            // The search for "杭州" and for "余杭" as Xiaomi and China Weather answered them on 2026-11-30 (places/); in English,
+            // places abroad.
+            string Recorded(string name) => File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "places", name));
+            var found = Loc.IsEnglish
+                ? new PlaceResults([new Place("Springfield", ["Illinois"], "United States", PlaceKind.Abroad, 39.8, -89.6), new Place("Springfield", ["Missouri"], "United States", PlaceKind.Abroad, 37.2, -93.3),
+                    new Place("Springfield", ["Massachusetts"], "United States", PlaceKind.Abroad, 42.1, -72.6), new Place("Springfield", ["Oregon"], "United States", PlaceKind.Abroad, 44.0, -123.0)], [])
+                : addCityQuery == "杭州" ? PlaceSearch.Merge("杭州", PlaceSearch.ParseXiaomi(Recorded("xiaomi-hangzhou.json")), PlaceSearch.ParseWeatherCn(Recorded("weathercn-hangzhou.txt")))
+                : PlaceSearch.Merge("余杭", PlaceSearch.ParseXiaomi(Recorded("xiaomi-yuhang.json")), PlaceSearch.ParseWeatherCn(Recorded("weathercn-yuhang.txt")));
+            Program.Call(window, "FillAddCity", [typeof(StackPanel), typeof(Action), typeof(CancellationToken), typeof(string), typeof(PlaceResults)], body, (Action)(() => { }), CancellationToken.None, Loc.IsEnglish ? "Springfield" : addCityQuery, found);
             const double scale = 1.5, width = 520;
             var host = new Border { Child = frame, Resources = window.Resources, Width = width };
             System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
             TextOptions.SetTextFormattingMode(host, TextFormattingMode.Ideal);
             host.Measure(new Size(width, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize));
             await Settle();
-            // The pointer on the second result: its rounded fill and its "添加".
-            var rows = body.Children.OfType<ScrollViewer>().First().Content as StackPanel;
-            rows?.Children[1].RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+            // The first result is chosen as the window opens: its fill and the Enter key.
             host.Measure(new Size(width, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
             var bitmap = new RenderTargetBitmap((int)(width * scale), (int)Math.Ceiling(host.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             bitmap.Render(host); bitmap.Freeze();
-            string name = "weather-add-city-" + theme.ToString().ToLowerInvariant();
+            string name = "weather-add-city-" + theme.ToString().ToLowerInvariant() + (addCityQuery == "余杭" ? "-county" : "");
             Write(bitmap, Path.Combine(output, name + ".png"));
             Console.WriteLine(name);
             await Align(name, host, host);
