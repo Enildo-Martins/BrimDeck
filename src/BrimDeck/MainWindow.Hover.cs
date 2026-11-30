@@ -55,6 +55,7 @@ public partial class MainWindow
         CompactPart.Notices => new(DeckPage.Notices),
         CompactPart.Agents => new(DeckPage.Notices),
         CompactPart.Agenda => new(DeckPage.Agenda),
+        CompactPart.Weather => new(DeckPage.Weather),
         _ => new(null),
     };
 
