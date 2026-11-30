@@ -928,6 +928,7 @@ public partial class MainWindow : Window
             || Settings.ShowsAgenda(style) && AgendaStripKey(AgendaStripContent()) != _agendaStripShown
             || Settings.ShowsTransfer(style) && ShelfData.Files.Count != _transferShown;
         if (stale) RenderCompact();
+        else ResumeAgentClock();
     }
 
     // The panel's last opening or closing, so that one turned back part way can tell (motion-review F1, F2).
