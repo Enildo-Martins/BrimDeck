@@ -68,10 +68,14 @@ internal sealed class WeatherInkText : FrameworkElement
     // The outline's top and bottom (of InkOf's words where given) and the baseline, below the top of the text's line.
     private (double Top, double Bottom, double Baseline) Measures()
     {
-        string content = InkOf ?? Text.Text;
+        // A text built of runs (a tip's bold hour and its readings) does not always give them back as its Text: read the runs.
+        string content = InkOf ?? (Text.Inlines.Count > 1 ? string.Concat(Text.Inlines.OfType<System.Windows.Documents.Run>().Select(run => run.Text)) : Text.Text);
         string key = string.Join('|', content, Text.FontFamily.Source, Text.FontSize, Text.FontWeight, Text.FontStyle);
         if (_ink is { } known && known.Key == key) return (known.Top, known.Bottom, known.Baseline);
-        var formatted = new FormattedText(content.Trim().Length == 0 ? "0" : content, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+        // Measured in the language the text block draws in: it picks the fonts its Chinese characters fall back to.
+        CultureInfo culture;
+        try { culture = Text.Language.GetSpecificCulture(); } catch (InvalidOperationException) { culture = CultureInfo.CurrentUICulture; }
+        var formatted = new FormattedText(content.Trim().Length == 0 ? "0" : content, culture, FlowDirection.LeftToRight,
             new Typeface(Text.FontFamily, Text.FontStyle, Text.FontWeight, FontStretches.Normal), Text.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         // Runs in a weight of their own (a tip's bold hour) are measured in it.
         if (InkOf is null && Text.Inlines.Count > 1)
