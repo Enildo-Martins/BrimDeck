@@ -30,15 +30,16 @@ internal sealed partial class WeatherView
         _place.Margin = new Thickness(-6, 0, 0, 0);
         _place.HorizontalAlignment = HorizontalAlignment.Left;
         column.Children.Add(_place);
-        var head = Heading(s, now, 54, 58, 14);
-        head.Margin = new Thickness(0, 8, 0, 0);
+        // The lowest panels take a smaller temperature, so that one line (a warning, else the summary) still fits under it.
+        bool lowest = low && height - 22 - 8 - 58 - 9 < 20;
+        var head = lowest ? Heading(s, now, 36, 40, 10) : Heading(s, now, 54, 58, 14);
+        head.Margin = new Thickness(0, lowest ? 4 : 8, 0, 0);
         Grid.SetRow(head, 1); column.Children.Add(head);
-        // The lowest panels keep the place and the temperature only, when a line no longer fits under them.
-        if (!low || height - 22 - 8 - 58 - 8 >= 20)
+        if (!lowest || height - 22 - 4 - 40 - 4 >= 20)
         {
-            // 14 under the temperature (9 when low); at least 12 above the readings' line.
+            // 14 under the temperature (9 when low, 4 when lowest); at least 12 above the readings' line.
             var hints = Hints(s, now, width, low ? 1 : 2, compact: low);
-            hints.Margin = new Thickness(0, low ? 9 : 14, 0, low ? 0 : 12);
+            hints.Margin = new Thickness(0, lowest ? 4 : low ? 9 : 14, 0, low ? 0 : 12);
             Grid.SetRow(hints, 2); column.Children.Add(hints);
         }
         if (!low)

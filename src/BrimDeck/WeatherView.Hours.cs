@@ -24,7 +24,7 @@ internal sealed partial class WeatherView
     // The window's default start: three hours before the current one.
     private const int HourDefault = -3;
     // The least height the chart is drawn in.
-    private const double ChartLeast = 120;
+    private const double ChartLeast = 150;
     private static readonly Duration Slide = TimeSpan.FromMilliseconds(250);
     private const string SunsetIcon = "M12 10V2M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M16 6l-4 4-4-4M16 18a4 4 0 0 0-8 0",
         SunriseIcon = "M12 2v8M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M8 6l4-4 4 4M16 18a4 4 0 0 0-8 0";
@@ -371,9 +371,10 @@ internal sealed partial class WeatherView
         var sunLine = UI.Brush(AgendaDraw.Tint(sun, .7));
         var dayLine = UI.Brush(AgendaDraw.Tint(Look.Primary, .4));
         // Only the marks whose line lies in the window where it rests: one outside would show a cut piece of its words.
+        // A mark that would run into the one before it is left out.
+        double taken = double.NegativeInfinity;
         foreach (var (x, glyph, words, time) in marks.Where(mark => mark.X - start * slot >= 0 && mark.X - start * slot <= width).OrderBy(mark => mark.X))
         {
-            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : sun) }, x - .5, baseline);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 14 };
             if (glyph is not null)
             {
@@ -390,6 +391,10 @@ internal sealed partial class WeatherView
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double room = label.DesiredSize.Width + 6;
             bool leftOf = x - start * slot + room > width;
+            double from = leftOf ? x - room : x, to = leftOf ? x : x + room;
+            if (from < taken + 6) continue;
+            taken = to;
+            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : sun) }, x - .5, baseline);
             label.BorderBrush = glyph is null ? dayLine : sunLine;
             label.BorderThickness = leftOf ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
             label.Padding = leftOf ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);

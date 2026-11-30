@@ -168,12 +168,12 @@ public sealed class HeFengSource : IWeatherSource
         return result.Body;
     }
 
-    // ---- 时光机：/v7/historical/weather 只认 LocationID、单日一次请求、最多回溯 10 天（不含今天）----
+    // ---- 时光机：/v7/historical/weather 只认 LocationID、单日一次请求；只取昨天（摘要的昨天最高温、小时图的昨天逐小时）----
 
     private static async Task<(List<DayPoint>? Days, List<HourPoint> Hours)> FetchHistory(Context context, CancellationToken token)
     {
         var hours = new List<HourPoint>();
-        // 手动刷新（Fresh）只该强制实况/预报；历史是定稿数据，重拉 10 天纯属浪费配额。
+        // 手动刷新（Fresh）只该强制实况/预报；历史是定稿数据，不必重拉。
         using var cached = WeatherCache.Cached();
         // 优先用城市自带的 LocationID：搜索/定位时 GeoAPI 已经返回并存在 City.LocationId 里，
         // 不必再靠坐标反查——反查受限流冷却/网络影响，一次失败就会让整段历史为空。
@@ -189,7 +189,7 @@ public sealed class HeFengSource : IWeatherSource
         {
             string stamp = today.AddDays(-offset).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             // 历史是定稿数据：昨天那条还可能被再分析修订，留 24 小时；更早的日期基本不再变，留 7 天。
-            // 于是稳态下每次刷新只补 1 个新日期，而不是重拉 10 天。
+            // 于是一天只请求一次。
             var ttl = offset == 1 ? TimeSpan.FromHours(24) : TimeSpan.FromDays(7);
             await gate.WaitAsync(token);
             try
@@ -197,7 +197,7 @@ public sealed class HeFengSource : IWeatherSource
                 var body = await FetchBodyAsync(context, $"history|{id}|{context.Lang}|{stamp}", ttl, $"{context.Host}/v7/historical/weather?location={id}&date={stamp.Replace("-", "")}&lang={context.Lang}", token);
                 return ParseHistory(body, stamp, context.City, hours);
             }
-            // 单日失败只丢这一天：历史是一天一条请求，不能因为某天超时/被限流就把整段 10 天清空。
+            // 失败只丢这一天，不影响其它数据。
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { return null; }
             finally { gate.Release(); }

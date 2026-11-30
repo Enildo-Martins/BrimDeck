@@ -52,7 +52,9 @@ internal sealed partial class WeatherView
         }
         // Where the groups are longer than the room, the column scrolls.
         grid.ClipToBounds = false;
-        return new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Background = Brushes.Transparent };
+        var scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Background = Brushes.Transparent };
+        FadeFoot(scroll);
+        return scroll;
     }
 
     private FrameworkElement GroupHead(string title, string? note, bool next)

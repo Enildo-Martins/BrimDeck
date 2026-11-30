@@ -34,7 +34,7 @@ Turn on "Current weather" for the notch or the capsule in Settings › Collapsed
 Alerts are [live notices](notices.md) that show once on the island, for the place the panel shows only:
 
 - **Weather warnings**: when a new warning is issued for the place, its name in its level's color. The source must give warnings (QWeather).
-- **Rain alerts**: once when rain or snow is to start within two hours, such as "Rain in 25 min"; once per spell. The source must give minute precipitation (QWeather, in China only).
+- **Rain alerts**: once when rain or snow is to start within two hours, such as "Rain in 25 min"; once per spell. The source must give minute precipitation: QWeather (in China only, a value every 5 minutes) or Open-Meteo (a value every 15 minutes; outside central Europe and North America it is worked out from hourly data, so the alert may be less accurate).
 
 Both can be turned off in Settings › Weather › Alerts. While the weather page is not open, BrimDeck still updates the current conditions, warnings and minute precipitation of the place in the background (every 10 minutes with QWeather, 15 with Open-Meteo), so the alerts come in time.
 
@@ -49,7 +49,7 @@ Both can be turned off in Settings › Weather › Alerts. While the weather pag
 
 ### Open-Meteo
 
-Free, with no sign-up or setup. It gives the current conditions, hourly forecasts (up to 48 hours), daily forecasts, air quality (US AQI) and minute precipitation, but no warnings or indices.
+Free, with no sign-up or setup. It gives the current conditions, hourly data (from midnight yesterday to 72 hours ahead), daily forecasts, air quality (US AQI) and minute precipitation, but no warnings or indices.
 
 ### QWeather
 

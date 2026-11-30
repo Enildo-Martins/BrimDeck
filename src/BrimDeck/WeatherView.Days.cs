@@ -39,20 +39,7 @@ internal sealed partial class WeatherView
             Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false, Background = Brushes.Transparent, Margin = new Thickness(-8, 0, -8, 0)
         };
-        // The foot fades out while there is more below.
-        void Fade()
-        {
-            bool more = scroll.ScrollableHeight > 0 && scroll.VerticalOffset < scroll.ScrollableHeight - .5;
-            if (!more) { scroll.OpacityMask = null; return; }
-            double h = Math.Max(1, scroll.ActualHeight);
-            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            mask.GradientStops.Add(new GradientStop(Colors.Black, 0));
-            mask.GradientStops.Add(new GradientStop(Colors.Black, Math.Max(0, 1 - 16 / h)));
-            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
-            scroll.OpacityMask = mask;
-        }
-        scroll.ScrollChanged += (_, _) => Fade();
-        scroll.SizeChanged += (_, _) => Fade();
+        FadeFoot(scroll);
         scroll.MouseLeave += (_, _) => SetNote(null);
         return scroll;
     }
@@ -88,6 +75,24 @@ internal sealed partial class WeatherView
         face.MouseLeave += (_, _) => face.Background = Brushes.Transparent;
         System.Windows.Automation.AutomationProperties.SetName(face, string.Join(", ", new[] { isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek), WeatherText.DayCondition(day), Degree(day.LowC), Degree(day.HighC) }.Where(text => text.Length > 0)));
         return face;
+    }
+
+    // A scrolled list's foot fades out over 16 while there is more below, so a row cut by the edge reads as more to come.
+    private static void FadeFoot(ScrollViewer scroll)
+    {
+        void Fade()
+        {
+            bool more = scroll.ScrollableHeight > 0 && scroll.VerticalOffset < scroll.ScrollableHeight - .5;
+            if (!more) { scroll.OpacityMask = null; return; }
+            double h = Math.Max(1, scroll.ActualHeight);
+            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+            mask.GradientStops.Add(new GradientStop(Colors.Black, 0));
+            mask.GradientStops.Add(new GradientStop(Colors.Black, Math.Max(0, 1 - 16 / h)));
+            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+            scroll.OpacityMask = mask;
+        }
+        scroll.ScrollChanged += (_, _) => Fade();
+        scroll.SizeChanged += (_, _) => Fade();
     }
 
     // A day's wind and air quality, as far as the source gives them: "东南风 3 级 · 空气 良". The day's air is its worst hour's,

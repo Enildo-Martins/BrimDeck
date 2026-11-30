@@ -80,6 +80,14 @@ internal sealed partial class WeatherView
         head.Children.Add(words);
         var switches = Switches();
         Grid.SetColumn(switches, 1); head.Children.Add(switches);
+        // A narrow column gives up the note before the arrows and "现在" would run under the switch.
+        head.SizeChanged += (_, e) =>
+        {
+            noted.Visibility = Visibility.Visible;
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            switches.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            if (words.DesiredSize.Width + 8 + switches.DesiredSize.Width > e.NewSize.Width) noted.Visibility = Visibility.Collapsed;
+        };
         return head;
     }
 

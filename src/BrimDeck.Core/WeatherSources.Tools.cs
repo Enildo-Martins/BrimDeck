@@ -120,20 +120,6 @@ public static class WeatherClock
         try { return new DateTimeOffset(local, s.TimeZoneId is { Length: > 0 } id && TimeZoneInfo.TryFindSystemTimeZoneById(id, out var zone) ? zone.GetUtcOffset(local) : Now(s).Offset); } catch { return null; }
     }
 
-    // 快照抓取时写下的今天在正序日期轴上的位置；找不到回退 0。用于选窗口这类不关心跨日的场景。
-    public static int SnapshotIndex(WeatherSnapshot s)
-    {
-        for (int i = 0; i < s.Days.Length; i++) if (s.Days[i].Date.StartsWith(s.Today, StringComparison.Ordinal)) return i;
-        return 0;
-    }
-
-    // 城市当前日期在日期轴上的位置；缓存跨日对不上时返回 -1，让视图把日期轴标成过期。
-    public static int LiveIndex(WeatherSnapshot s)
-    {
-        string today = DateKey(Now(s).DateTime);
-        for (int i = 0; i < s.Days.Length; i++) if (s.Days[i].Date.StartsWith(today, StringComparison.Ordinal)) return i;
-        return -1;
-    }
 }
 
 // 各来源的天气代码统一成 Open-Meteo 使用的 WMO code，界面图标与配色只认这一套。

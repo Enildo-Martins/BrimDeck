@@ -10,12 +10,12 @@ namespace BrimDeck.Core;
 public static class WeatherAggregator
 {
     private static readonly TimeSpan SourceTimeout = TimeSpan.FromSeconds(15);
-    // 时光机 10 次请求分批执行，耗时远超其它域：单独计时，不与预警/指数共用 15 秒预算。
+    // 时光机（昨天一天）单独计时，不与预警/指数共用 15 秒预算。
     private static readonly TimeSpan HistoryTimeout = TimeSpan.FromSeconds(25);
     // 日预报补充通道的补回结果与来源名：合并时按实际贡献记到页脚来源里。
     private sealed record DailySupplement(List<DayPoint> Days, string Name);
 
-    // 两段式：首屏先取实况/预报/空气/分钟；时光机（10 次请求）与和风 v7 重域（预警/指数）放到第二段。
+    // 两段式：首屏先取实况/预报/空气/分钟；时光机与和风 v7 重域（预警/指数）放到第二段。
     // progress 在第一段结束后回调一次，界面先画不含历史的版本，历史到了再整体替换。
     public static async Task<WeatherSnapshot> FetchAsync(City city, WeatherSettings settings, string sourceId, CancellationToken token, Action<WeatherSnapshot>? progress = null)
     {
@@ -147,13 +147,13 @@ public static class WeatherAggregator
         catch { return null; }
     }
 
-    // 合并：先建立以今天为中心的 24 天日期轴（历史 10 + 今天 + 未来 13），再按域把负责来源的数据叠上去。
+    // 合并：先建立日期轴（昨天 + 今天 + 未来 13 天），再按域把负责来源的数据叠上去。
     private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false, List<HourPoint>? earlier = null)
     {
         // 以城市当地日期为中心：查询国外城市时，“今天”不能按用户所在时区算。
         string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
         var today = LocalToday(zone, city);
-        var dates = Enumerable.Range(-10, 24).Select(offset => today.AddDays(offset)).ToArray();
+        var dates = Enumerable.Range(-1, 15).Select(offset => today.AddDays(offset)).ToArray();
         var dayMap = dates.ToDictionary(WeatherClock.DateKey, _ => new DayPoint());
         foreach (var (date, point) in dayMap) point.Date = date;
         var hours = new SortedDictionary<string, HourPoint>(StringComparer.Ordinal);
