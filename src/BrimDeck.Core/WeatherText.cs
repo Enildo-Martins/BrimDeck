@@ -204,21 +204,39 @@ public static class WeatherText
         _ => WarningTone.Blue
     };
 
-    // A warning's name: "大风黄色预警" / "Yellow warning: Gale". The source's headline where it gave no event; an event that names
-    // its own kind (the US National Weather Service's "Coastal Flood Warning", "Winter Storm Watch") is its own name, in its own
-    // words.
+    // A warning's name: "大风黄色预警" / "Yellow warning: Gale". The source's headline where it gave no event; the US National Weather
+    // Service's events ("Coastal Flood Warning", "Winter Storm Watch"), whatever word they end in, and any other event that names
+    // its own kind are their own name, in their own words, never given a color.
     private static readonly string[] Kinds = ["Warning", "Watch", "Advisory", "Statement", "Emergency", "Alert", "Outlook", "Message"];
     public static string WarningName(WarningItem warning)
     {
         string type = (warning.Type ?? "").Trim();
         if (type.Length == 0) return (warning.Title ?? "").Trim();
-        if (Kinds.Any(kind => type.EndsWith(" " + kind, StringComparison.OrdinalIgnoreCase))) return type;
+        if (WeatherAlerted.FromNws(warning) || Kinds.Any(kind => type.EndsWith(" " + kind, StringComparison.OrdinalIgnoreCase))) return type;
         // QWeather's Chinese event names already end in "预警" for a few kinds; the color word goes before it.
         if (type.EndsWith("预警", StringComparison.Ordinal)) type = type[..^2];
         var tone = Tone(warning);
         string color = tone switch { WarningTone.Yellow => "黄色", WarningTone.Orange => "橙色", WarningTone.Red => "红色", _ => "蓝色" };
         string colorEn = tone switch { WarningTone.Yellow => "Yellow", WarningTone.Orange => "Orange", WarningTone.Red => "Red", _ => "Blue" };
         return Loc.T(type + color + "预警", colorEn + " warning: " + type);
+    }
+
+    // Which service each part of the data came from, for the footer's tooltip, where it names one source only: one line for each
+    // source text, its parts before it ("逐小时、逐日：小米天气"), in the page's order. Null where all parts share one service.
+    private static readonly (WeatherDomain Domain, string Chinese, string English)[] Parts =
+    [
+        (WeatherDomain.Current, "实况", "Now"), (WeatherDomain.Minutely, "两小时降水", "Next two hours"), (WeatherDomain.Hourly, "逐小时", "Hourly"),
+        (WeatherDomain.Daily, "逐日", "Daily"), (WeatherDomain.History, "昨天", "Yesterday"), (WeatherDomain.Air, "空气质量", "Air quality"),
+        (WeatherDomain.Indices, "生活指数", "Indices"), (WeatherDomain.Warning, "预警", "Warnings")
+    ];
+    public static string? SourceList(IReadOnlyDictionary<string, string> sources)
+    {
+        var given = Parts.Select(part => (Name: Loc.T(part.Chinese, part.English), Source: sources.GetValueOrDefault(part.Domain.ToString())?.Trim() ?? ""))
+            .Where(part => part.Source.Length > 0).ToList();
+        var services = given.SelectMany(part => part.Source.Split(" + ", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)).Distinct(StringComparer.Ordinal);
+        if (services.Count() <= 1) return null;
+        return string.Join("\n", given.GroupBy(part => part.Source, StringComparer.Ordinal)
+            .Select(group => string.Join(Loc.T("、", ", "), group.Select(part => part.Name)) + Loc.T("：", ": ") + group.Key));
     }
 
     // How many more warnings there are, after the first's name: "等 2 条" (all of them) / "+1" (the others).

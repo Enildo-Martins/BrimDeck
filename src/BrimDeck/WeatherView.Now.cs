@@ -415,7 +415,11 @@ internal sealed partial class WeatherView
         string source = (s.Sources.GetValueOrDefault("Daily") is { Length: > 0 } daily ? daily : s.Sources.GetValueOrDefault("Hourly") is { Length: > 0 } hourly ? hourly : s.Sources.GetValueOrDefault("Current") ?? "")
             .Split(" + ", StringSplitOptions.TrimEntries)[0];
         string text = _failed ? updated + " · " + Loc.T("更新失败", "Update failed") : source.Length > 0 ? updated + " · " + source : updated;
-        row.Children.Add(Text(text, 11, color));
+        var words = Text(text, 11, color);
+        // Where the data comes from more than one service (the current conditions from China Weather, the forecast from Xiaomi
+        // Weather), which part comes from which.
+        if (!_failed && source.Length > 0 && WeatherText.SourceList(s.Sources) is { } parts) words.ToolTip = parts;
+        row.Children.Add(words);
         grid.Children.Add(row);
         var refresh = IconButton(RefreshIcon, Loc.T("立即更新", "Update now"), () => _ = ManualRefresh());
         refresh.Margin = new Thickness(0, 0, -5, 0);

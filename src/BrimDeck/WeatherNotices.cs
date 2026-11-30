@@ -44,17 +44,6 @@ internal static class WeatherNotices
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException) { }
     }
 
-    // One warning however its text or expiry is revised: the source's number, else the place, kind, level and issue time.
-    // The US National Weather Service gives a warning a new number with each update, so its warnings are one by the place, the
-    // event and the office that issued it (the warning's start is not among what the source passes on).
-    internal static string WarningKey(string site, WarningItem warning)
-    {
-        if (FromNws(warning)) return string.Join("|", site, "nws", warning.Type, warning.Sender);
-        return warning.Id.Length > 0 ? site + "|" + warning.Id
-            : string.Join("|", site, warning.Type, warning.Level, warning.IssuedAt?.ToString("O", System.Globalization.CultureInfo.InvariantCulture) ?? warning.Title);
-    }
-    private static bool FromNws(WarningItem warning) => warning.Id.Contains("urn:oid:2.49.0.1.840", StringComparison.Ordinal);
-
     // Whether city is the place the panel shows: the chosen saved city, or, with none chosen, the located one.
     private static bool Shown(App app, City city)
     {
@@ -79,17 +68,13 @@ internal static class WeatherNotices
         bool changed = first;
         foreach (var warning in WeatherText.Active(warnings, now))
         {
-            string identity = WarningKey(site, warning);
+            // Which warnings are one, and whether this one is new (WeatherAlerted): a record that ran out is no longer known.
+            string identity = WeatherAlerted.Key(site, warning);
             var until = warning.ExpireTime ?? (warning.IssuedAt ?? now).AddDays(1);
-            if (Alerted.Warnings.TryGetValue(identity, out var known))
-            {
-                // Known: an update that runs it longer keeps it known for as long.
-                if (until > known) { Alerted.Warnings[identity] = until; changed = true; }
-                continue;
-            }
-            Alerted.Warnings[identity] = until;
+            var seen = WeatherAlerted.See(Alerted.Warnings, identity, until, now);
+            if (seen == WarningSeen.Known) continue;
             changed = true;
-            if (first) continue;
+            if (seen == WarningSeen.Extended || first) continue;
             var key = "weather:" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(identity)));
             var tone = WeatherText.Tone(warning);
             app.Notices.Post(new NoticeInput

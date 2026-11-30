@@ -56,7 +56,9 @@ public partial class MainWindow
     internal void ScheduleWeatherRelease()
     {
         _weatherRelease?.Stop();
-        if (_weatherHiddenSince is not { } hidden || _app.Exiting) return;
+        // The smooth mode keeps the page's view for as long as the page is on (a page switched off is let go in every mode,
+        // MainWindow.ReleaseHiddenPages); the others let it go a while after it was last shown.
+        if (_weatherHiddenSince is not { } hidden || _app.Exiting || Settings.MemoryMode == MemoryMode.Smooth) return;
         _weatherRelease ??= new(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Dispatcher);
         _weatherRelease.Tick -= ReleaseWeatherTick;
         _weatherRelease.Tick += ReleaseWeatherTick;

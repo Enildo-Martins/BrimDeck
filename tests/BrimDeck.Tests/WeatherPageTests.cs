@@ -19,6 +19,7 @@ static class WeatherPageTests
         }
         finally { Loc.Use(language); }
         Settings(check);
+        Alerted(check);
     }
 
     // A snapshot of a city at UTC+8 at 14:20 on 2026-11-25, with 24 hours from 14:00.
@@ -132,7 +133,35 @@ static class WeatherPageTests
             && WeatherText.WarningCount(2) == " 等 2 条" && WeatherText.WarningCount(1) == "");
         check("Warning text: lines broken at a width are joined, an empty line starts a paragraph",
             WeatherText.Paragraphs("* WHAT...Coastal flooding\nexpected.\n\n* WHERE...Seattle.\r\n").SequenceEqual(["* WHAT...Coastal flooding expected.", "* WHERE...Seattle."]));
+        check("NWS warnings keep the event's own words in the Chinese interface too, with no color added",
+            WeatherText.WarningName(new WarningItem { Id = "urn:oid:2.49.0.1.840.0.abc.001.1", Type = "Small Craft Hazard", Level = "minor" }) == "Small Craft Hazard");
+        var sources = new Dictionary<string, string> { ["Current"] = "中国天气网 + 小米天气", ["Hourly"] = "小米天气", ["Daily"] = "小米天气", ["Warning"] = "小米天气", ["Air"] = "小米天气" };
+        check("Footer tooltip: each source text once with its parts, in the page's order",
+            WeatherText.SourceList(sources) == "实况：中国天气网 + 小米天气\n逐小时、逐日、空气质量、预警：小米天气");
+        check("Footer tooltip: none where one service gives everything",
+            WeatherText.SourceList(new Dictionary<string, string> { ["Current"] = "Open-Meteo", ["Daily"] = "Open-Meteo" }) is null && WeatherText.SourceList(new Dictionary<string, string>()) is null);
         check("Snow and haze codes", WeatherCodes.FromHeFeng("502") == 5 && WeatherCodes.FromHeFeng("507") == 7 && WeatherText.Condition(5) == "霾");
+    }
+
+    // The record of alerted warnings, with the time given rather than read from the clock.
+    private static void Alerted(Action<string, bool> check)
+    {
+        static WarningItem Nws(string id, DateTimeOffset? expires = null) => new() { Id = "urn:oid:2.49.0.1.840.0." + id, Type = "Wind Advisory", Sender = "NWS Seattle WA", Level = "minor", ExpireTime = expires };
+        string first = WeatherAlerted.Key("id:1", Nws("a.001")), update = WeatherAlerted.Key("id:1", Nws("b.002"));
+        check("Warning key: an NWS update under a new number is the same warning; another office's is not",
+            first == update && first == "id:1|nws|Wind Advisory|NWS Seattle WA" && first != WeatherAlerted.Key("id:1", new WarningItem { Id = "urn:oid:2.49.0.1.840.0.c", Type = "Wind Advisory", Sender = "NWS Portland OR" }));
+        check("Warning key: other sources by their number, else by kind, level and issue time",
+            WeatherAlerted.Key("id:1", new WarningItem { Id = "10101-2026", Type = "大风" }) == "id:1|10101-2026"
+            && WeatherAlerted.Key("id:1", new WarningItem { Type = "大风", Level = "yellow", IssuedAt = Now }) == "id:1|大风|yellow|" + Now.ToString("O", CultureInfo.InvariantCulture));
+        var record = new Dictionary<string, DateTimeOffset>();
+        var clock = Now;
+        check("Alerted: a warning not in the record is new and is kept until it expires",
+            WeatherAlerted.See(record, first, clock.AddHours(6), clock) == WarningSeen.New && record[first] == clock.AddHours(6));
+        check("Alerted: while its record runs it is known", WeatherAlerted.See(record, first, clock.AddHours(6), clock.AddHours(2)) == WarningSeen.Known);
+        check("Alerted: an update that runs longer extends the record and is not new",
+            WeatherAlerted.See(record, first, clock.AddHours(9), clock.AddHours(3)) == WarningSeen.Extended && record[first] == clock.AddHours(9));
+        check("Alerted: the same office issuing the same event again after its record ran out is new",
+            WeatherAlerted.See(record, first, clock.AddDays(3).AddHours(6), clock.AddDays(3)) == WarningSeen.New && record[first] == clock.AddDays(3).AddHours(6));
     }
 
     private static void English(Action<string, bool> check)
@@ -145,6 +174,8 @@ static class WeatherPageTests
         check("English hours and clock", WeatherText.Hour(17) == "5 PM" && WeatherText.Hour(0) == "12 AM" && WeatherText.Clock(new DateTime(2026, 1, 1, 7, 2, 0)) == "7:02 AM");
         check("English warning count", WeatherText.WarningCount(3) == " +2");
         check("English warning name", WeatherText.WarningName(new WarningItem { Type = "Gale", Level = "yellow" }) == "Yellow warning: Gale");
+        var nws = new WarningItem { Id = "urn:oid:2.49.0.1.840.0.abc.001.1", Type = "Small Craft Hazard", Level = "minor" };
+        check("English: NWS warnings keep the event's own words whatever they end in", WeatherText.WarningName(nws) == "Small Craft Hazard");
         check("English wind on the scale", WeatherText.Wind(15, null, 270, null, WindUnit.Scale) == "W force 3");
     }
 

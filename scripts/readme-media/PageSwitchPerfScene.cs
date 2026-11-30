@@ -101,7 +101,9 @@ internal sealed partial class Renderer
         }
 
         // The weather page in each memory mode, on a cached snapshot of a saved city, with nothing fetched: kept from before (warm),
-        // and built again because it was let go (cold), as the saver mode does soon after the panel collapses.
+        // and built again because it was let go (cold), as the saver mode does soon after the panel collapses. Let go as the app does
+        // it (MainWindow.ReleaseWeatherTick): the view, then the snapshots held in memory (App.WeatherReleased), so that the cold
+        // switch reads the snapshot from the disk again; "view only" lets go of the view and keeps the snapshots.
         var weatherFolder = Path.Combine(Path.GetTempPath(), "BrimDeck.PageSwitchWeather." + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(weatherFolder);
         WeatherFiles.UseRoot(weatherFolder);
@@ -117,7 +119,8 @@ internal sealed partial class Renderer
         {
             _settings.MemoryMode = mode;
             await Measure($"usage->weather {mode}", DeckPage.Weather);
-            await Measure($"usage->weather {mode} cold", DeckPage.Weather, () => Program.Call(_deck, "ReleaseWeatherView", []));
+            await Measure($"usage->weather {mode} cold", DeckPage.Weather, () => { Program.Call(_deck, "ReleaseWeatherView", []); Program.Call(app, "WeatherReleased", []); });
+            await Measure($"usage->weather {mode} view only", DeckPage.Weather, () => Program.Call(_deck, "ReleaseWeatherView", []));
         }
         _settings.MemoryMode = MemoryMode.Balanced;
 
