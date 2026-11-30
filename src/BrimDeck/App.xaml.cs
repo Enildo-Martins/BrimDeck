@@ -112,7 +112,7 @@ public partial class App : Application
         SetCurrentProcessExplicitAppUserModelID("BrimDeck.Desktop");
         RecordCrashes();
         var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck");
-        // 和风密钥先于设置读取完成迁移：旧版本把它明文写在 settings.json，现在改存 DPAPI。
+        // 和风密钥存在 DPAPI 的 secrets.dat 里，与设置分开存放，所以先接上密钥存储再读设置。
         Secrets = new ProviderSecrets(folder);
         WeatherSecrets.Use(Secrets);
         Store = new SettingsStore(folder); Settings = Store.Load();

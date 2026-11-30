@@ -404,8 +404,9 @@ public sealed partial class SettingsWindow
                     return;
                 }
                 saved = value;
+                // 不再单独记一个「已配置」布尔值：WeatherSettings.HeFengKeyConfigured 直接读密钥存储，
+                // 否则两处各存一份，迟早不同步（表现为手动测试能连通、正式取数却没有来源）。
                 string before = SourceSignature();
-                state.Schedule.HeFengKeyConfigured = value.Trim().Length > 0;
                 CredentialsChanged(before);
             };
             return box;

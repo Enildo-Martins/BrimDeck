@@ -173,7 +173,11 @@ public sealed class WeatherSettings
     public string SourceFor(City? city) => CitySources.GetValueOrDefault(city?.StorageKey() ?? "auto") ?? (HeFengKeyConfigured && HeFengHost.Trim().Length > 0 ? "hefeng" : "openmeteo");
     public int HeFengDailyLimit { get; set; } = 1500;
     public int HeFengMonthlyLimit { get; set; } = 50000;
-    public bool HeFengKeyConfigured { get; set; }
+    // 「Key 是否已配置」只有一个来源：密钥存储本身。原来它是一个持久化布尔值，密钥另存 DPAPI，
+    // 两者一旦不同步（导入旧设置、恢复备份、档案接管、旧版本残留）就会矛盾：设置页手动测试能连通，
+    // 正式取数却因为这里为假把和风整个跳过，界面空白且没有任何提示。改成只读派生，无从失同步。
+    [JsonIgnore]
+    public bool HeFengKeyConfigured => WeatherSecrets.HasKey;
     public string HeFengHost { get; set; } = "";
     public bool CompactCity { get; set; }
     public bool CompactGlyph { get; set; } = true;
@@ -209,7 +213,6 @@ public sealed class WeatherSettings
         MutedWarningCities = new(MutedWarningCities ?? []),
         HeFengDailyLimit = HeFengDailyLimit,
         HeFengMonthlyLimit = HeFengMonthlyLimit,
-        HeFengKeyConfigured = HeFengKeyConfigured,
         HeFengHost = HeFengHost ?? "",
         CompactCity = CompactCity,
         CompactGlyph = CompactGlyph,
