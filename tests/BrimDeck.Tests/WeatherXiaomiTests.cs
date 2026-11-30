@@ -79,9 +79,9 @@ static class WeatherXiaomiTests
 
         var part = XiaomiSource.Parse(all, hourly, grid, chinese: true)!;
         var now = part.Current!;
-        check("Xiaomi current with the grid: temperature, humidity, wind and weather from the grid; feels-like, pressure and UV from Xiaomi",
+        check("Xiaomi current with the grid: temperature, humidity, wind and weather from the grid; pressure and UV from Xiaomi; feels-like moved by the grid's difference (20 + 21.1 − 19)",
             now.Temperature == 21.1 && now.Humidity == 82 && now.WindScale == 0 && now.WindDir == "北风" && now.Code == 0 && now.IsDay == false
-            && now.FeelsLike == 20 && now.PressureHpa == 1016 && now.Uv == 0 && now.VisibilityKm is null);
+            && Math.Abs(now.FeelsLike!.Value - 22.1) < 1e-9 && now.PressureHpa == 1016 && now.Uv == 0 && now.VisibilityKm is null);
         check("Xiaomi current with the grid: the current conditions are credited to China Weather and Xiaomi Weather",
             part.Credits?.GetValueOrDefault(WeatherDomain.Current) == "中国天气网 + 小米天气");
 
@@ -132,6 +132,16 @@ static class WeatherXiaomiTests
             && warning.IssuedAt == DateTimeOffset.Parse("2026-12-01T00:05:00+08:00", CultureInfo.InvariantCulture)
             && WeatherText.WarningName(warning) == "大雾橙色预警" && WeatherText.Tone(warning) == WarningTone.Orange);
         check("Xiaomi current (Zhongjiang): fog (18) is WMO 45", fog.Current!.Code == 45);
+        // 中江：小米的实况 7°、体感 12°。格点温度为 5.4° 时，体感随之平移到 10.4°，保持小米给出的 5° 差距。
+        string zhongjiang = Fixture("xiaomi-all-zhongjiang.json");
+        var cold = new CurrentPart { Temperature = 5.4, ObservedAt = at };
+        var shifted = XiaomiSource.Parse(zhongjiang, null, cold, chinese: true)!.Current!;
+        check("Xiaomi feels-like with the grid (Zhongjiang): 12 + (5.4 − 7) = 10.4, beside the grid's 5.4",
+            shifted.Temperature == 5.4 && Math.Abs(shifted.FeelsLike!.Value - 10.4) < 1e-9);
+        check("Xiaomi feels-like without the grid (Zhongjiang): Xiaomi's own 12 beside its own 7",
+            fog.Current.Temperature == 7 && fog.Current.FeelsLike == 12);
+        var noFeels = XiaomiSource.Parse(zhongjiang.Replace("\"current\":{\"feelsLike\":{\"unit\":\"℃\",\"value\":\"12\"},", "\"current\":{", StringComparison.Ordinal), null, cold, chinese: true)!.Current!;
+        check("Xiaomi feels-like with the grid but without Xiaomi's feels-like: none, not estimated", noFeels.Temperature == 5.4 && noFeels.FeelsLike is null);
 
         check("Weather codes: China Weather's codes, with or without the day or night letter; unknown codes are left out",
             XiaomiSource.CodeOf("0") == 0 && XiaomiSource.CodeOf("n00") == 0 && XiaomiSource.CodeOf("d01") == 2 && XiaomiSource.CodeOf("7") == 61

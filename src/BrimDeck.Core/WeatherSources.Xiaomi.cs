@@ -16,7 +16,8 @@ namespace BrimDeck.Core;
 // - 预警：title、type、level（“橙色”）、detail、pubTime、defense[].defenseText，没有发布单位与结束时间。
 // - 分钟降水：minutely.precipitation.value 120 个值，从 pubTime 起每分钟一个。单位没有写明：取样时没有降水，
 //   全是 0；按另一个实现（Breezy Weather）的换算，记为每分钟的降水量（毫米）。
-// “现在”一栏的温度、湿度、风和天气用中国天气网按经纬度的格点实况（WeatherCnGrid），取不到时用小米的实况。
+// “现在”一栏的温度、湿度、风和天气用中国天气网按经纬度的格点实况（WeatherCnGrid），取不到时用小米的实况；
+// 用格点温度时，小米的体感按两个温度的差值平移（见 Current）。
 public sealed class XiaomiSource : IWeatherSource
 {
     public const string Id = "xiaomi";
@@ -152,6 +153,10 @@ public sealed class XiaomiSource : IWeatherSource
         };
         if (grid is null) return part;
         part.ObservedAt = grid.ObservedAt ?? part.ObservedAt;
+        // 体感跟着温度平移：小米的体感是按它自己的区县温度给的（中江取样：温度 7°、体感 12°），格点温度不同时直接并排会对不上。
+        // 体感 = 小米的体感 +（格点温度 − 小米的实况温度），保持小米原来给出的差距。小米缺体感或实况温度时不给体感，不估算。
+        if (grid.Temperature is { } gridTemperature)
+            part.FeelsLike = part.FeelsLike is { } feels && part.Temperature is { } own ? feels + (gridTemperature - own) : null;
         part.Temperature = grid.Temperature ?? part.Temperature;
         part.Humidity = grid.Humidity ?? part.Humidity;
         part.Code = grid.Code ?? part.Code;
