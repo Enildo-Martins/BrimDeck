@@ -20,7 +20,7 @@ public static class WeatherAggregator
     public static async Task<WeatherSnapshot> FetchAsync(City city, WeatherSettings settings, string sourceId, CancellationToken token, Action<WeatherSnapshot>? progress = null)
     {
         // 每个域在本次刷新里的负责来源；null 表示这个域本次不取数（未选择、来源不支持或不能服务这座城）。
-        var owners = Enum.GetValues<WeatherDomain>().ToDictionary(domain => domain, domain => Owner(domain, city, settings, sourceId));
+        var owners = Enum.GetValues<WeatherDomain>().ToDictionary(domain => domain, domain => WeatherSources.Owner(domain, city, settings, sourceId));
         var parts = new Dictionary<string, WeatherPart>(StringComparer.Ordinal);
 
         await FetchRoundAsync(city, settings, owners, parts, deferred: false, token: token);
@@ -81,12 +81,32 @@ public static class WeatherAggregator
     private static bool IsDeferred(WeatherDomain domain)
         => domain is WeatherDomain.History or WeatherDomain.Warning or WeatherDomain.Indices;
 
-    // 某个域由哪一家来源负责：用户选定且这家支持该域、能服务这座城市。
-    // 不按区域下探，也不跨源补缺——没配置或不可用时这个域就留空。
-    private static IWeatherSource? Owner(WeatherDomain domain, City city, WeatherSettings settings, string sourceId)
+    // 后台读取（面板收起时只取在用的几个域）：每个域交给负责它的来源（WeatherSources.Owner），同一来源的域合成一次请求，
+    // 结果并成一份。Sources 是实际给出数据的域与来源名称，与快照的 Sources 同样写法。都没有取到时 Part 为 null。
+    public static async Task<(WeatherPart? Part, Dictionary<string, string> Sources)> FetchPartAsync(City city, WeatherSettings settings, string sourceId,
+        IReadOnlyCollection<WeatherDomain> need, CancellationToken token)
     {
-        var source = WeatherSources.Find(sourceId);
-        return source is not null && source.Info.Domains.Contains(domain) && source.CanServe(city, settings) ? source : null;
+        var groups = need.Distinct()
+            .Select(domain => (Domain: domain, Owner: WeatherSources.Owner(domain, city, settings, sourceId)))
+            .Where(pair => pair.Owner is not null)
+            .GroupBy(pair => pair.Owner!, pair => pair.Domain).ToList();
+        var results = await Task.WhenAll(groups.Select(async group => (Source: group.Key, Domains: group.ToList(), Part: await TryAsync(group.Key, city, settings, group.ToList(), token))));
+        WeatherPart? merged = null;
+        var sources = new Dictionary<string, string>();
+        foreach (var (source, domains, part) in results)
+        {
+            if (part is null) continue;
+            if (merged is null) merged = new WeatherPart();
+            if (domains.Contains(WeatherDomain.Current) && part.Current is not null) { merged.Current ??= part.Current; sources[nameof(WeatherDomain.Current)] = source.Info.Name; }
+            if (domains.Contains(WeatherDomain.Minutely) && part.Minutes is { Count: > 0 })
+            {
+                merged.Minutes ??= part.Minutes; merged.MinuteSummary ??= part.MinuteSummary;
+                sources[nameof(WeatherDomain.Minutely)] = source.Info.Name;
+            }
+            if (domains.Contains(WeatherDomain.Warning) && part.Warnings is not null) { merged.Warnings ??= part.Warnings; sources[nameof(WeatherDomain.Warning)] = source.Info.Name; }
+            merged.TimeZone ??= part.TimeZone;
+        }
+        return (merged, sources);
     }
 
     // 一段取数：把本段的域按负责来源归并，每个来源只发一次请求。

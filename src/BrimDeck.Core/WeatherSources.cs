@@ -6,6 +6,8 @@ namespace BrimDeck.Core;
 //   WeatherSources.Models.cs     传输模型（来源与聚合层的数据契约）
 //   WeatherSources.Aggregator.cs 按域取数并合并成 WeatherSnapshot
 //   WeatherSources.OpenMeteo.cs / WeatherSources.HeFeng.cs   可选来源实现
+//   WeatherSources.OpenMeteoMinutes.cs                       Open-Meteo 区域模型的每 15 分钟降水
+//   WeatherSources.Nws.cs                                    美国国家气象局的预警（不可选，美国的地点自动使用）
 //   和风日预报的国内/国外补充通道写在 HeFeng.cs 尾部（非可选来源，不进 WeatherSources.All）
 //   HeFengMonitor.cs                                         和风实况连通性状态
 //   WeatherSources.Tools.cs                                  Geo / WeatherCodes / WeatherClock / Json 工具
@@ -28,6 +30,25 @@ public static class WeatherSources
     [
         new OpenMeteoSource(), new HeFengSource()
     ];
-    public static IWeatherSource? Find(string id) => All.FirstOrDefault(s => s.Info.Id == id);
+    // 美国的预警：不在设置里供选择，美国的地点由 Owner 自动交给它。
+    public static readonly IWeatherSource Nws = new NwsSource();
+    public static IWeatherSource? Find(string id) => All.FirstOrDefault(s => s.Info.Id == id) ?? (id == Nws.Info.Id ? Nws : null);
     public static string Name(string id) => Find(id)?.Info.Name ?? id;
+
+    // 一个域由哪一家来源负责。通常是用户选定的那一家（它支持这个域、能服务这座城市）；两处例外：
+    // - 预警：美国的地点用美国国家气象局；国家不明时，选定的来源本身不提供预警才交给它（它对美国以外的坐标返回 400，见 NwsSource）。
+    // - 分钟降水：和风只有中国的分钟降水（海外返回 400），海外的地点改用 Open-Meteo 区域模型的每 15 分钟降水。
+    // 不负责时返回 null，这个域本次不取数。
+    public static IWeatherSource? Owner(WeatherDomain domain, City city, WeatherSettings settings, string sourceId)
+    {
+        var chosen = Find(sourceId);
+        bool serves = chosen is not null && chosen.Info.Domains.Contains(domain) && chosen.CanServe(city, settings);
+        if (domain == WeatherDomain.Warning && NwsSource.InUnitedStates(city) is { } us)
+            return us ? Nws : serves ? chosen : null;
+        if (domain == WeatherDomain.Warning && !serves)
+            return Nws.CanServe(city, settings) ? Nws : null;
+        if (domain == WeatherDomain.Minutely && chosen is HeFengSource && !Geo.IsChina(city))
+            return All.OfType<OpenMeteoSource>().FirstOrDefault();
+        return serves ? chosen : null;
+    }
 }

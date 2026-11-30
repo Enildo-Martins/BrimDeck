@@ -22,8 +22,8 @@ public sealed class OpenMeteoSource : IWeatherSource
             $"https://api.open-meteo.com/v1/forecast?{location}&current=temperature_2m,weather_code,is_day&timeformat=unixtime", token, allowStale: false) : wantForecast ? Body("forecast|" + site, TimeSpan.FromMinutes(15), $"https://api.open-meteo.com/v1/forecast?{location}&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,weather_code,pressure_msl,cloud_cover,wind_speed_10m,wind_direction_10m,wind_gusts_10m,visibility,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,sunrise,sunset,moonrise,moonset,uv_index_max,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,wind_direction_10m_dominant,relative_humidity_2m_mean,pressure_msl_mean&past_days=10&forecast_days=14", token) : Task.FromResult("");
         var hourly = Want(WeatherDomain.Hourly) ? Body("hourly|" + site, TimeSpan.FromMinutes(30), $"https://api.open-meteo.com/v1/forecast?{location}&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,precipitation,precipitation_probability,weather_code,pressure_msl,cloud_cover,visibility,wind_speed_10m,wind_direction_10m,wind_gusts_10m,uv_index&past_days=1&forecast_days=4", token) : Task.FromResult("");
         var air = Want(WeatherDomain.Air) ? Body("air|" + site, TimeSpan.FromMinutes(30), $"https://air-quality-api.open-meteo.com/v1/air-quality?{location}&current=pm2_5,pm10,us_aqi,european_aqi", token) : Task.FromResult("");
-        // 分钟降水（未来 2 小时的 15 分钟级）独立缓存。
-        var minute = Want(WeatherDomain.Minutely) ? Body("minute|" + site, TimeSpan.FromMinutes(15), $"https://api.open-meteo.com/v1/forecast?{location}&minutely_15=precipitation&forecast_minutely_15=8", token) : Task.FromResult("");
+        // 分钟降水只取区域模型的真实数据，没有的地点不给（见 OpenMeteoMinutes）。
+        var minute = Want(WeatherDomain.Minutely) ? OpenMeteoMinutes.FetchAsync(city, () => DateTimeOffset.Now, token) : Task.FromResult<List<MinutePoint>?>(null);
         await Task.WhenAll(forecast, hourly, air, minute);
         var part = new WeatherPart();
         try
@@ -132,29 +132,12 @@ public sealed class OpenMeteoSource : IWeatherSource
                 };
         }
         catch { }
-        // 分钟降水：minutely_15.precipitation
-        try
-        {
-            using var doc = JsonDocument.Parse(minute.Result);
-            if (Json.Get(doc.RootElement, "minutely_15") is { } m && Json.Get(m, "time") is { } times)
-            {
-                int count = times.GetArrayLength();
-                part.Minutes = [];
-                for (int i = 0; i < count; i++)
-                {
-                    string? time = times[i].ValueKind == JsonValueKind.String ? times[i].GetString() : null;
-                    if (time is null) continue;
-                    double? precip = Json.Get(m, "precipitation") is { } arr && i < arr.GetArrayLength() && arr[i].ValueKind == JsonValueKind.Number ? arr[i].GetDouble() : null;
-                    part.Minutes.Add(new MinutePoint { Time = time, Precip = precip, SpanMinutes = 15 });
-                }
-            }
-        }
-        catch { }
+        part.Minutes = minute.Result;
         return part.Current is null && part.Days is null && part.Hours is null && part.Air is null
             && part.Minutes is not { Count: > 0 } ? null : part;
     }
 
-    // 响应体落盘：四份数据（预报/逐时/空气/分钟降水）各自过期，未过期直接读盘，重启后同样能复用，断网时退回上一份。
+    // 响应体落盘：三份数据（预报/逐时/空气）各自过期，未过期直接读盘，重启后同样能复用，断网时退回上一份。
     private static async Task<string> Body(string key, TimeSpan ttl, string url, CancellationToken token, bool allowStale = true)
     {
         string kind = key.Split('|')[0];
@@ -196,8 +179,6 @@ public sealed class OpenMeteoSource : IWeatherSource
             case "air":
                 return Json.Get(root, "current") is { } air
                     && (Json.Integer(air, "pm2_5") is not null || Json.Integer(air, "pm10") is not null || Json.Integer(air, "us_aqi") is not null);
-            case "minute":
-                return Array(Json.Get(root, "minutely_15"), "time", out var minutes) && minutes.GetArrayLength() > 0;
             default:
                 return true;
         }

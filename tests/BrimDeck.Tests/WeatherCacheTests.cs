@@ -137,5 +137,7 @@ static class WeatherCacheTests
             try { if (Directory.Exists(root)) Directory.Delete(root, true); }
             catch { }
         }
+        // 海外地点的分钟降水与美国预警（WeatherAbroadTests.cs）随天气缓存的测试一起运行。
+        await WeatherAbroadTests.Run(check);
     }
 }
