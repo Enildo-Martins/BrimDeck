@@ -104,6 +104,9 @@ internal static class GpuAdapterTests
         check("GPU driver: rates from growing counters", GpuDriverReadings.Rate(10, 100, 10.5, 101) == .5 && GpuDriverReadings.Rate(10, 100, 9, 101) is null
             && GpuDriverReadings.Rate(10, 100, 11, 100) is null);
         check("GPU driver: the bus of a location", GpuDriverReadings.Bus("1:0.0") == 1 && GpuDriverReadings.Bus("10:2.1") == 10 && GpuDriverReadings.Bus(null) is null && GpuDriverReadings.Bus("x") is null);
+        check("GPU driver: board power is applied only when it is wanted; usage and temperature stay",
+            GpuDriverReadings.Apply(discrete, 31, 42.5, 61, power: false) is { DriverWatts: null, Usage: .31, DriverTemperature: 61 }
+            && GpuDriverReadings.Apply(discrete, 31, 42.5, 61, power: true).DriverWatts == 42.5);
 
         var gate = new GpuDriverGate();
         var idle = discrete with { EngineUsage = 0 };

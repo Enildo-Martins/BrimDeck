@@ -25,19 +25,27 @@ internal static class Program
             if (args is ["--only", "ringletter", ..]) { RingLetterChecks.Run(Check, args.Length > 2 ? args[2] : null); return Finish(); }
             if (args is ["--only", "drawn"]) { DrawnAutomationTests.Run(Check); return Finish(); }
             if (args is ["--only", "paste"]) { PasteInputChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); NoticeRowBatchTests.Run(Check); return Finish(); }
             if (args is ["--only", "settings"]) { SettingsFocusTests.Run(Check); BrimDeck.MainWindow.CheckPageCapsuleFit(Check); return Finish(); }
             if (args is ["--only", "maximize"]) { SettingsMaximizeChecks.Run(Check); return Finish(); }
             if (args is ["--only", "popup"]) { PopupGhostChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "clarity"]) { TextClarityChecks.Run(Check); return Finish(); }
             if (args is ["--only", "themecards"]) { ThemeCardChecks.Run(Check); return Finish(); }
             if (args is ["--only", "themelook"]) { ThemeLookChecks.Run(Check); return Finish(); }
             if (args is ["--only", "hoverowners"]) { HoverOwnerChecks.Run(Check); return Finish(); }
             if (args is ["--only", "fonts"]) { FontFollowTests.Run(Check); return Finish(); }
+            // "--only notices": the notice checks alone. They lay out panels and call Windows; none sends input or captures the screen.
+            if (args is ["--only", "notices"]) { NoticeChecks(); return Finish(); }
             if (args is ["--only", "inklabel"]) { InkLabelSettleTests.Run(Check); return Finish(); }
+            // "--only sounds": the notice sounds alone. What it plays through the output device is 80 dB down, too quiet to hear.
+            if (args is ["--only", "sounds"]) { NoticeSoundChecks.Run(Check, device: true); return Finish(); }
             // "--hosted": only the checks that hold on a CI runner (a virtual machine with a session but no display output, GPU,
             // battery or devices, and no promise about speed). Everything left out reads this machine's hardware, so its outcome
             // says something about the machine, not the code. Without the flag every check runs.
             if (args is ["--only", "rightdrag"]) { RightDragChecks.Run(Check); return Finish(); }
             if (args is ["--only", "droprelay"]) { DropRelayChecks.Run(Check); return Finish(); }
+            // Starts cmd.exe through the shell (hidden) to write a file in the given folder; not part of the full run.
+            if (args is ["--only", "shelllaunch", var folder]) { ShellLaunchChecks.Run(Check, folder); return Finish(); }
             bool hosted = args is ["--hosted"];
             Console.WriteLine($"Windows native smoke tests{(hosted ? " (hosted subset)" : "")}: {Environment.OSVersion.Version}");
             CheckWindowChrome();
@@ -45,9 +53,19 @@ internal static class Program
             else CaptureChecks.Run(Check);
             CheckSettledClip();
             CheckPageToolTips();
+            NoticeProtectionTests.Run(Check);
+            NoticeFlashWatchTests.Run(Check);
+            NoticeChatRestoreWindowsTests.Run(Check);
+            var bannerRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "BrimDeck-WindowsTests-" + Guid.NewGuid().ToString("N"));
+            try { NoticeBannerRegistryTests.Run(bannerRoot, Check); }
+            finally { if (System.IO.Directory.Exists(bannerRoot)) System.IO.Directory.Delete(bannerRoot, true); }
             LayoutRetryTests.Run(Check);
             InkLabelSettleTests.Run(Check);
             RightDragChecks.Run(Check);
+            NoticePanelTests.Run(Check);
+            NoticeRowBatchTests.Run(Check);
+            if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: playing a notice sound (it has no audio output device).");
+            NoticeSoundChecks.Run(Check, device: !hosted);
             DropRelayChecks.Run(Check);
             DrawnAutomationTests.Run(Check);
             RingLetterChecks.Run(Check);
@@ -56,6 +74,7 @@ internal static class Program
             ThemeLookChecks.Run(Check);
             HoverOwnerChecks.Run(Check);
             PopupGhostChecks.Run(Check);
+            TextClarityChecks.Run(Check);
             PanelKeyboardTests.Run(Check);
             BrimDeck.MainWindow.CheckPageCapsule(Check);
             BrimDeck.MainWindow.CheckPageCapsuleFit(Check);
@@ -71,6 +90,7 @@ internal static class Program
                     && work.Width > 0 && work.Height > 0 && scale > 0);
                 SettingsMaximizeChecks.Run(Check);
                 AppIdentityChecks.Run(Check);
+                NoticeFocusChecks.Run(Check);
                 FrameRateChecks.Run(Check);
                 TemperatureChecks.Run(Check);
                 DeviceChecks.Run(Check);
@@ -83,6 +103,20 @@ internal static class Program
             return Finish();
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+    }
+
+    // The notice checks of the whole run, for "--only notices".
+    private static void NoticeChecks()
+    {
+        NoticeProtectionTests.Run(Check);
+        NoticeFlashWatchTests.Run(Check);
+        NoticeChatRestoreWindowsTests.Run(Check);
+        var bannerRoot = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "BrimDeck-WindowsTests-" + Guid.NewGuid().ToString("N"));
+        try { NoticeBannerRegistryTests.Run(bannerRoot, Check); }
+        finally { if (System.IO.Directory.Exists(bannerRoot)) System.IO.Directory.Delete(bannerRoot, true); }
+        NoticePanelTests.Run(Check);
+        NoticeRowBatchTests.Run(Check);
+        NoticeFocusChecks.Run(Check);
     }
 
     private static void CheckWindowChrome()
@@ -132,12 +166,12 @@ internal static class Program
             Check("GPU auto shows a discrete adapter", GpuChoice.Auto(gpus, 0)?.Kind == GpuKind.Discrete);
         // The drivers' own usage: asked twice, as Intel's counters need two readings; an adapter Windows saw idle is not asked.
         var drivers = new GpuDrivers(() => { });
-        drivers.Read(gpus, 0, true, GpuUsageSource.Driver);
+        drivers.Read(gpus, 0, true, GpuUsageSource.Driver, true);
         Thread.Sleep(1000);
-        foreach (var gpu in drivers.Read(gpus, 1, true, GpuUsageSource.Driver))
+        foreach (var gpu in drivers.Read(gpus, 1, true, GpuUsageSource.Driver, true))
             Console.WriteLine($"GPU driver: {gpu.Name ?? "(unnamed)"} usage {gpu.Usage:P0} from {gpu.UsageSource ?? "Windows engines"}, engines {gpu.EngineUsage:P0}"
                 + (gpu.DriverWatts is { } watts ? $", {watts:0.0} W" : "") + (gpu.DriverTemperature is { } heat ? $", {heat:0} °C" : ""));
-        Check("GPU driver usage is a share, and only for an adapter Windows saw working", drivers.Read(gpus, 2, true, GpuUsageSource.Driver).All(gpu => gpu.Usage is >= 0 and <= 1
+        Check("GPU driver usage is a share, and only for an adapter Windows saw working", drivers.Read(gpus, 2, true, GpuUsageSource.Driver, true).All(gpu => gpu.Usage is >= 0 and <= 1
             && (gpu.UsageSource is null || gpu.EngineUsage > 0)));
     }
     private static string Gigabytes(Reading<ulong> bytes) => bytes.TryGet(out var value) ? $"{value / 1e9:0.00} GB" : "?";
