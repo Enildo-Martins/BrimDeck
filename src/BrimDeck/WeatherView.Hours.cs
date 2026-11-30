@@ -26,8 +26,10 @@ internal sealed partial class WeatherView
     // The least height the chart is drawn in.
     private const double ChartLeast = 150;
     private static readonly Duration Slide = TimeSpan.FromMilliseconds(250);
-    private const string SunsetIcon = "M12 10V2M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M16 6l-4 4-4-4M16 18a4 4 0 0 0-8 0",
-        SunriseIcon = "M12 2v8M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M8 6l4-4 4 4M16 18a4 4 0 0 0-8 0";
+    // Material Symbols Rounded, filled (960 units, the top at -960): wb_twilight for the sunrise, and for the sunset its half
+    // disc and horizon without the rays.
+    private const string SunsetIcon = "M200 -320q0-117 81.5-198.5T480-600q117 0 198.5 81.5T760-320H200ZM120 -160q-17 0-28.5-11.5T80-200q0-17 11.5-28.5T120-240h720q17 0 28.5 11.5T880-200q0 17-11.5 28.5T840-160H120Z",
+        SunriseIcon = "M792 -670q11 11 11 28t-11 28l-29 29q-12 12-28.5 12T706-585q-12-12-11.5-28.5T707-642l29-29q12-11 28.5-10.5T792-670ZM480 -800q17 0 28.5 11.5T520-760v40q0 17-11.5 28.5T480-680q-17 0-28.5-11.5T440-720v-40q0-17 11.5-28.5T480-800ZM170 -672q11-11 28-11t28 11l29 29q12 12 12 28.5T255-586q-12 11-29 11t-28-12l-29-29q-11-12-10.5-28.5T170-672ZM200 -320q0-117 81.5-198.5T480-600q117 0 198.5 81.5T760-320H200ZM120 -160q-17 0-28.5-11.5T80-200q0-17 11.5-28.5T120-240h720q17 0 28.5 11.5T880-200q0 17-11.5 28.5T840-160H120Z";
     // The hour under the pointer: its line, its ring and its tip, laid over the chart.
     private Canvas? _hover;
     // Shows an hour of the window's readings as the pointer does (the README renderer's).
@@ -363,22 +365,24 @@ internal sealed partial class WeatherView
             double w = words.DesiredSize.Width, left = start * slot;
             return Math.Clamp(x - w / 2, left, Math.Max(left, left + width - w));
         }
-        // The marks under the hours: the sunset and sunrise with their icon in the sun's color, their words in the second color and
-        // the time in the first, after a line in the sun's color; the day in the second color after a gray line. A mark that would
-        // run past the window's right edge where it rests is written before its line.
+        // The marks under the hours: the sunrise with its icon in the sun's color, the sunset with its own in the moon's, their words
+        // in the second color and the time in the first, after a line in the icon's color; the day in the second color after a gray
+        // line. A mark that would run past the window's right edge where it rests is written before its line.
         double markTop = baseline + (small ? 20 : 24);
-        string sun = Inks.Hex(WeatherInk.Sun);
-        var sunLine = UI.Brush(AgendaDraw.Tint(sun, .7));
+        string sunInk = Inks.Hex(WeatherInk.Sun), moonInk = Inks.Hex(WeatherInk.Moon);
         var dayLine = UI.Brush(AgendaDraw.Tint(Look.Primary, .4));
         // Only the marks whose line lies in the window where it rests: one outside would show a cut piece of its words.
         // A mark that would run into the one before it is left out.
         double taken = double.NegativeInfinity;
         foreach (var (x, glyph, words, time) in marks.Where(mark => mark.X - start * slot >= 0 && mark.X - start * slot <= width).OrderBy(mark => mark.X))
         {
+            string ink = glyph == SunsetIcon ? moonInk : sunInk;
             var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 14 };
             if (glyph is not null)
             {
-                var mark = Line(glyph, 12, sun, 1.9);
+                // 14 in the symbol's own square, so both horizons lie at one height.
+                var shape = new Path { Data = Geometry.Parse(glyph), Fill = UI.Brush(ink), RenderTransform = new TranslateTransform(0, 960) };
+                var mark = new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { shape } }, VerticalAlignment = VerticalAlignment.Center };
                 mark.Margin = new Thickness(0, 0, 4, 0);
                 row.Children.Add(mark);
                 row.Children.Add(Text(words, 11, Look.Secondary));
@@ -394,8 +398,8 @@ internal sealed partial class WeatherView
             double from = leftOf ? x - room : x, to = leftOf ? x : x + room;
             if (from < taken + 6) continue;
             taken = to;
-            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : sun) }, x - .5, baseline);
-            label.BorderBrush = glyph is null ? dayLine : sunLine;
+            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : ink) }, x - .5, baseline);
+            label.BorderBrush = glyph is null ? dayLine : UI.Brush(AgendaDraw.Tint(ink, .7));
             label.BorderThickness = leftOf ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
             label.Padding = leftOf ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);
             Add(canvas, label, leftOf ? x + .5 - room : x - .5, markTop);
