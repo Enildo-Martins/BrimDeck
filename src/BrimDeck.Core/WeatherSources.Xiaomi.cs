@@ -14,8 +14,9 @@ namespace BrimDeck.Core;
 // - 逐小时 23 项，从 pubTime（下一个整点）起每小时一项，wind.value 每项带 datetime。
 // - 天气代码与中国天气网相同（0 晴、1 多云……53～56 霾），见 CodeOf。
 // - 预警：title、type、level（“橙色”）、detail、pubTime、defense[].defenseText，没有发布单位与结束时间。
-// - 分钟降水：minutely.precipitation.value 120 个值，从 pubTime 起每分钟一个。单位没有写明：取样时没有降水，
-//   全是 0；按另一个实现（Breezy Weather）的换算，记为每分钟的降水量（毫米）。
+// - 分钟降水：minutely.precipitation.value 120 个值，从 pubTime 起每分钟一个。单位没有写明，未实测：取样时没有降水，
+//   全是 0（2026-12-01 凌晨用 Open-Meteo 查了 30 个大陆城市，都没有在下雨的）。暂记为每分钟的降水量（毫米）。单位只影响
+//   降水条的高度；有没有降水、何时开始和停止（降雨提醒按它）只看数值是否大于 0，与单位无关。
 // “现在”一栏的温度、湿度、风和天气用中国天气网按经纬度的格点实况（WeatherCnGrid），取不到时用小米的实况；
 // 用格点温度时，小米的体感按两个温度的差值平移（见 Current）。
 public sealed class XiaomiSource : IWeatherSource
@@ -47,8 +48,23 @@ public sealed class XiaomiSource : IWeatherSource
         var grid = need.Contains(WeatherDomain.Current) ? WeatherCnGrid.FetchAsync(city, token) : Task.FromResult<CurrentPart?>(null);
         await Task.WhenAll(all, hourly, grid);
         if (wantAll && all.Result is null) return null;
-        if (!wantAll && hourly.Result is null) return null;
-        return Parse(all.Result, hourly.Result, grid.Result, chinese: !Loc.IsEnglish);
+        var part = all.Result is null && hourly.Result is null ? null : Parse(all.Result, hourly.Result, grid.Result, chinese: !Loc.IsEnglish);
+        // 逐小时接口失败而其余取到时，逐小时改由 Open-Meteo 提供（记在 Credits 里），小时图不至于只剩已经过去的小时。
+        if (need.Contains(WeatherDomain.Hourly) && part?.Hours is not { Count: > 0 } && WeatherSources.Find(WeatherRoute.OpenMeteo) is { } openMeteo)
+        {
+            WeatherPart? other = null;
+            try { other = await openMeteo.FetchAsync(city, settings, [WeatherDomain.Hourly], token); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { }
+            if (other?.Hours is { Count: > 0 } hours)
+            {
+                part ??= new WeatherPart { TimeZone = other.TimeZone };
+                part.Hours = hours;
+                part.Credits ??= [];
+                part.Credits[WeatherDomain.Hourly] = openMeteo.Info.Name;
+            }
+        }
+        return part;
     }
 
     private static Task<string?> Body(string key, TimeSpan life, string url, string kind, CancellationToken token)
@@ -103,8 +119,8 @@ public sealed class XiaomiSource : IWeatherSource
         return part.Current is null && part.Days is null && part.Hours is null ? null : part;
     }
 
-    // 天气代码（与中国天气网相同）→ 本项目使用的 WMO 代码。对应关系：中国天气网的 sk 接口同时返回 weathercode 与天气名称，
-    // 实测 n00 与“晴”；全表与 Breezy Weather 的小米来源一致。没有列出的代码（例如 99 无）为 null，不猜。
+    // 天气代码（与中国天气网相同）→ 本项目使用的 WMO 代码。代码的含义是中国天气网的天气现象代码表（0 晴、1 多云、2 阴……）；
+    // 中国天气网的 sk 接口同时返回代码与名称，实测 n00 为“晴”，小米的实况代码同一时刻为 0。没有列出的代码（例如 99 无）为 null，不猜。
     public static int? CodeOf(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;

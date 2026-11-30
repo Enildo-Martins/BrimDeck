@@ -15,7 +15,8 @@ public sealed class OpenMeteoSource : IWeatherSource
         bool Want(WeatherDomain domain) => need.Contains(domain);
         // 一份 forecast 响应同时覆盖实况、每日（含天文）与过去 10 天，三者共用一次请求。
         bool wantForecast = Want(WeatherDomain.Current) || Want(WeatherDomain.Daily) || Want(WeatherDomain.History);
-        string location = FormattableString.Invariant($"latitude={city.Latitude.ToString(CultureInfo.InvariantCulture)}&longitude={city.Longitude.ToString(CultureInfo.InvariantCulture)}&timezone=auto");
+        // 坐标取 4 位小数（约 10 米），与其他服务相同：Windows 定位给出的完整坐标不原样发出。
+        string location = FormattableString.Invariant($"latitude={city.Latitude:0.####}&longitude={city.Longitude:0.####}&timezone=auto");
         string site = FormattableString.Invariant($"{city.Latitude:0.00},{city.Longitude:0.00}");
         bool onlyCurrent = need.Count == 1 && Want(WeatherDomain.Current);
         var forecast = onlyCurrent ? Body("current|" + site, TimeSpan.FromMinutes(15),

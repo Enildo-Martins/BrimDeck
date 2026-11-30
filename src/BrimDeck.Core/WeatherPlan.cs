@@ -13,6 +13,12 @@ public static class WeatherPlan
         _ => 15
     });
 
+    // The background reading takes a cached answer as expired this long before it expires (WeatherCache.Ahead), more than a
+    // request takes (the reading gives up after 40 seconds) and less than the shortest interval, so an answer kept as long as the
+    // interval is asked for again on every pass, and one kept longer as before. It does not change the counts below, which
+    // already take an answer kept exactly the interval as expired at the next pass.
+    public static readonly TimeSpan Ahead = TimeSpan.FromMinutes(1);
+
     public static TimeSpan LocateEvery(MemoryMode mode) => TimeSpan.FromHours(mode == MemoryMode.Saver ? 2 : 1);
 
     // QWeather's requests and how long each answer is kept in the cache (WeatherSources.HeFeng): what the collapsed part and the

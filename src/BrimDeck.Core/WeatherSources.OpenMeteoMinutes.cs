@@ -49,7 +49,7 @@ public static class OpenMeteoMinutes
     // 地点用两位小数（约 1 公里）作键，与其他 Open-Meteo 缓存一致。
     internal static string Site(City city) => FormattableString.Invariant($"{city.Latitude:0.00},{city.Longitude:0.00}");
     private static string Location(City city)
-        => FormattableString.Invariant($"latitude={city.Latitude.ToString(CultureInfo.InvariantCulture)}&longitude={city.Longitude.ToString(CultureInfo.InvariantCulture)}&timezone=auto");
+        => FormattableString.Invariant($"latitude={city.Latitude:0.####}&longitude={city.Longitude:0.####}&timezone=auto");
 
     // 这个地点用哪个模型：记录跨重启保存在天气缓存里。手动刷新也不重新试探（Cached），只有记住的模型返回 400 时才重来（renew）。
     private static async Task<string?> ModelAsync(City city, string site, bool renew, CancellationToken token)

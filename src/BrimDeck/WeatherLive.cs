@@ -133,6 +133,10 @@ internal sealed class WeatherLive
             var settings = _settings();
             using var request = CancellationTokenSource.CreateLinkedTokenSource(token);
             request.CancelAfter(TimeSpan.FromSeconds(40));
+            // What the cache holds is taken only when it is not about to expire: the next pass is set from this pass's start, while
+            // the cache's entries are dated when their answers came back, so an entry kept as long as the interval would still be
+            // in date by a few seconds and the reading would come up to date only every other pass.
+            using var ahead = WeatherCache.Ahead(WeatherPlan.Ahead);
             if (_selection.City is null && (_located is null || now - _locatedAt >= LocateEvery))
             {
                 var located = await WeatherData.LocateAsync(settings, request.Token);

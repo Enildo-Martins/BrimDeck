@@ -181,10 +181,23 @@ static class WeatherAbroadTests
             check("NWS: a place named in the United States without a country code is served",
                 NwsSource.InUnitedStates(new City("Seattle · Washington · United States", 47.6, -122.3)) == true
                 && NwsSource.InUnitedStates(new City("西雅图 · 华盛顿州 · 美国", 47.6, -122.3)) == true
-                && NwsSource.InUnitedStates(new City("当前位置", 51.5, -0.12)) is null);
+                && NwsSource.InUnitedStates(new City("当前位置", 43.65, -79.38)) is null);
 
+            // 没有国家代码、坐标在美国的大致范围以外（中文搜到的伦敦、东京）：不发给 NWS。
             NwsSource.Get = (url, _) => { requests++; return Task.FromResult(new HttpResult(null, 400)); };
-            var unknown = new City("当前位置", 51.51, -0.13);
+            requests = 0;
+            var london = new City("伦敦 · 英格兰 · 英国", 51.51, -0.13);
+            var tokyoByName = new City("东京 · 东京都 · 日本", 35.68, 139.69);
+            check("NWS: London and Tokyo without a country code are outside the United States' range and not asked",
+                NwsSource.InUnitedStates(london) == false && NwsSource.InUnitedStates(tokyoByName) == false
+                && await source.FetchAsync(london, settings, [WeatherDomain.Warning], CancellationToken.None) is null
+                && await source.FetchAsync(tokyoByName, settings, [WeatherDomain.Warning], CancellationToken.None) is null && requests == 0);
+            check("NWS: the range takes in the mainland, Alaska (both sides of 180°) and Hawaii",
+                NwsSource.NearUnitedStates(40.71, -74.01) && NwsSource.NearUnitedStates(61.22, -149.90) && NwsSource.NearUnitedStates(52.9, 173.2)
+                && NwsSource.NearUnitedStates(21.31, -157.86) && !NwsSource.NearUnitedStates(19.43, -99.13) && !NwsSource.NearUnitedStates(-33.87, 151.21));
+
+            // 在范围内但不在美国（多伦多）：请求一次，400 记住。
+            var unknown = new City("当前位置", 43.65, -79.38);
             var outside = await source.FetchAsync(unknown, settings, [WeatherDomain.Warning], CancellationToken.None);
             WeatherCache.ReleaseMemory();
             using (WeatherCache.Fresh())
@@ -204,14 +217,16 @@ static class WeatherAbroadTests
             var settings = new WeatherSettings();
             var us = new City("Seattle · Washington · United States", 47.61, -122.33) { CountryCode = "US" };
             var japan = new City("东京 · 东京都 · 日本", 35.68, 139.69) { CountryCode = "JP" };
-            var unknown = new City("当前位置", 51.51, -0.13);
+            var unknown = new City("当前位置", 43.65, -79.38);
+            var london = new City("伦敦 · 英格兰 · 英国", 51.51, -0.13);
             var china = new City("杭州 · 浙江省 · 中国", 30.27, 120.15) { CountryCode = "CN" };
             check("Owners: with Open-Meteo, a US place takes its weather and minutes from Open-Meteo and its warnings from NWS",
                 WeatherSources.Owner(WeatherDomain.Warning, us, settings, "openmeteo")?.Info.Id == NwsSource.Id
                 && WeatherSources.Owner(WeatherDomain.Minutely, us, settings, "openmeteo")?.Info.Id == "openmeteo"
                 && WeatherSources.Owner(WeatherDomain.Current, us, settings, "openmeteo")?.Info.Id == "openmeteo");
-            check("Owners: with Open-Meteo, Tokyo has no warnings, and a place of unknown country asks NWS",
+            check("Owners: with Open-Meteo, Tokyo has no warnings, London without a country code none either, and a place of unknown country within the United States' range asks NWS",
                 WeatherSources.Owner(WeatherDomain.Warning, japan, settings, "openmeteo") is null
+                && WeatherSources.Owner(WeatherDomain.Warning, london, settings, "openmeteo") is null
                 && WeatherSources.Owner(WeatherDomain.Warning, unknown, settings, "openmeteo")?.Info.Id == NwsSource.Id
                 && WeatherSources.Owner(WeatherDomain.Warning, china, settings, "openmeteo") is null);
             check("Owners: with QWeather, which has minutes only in China, a place abroad takes Open-Meteo's 15-minute precipitation",

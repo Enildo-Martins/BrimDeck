@@ -11,13 +11,18 @@ static class WeatherXiaomiTests
     // 代替 Open-Meteo：不联网，记下被调用的次数。
     private sealed class FakeOpenMeteo : IWeatherSource
     {
-        public int Calls;
+        public int Calls, HourCalls;
         public WeatherSourceInfo Info { get; } = new(WeatherRoute.OpenMeteo, "Open-Meteo", [WeatherDomain.Current, WeatherDomain.Hourly, WeatherDomain.Daily]);
         public bool CanServe(City city, WeatherSettings settings) => true;
         public Task<WeatherPart?> FetchAsync(City city, WeatherSettings settings, IReadOnlyCollection<WeatherDomain> need, CancellationToken token)
         {
             Interlocked.Increment(ref Calls);
-            return Task.FromResult<WeatherPart?>(new WeatherPart { Current = new CurrentPart { Temperature = 15, ObservedAt = DateTimeOffset.Now } });
+            if (need.Contains(WeatherDomain.Hourly)) Interlocked.Increment(ref HourCalls);
+            return Task.FromResult<WeatherPart?>(new WeatherPart
+            {
+                Current = new CurrentPart { Temperature = 15, ObservedAt = DateTimeOffset.Now },
+                Hours = need.Contains(WeatherDomain.Hourly) ? [new HourPoint { Time = "2000-01-01T00:00", Temperature = 1 }] : null
+            });
         }
     }
 
@@ -41,6 +46,8 @@ static class WeatherXiaomiTests
         var routeClock = WeatherRoute.Clock;
         var nwsGet = NwsSource.Get;
         var previousSource = WeatherSources.All[0];
+        var cacheClock = WeatherCache.Clock;
+        var minutesGet = OpenMeteoMinutes.Get;
         try
         {
             Loc.Use(Loc.Chinese);
@@ -48,6 +55,8 @@ static class WeatherXiaomiTests
             Parsing(check);
             await Routes(check);
             await Together(check);
+            await Ahead(check);
+            await Precision(check);
         }
         finally
         {
@@ -58,6 +67,8 @@ static class WeatherXiaomiTests
             WeatherRoute.Clock = routeClock;
             NwsSource.Get = nwsGet;
             WeatherSources.All[0] = previousSource;
+            WeatherCache.Clock = cacheClock;
+            OpenMeteoMinutes.Get = minutesGet;
             WeatherRoute.Forget();
             Clear();
             WeatherFiles.UseRoot(originalRoot);
@@ -272,5 +283,60 @@ static class WeatherXiaomiTests
 
         var chosen = await WeatherAggregator.FetchAsync(new City("Seattle", 47.61, -122.33) { CountryCode = "US" }, settings, "openmeteo", CancellationToken.None);
         check("A chosen source is not turned into another one", chosen.Sources.GetValueOrDefault("Current") == "Open-Meteo" && chosen.CityKey.EndsWith("|openmeteo", StringComparison.Ordinal));
+
+        // 小米的 weather/all 取到、逐小时接口失败：逐小时改由 Open-Meteo 提供，其余仍是小米的。
+        Clear();
+        broken = false;
+        WeatherCnGrid.Get = (_, _) => Task.FromResult(new HttpResult(Fixture("weathercn-sk-dalang.json"), 200));
+        var hourlyBroken = XiaomiSource.Get;
+        XiaomiSource.Get = (url, token) => url.Contains("/weather/forecast/hourly?", StringComparison.Ordinal) ? Task.FromResult(new HttpResult(null, 500)) : hourlyBroken(url, token);
+        var mixed = new City("大朗镇 · 东莞市 · 广东省 · 中国", 22.97, 113.97, "101281601") { CountryCode = "CN" };
+        int hourCalls = fake.HourCalls;
+        var noHours = await WeatherAggregator.FetchAsync(mixed, settings, WeatherSettings.AutoSource, CancellationToken.None);
+        check("Xiaomi's hours failing alone: the hours come from Open-Meteo, named so, the rest stays Xiaomi's and Xiaomi is not paused",
+            noHours.Sources.GetValueOrDefault("Hourly")?.StartsWith("Open-Meteo", StringComparison.Ordinal) == true && fake.HourCalls > hourCalls
+            && noHours.Sources.GetValueOrDefault("Daily") == "小米天气" && noHours.Temperature == 21.1 && !WeatherRoute.Paused(mixed));
+        XiaomiSource.Get = hourlyBroken;
+    }
+
+    // 后台读取把即将到期的缓存当作已到期：间隔与有效期都是 15 分钟时，下一次读取要重新请求，而不是再用一次旧的。
+    private static async Task Ahead(Action<string, bool> check)
+    {
+        Clear();
+        var clock = DateTimeOffset.Parse("2026-12-01T09:00:00+08:00", CultureInfo.InvariantCulture);
+        WeatherCache.Clock = () => clock;
+        int fetches = 0;
+        Task<string?> Fetch(CancellationToken _) { fetches++; return Task.FromResult<string?>("body " + fetches); }
+        var life = TimeSpan.FromMinutes(15);
+        await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
+        // 第一次读取 09:00 开始、09:00:30 取到；下一次读取 09:15 开始，条目才 14 分 30 秒。
+        clock = clock.AddSeconds(30);
+        Clear();
+        fetches = 0;
+        await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
+        clock = clock.AddMinutes(14).AddSeconds(30);
+        var plain = await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
+        check("Cache: an entry 14½ minutes old in a 15-minute life is still taken when nothing asks for a margin", fetches == 1 && plain == "body 1");
+        using (WeatherCache.Ahead(WeatherPlan.Ahead))
+        {
+            var renewed = await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
+            check("Cache: the background reading's margin takes it as expired and asks again", fetches == 2 && renewed == "body 2");
+            clock = clock.AddMinutes(5);
+            var kept = await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
+            check("Cache: with the margin, an entry well within its life is still taken", fetches == 2 && kept == "body 2");
+        }
+        check("Plan: the margin is longer than a request may take (40 s) and shorter than the shortest interval",
+            WeatherPlan.Ahead > TimeSpan.FromSeconds(40) && WeatherPlan.Ahead < WeatherPlan.Interval(MemoryMode.Smooth, HeFengSource.Id));
+        WeatherCache.Clock = () => DateTimeOffset.Now;
+    }
+
+    // Open-Meteo 的请求只带 4 位小数的坐标。
+    private static async Task Precision(Action<string, bool> check)
+    {
+        Clear();
+        string? asked = null;
+        OpenMeteoMinutes.Get = (url, _) => { asked = url; return Task.FromResult(new HttpResult(null, 400)); };
+        await OpenMeteoMinutes.FetchAsync(new City("当前位置", 47.606209123, -122.332071456), () => DateTimeOffset.Now, CancellationToken.None);
+        check("Open-Meteo: the position is sent with 4 decimals", asked?.Contains("latitude=47.6062&longitude=-122.3321&", StringComparison.Ordinal) == true);
     }
 }

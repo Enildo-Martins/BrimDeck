@@ -27,15 +27,24 @@ public sealed class NwsSource : IWeatherSource
         request.Headers.Accept.ParseAdd("application/geo+json");
     });
 
-    // 地点是否在美国：有国家代码时按它；没有时按完整名称的最后一级（国家）；都看不出时为 null。
+    // 地点是否在美国：有国家代码时按它；没有时按完整名称的最后一级（国家）；都看不出时按坐标：不在美国的大致范围内为 false，
+    // 在范围内为 null（由第一次请求的回答决定）。没有国家代码的海外地点（例如用中文搜到的“伦敦”）因此不会被发给 NWS。
     public static bool? InUnitedStates(City city)
     {
         if (city.CountryCode is { Length: > 0 } code) return code.Equals("US", StringComparison.OrdinalIgnoreCase);
         string country = City.SplitLevels(city.Name).LastOrDefault() ?? "";
         if (country is "美国" or "美國" || country.Equals("United States", StringComparison.OrdinalIgnoreCase)
             || country.Equals("United States of America", StringComparison.OrdinalIgnoreCase) || country.Equals("USA", StringComparison.OrdinalIgnoreCase)) return true;
-        return Geo.IsChina(city) ? false : null;
+        if (Geo.IsChina(city)) return false;
+        return NearUnitedStates(city.Latitude, city.Longitude) ? null : false;
     }
+
+    // 美国的大致范围：本土、阿拉斯加（含跨过 180° 经线的阿留申群岛西段）、夏威夷。范围有意放宽，边上的加拿大、墨西哥城市
+    // 落在里面时仍由请求的回答（400）决定；关岛、波多黎各等海外领地不在范围内。
+    internal static bool NearUnitedStates(double latitude, double longitude)
+        => (latitude is >= 24 and <= 50 && longitude is >= -125.5 and <= -66.5)
+        || (latitude is >= 51 and <= 72 && (longitude is >= -180 and <= -129.5 || longitude is >= 172 and <= 180))
+        || (latitude is >= 18.5 and <= 22.5 && longitude is >= -161 and <= -154.5);
 
     public bool CanServe(City city, WeatherSettings settings) => InUnitedStates(city) != false;
 

@@ -82,6 +82,23 @@ public static class WeatherCache
     // 手动刷新要绕过的只是「还没过期就直用缓存」这一层：AsyncLocal 随执行流进入并行的每个来源请求，
     // 自动刷新与其它调用看不到它；读取仍会写回缓存，失败照旧退回过期副本。
     private static readonly AsyncLocal<int> Bypass = new();
+    // 仅供测试替换：缓存的时钟（写入时刻与是否过期都按它算）。
+    internal static Func<DateTimeOffset> Clock = () => DateTimeOffset.Now;
+    // 提前量：在这段执行流里，离过期不到这么久的条目当作已过期。后台读取按“开始时刻 + 间隔”安排下一次，而条目的写入时刻是
+    // 请求返回之后；有效期与间隔相等时（Open-Meteo 15 分钟、和风 10 分钟），下一次读取时条目还差几秒才过期，会直接用旧的，
+    // 实际要隔两个间隔才更新一次。
+    private static readonly AsyncLocal<TimeSpan> Margin = new();
+    public static IDisposable Ahead(TimeSpan margin)
+    {
+        var saved = Margin.Value;
+        Margin.Value = margin;
+        return new AheadScope(saved);
+    }
+    private sealed class AheadScope(TimeSpan saved) : IDisposable
+    {
+        public void Dispose() => Margin.Value = saved;
+    }
+    private static bool InDate(DateTimeOffset at, TimeSpan ttl) => Clock() - at < ttl - Margin.Value;
     public static IDisposable Fresh()
     {
         Bypass.Value++;
@@ -152,7 +169,7 @@ public static class WeatherCache
     {
         string id = ns + "/" + key;
         bool freshOnly = Bypass.Value > 0;
-        if (!freshOnly && TryLookup<T>(id, ns, key, out var value, out var at) && DateTimeOffset.Now - at < ttl) { Watching.Value?.Hit(); return value; }
+        if (!freshOnly && TryLookup<T>(id, ns, key, out var value, out var at) && InDate(at, ttl)) { Watching.Value?.Hit(); return value; }
         PendingKey pending;
         int observed;
         lock (Pending)
@@ -169,7 +186,7 @@ public static class WeatherCache
             entered = true;
             if (freshOnly && observed != pending.Writes && pending.Latest is T shared) { Watching.Value?.Hit(); return shared; }
             // 排队期间前一个请求可能已经写好，命中就不必再发一次。
-            if (!freshOnly && TryLookup<T>(id, ns, key, out value, out at) && DateTimeOffset.Now - at < ttl) { Watching.Value?.Hit(); return value; }
+            if (!freshOnly && TryLookup<T>(id, ns, key, out value, out at) && InDate(at, ttl)) { Watching.Value?.Hit(); return value; }
             // 委托解析响应抛 JsonException 时同样回退过期缓存，而不是把异常直接抛给调用方。
             T? fresh;
             try { fresh = await fetch(token); }
@@ -237,7 +254,7 @@ public static class WeatherCache
 
     private static void Store(string id, string ns, string key, object value)
     {
-        var now = DateTimeOffset.Now;
+        var now = Clock();
         Remember(id, value, now);
         try
         {
