@@ -73,7 +73,10 @@ internal sealed partial class Renderer
                 var box1 = Bounds(panel);
                 double middle = box1.Top + box1.Height / 2;
                 var word = (FrameworkElement)((Border)panel).Child;
-                if (Ink(Bounds(word)) is { } inkOne)
+                // Kept off the box's own border (a tip's 1 DIP line), which the widened rectangle would reach.
+                var inner = Bounds(word);
+                if (((Border)panel).BorderThickness.Top > 0) inner = new Rect(inner.X, inner.Y + 2, inner.Width, Math.Max(0, inner.Height - 4));
+                if (Ink(inner) is { } inkOne)
                 {
                     double c = (inkOne.Top + inkOne.Bottom) / 2, off = c - middle;
                     report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} ink {inkOne.Top:0.00}..{inkOne.Bottom:0.00} centre {c:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");

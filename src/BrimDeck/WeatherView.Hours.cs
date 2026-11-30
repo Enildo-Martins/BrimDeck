@@ -521,7 +521,7 @@ internal sealed partial class WeatherView
     // The tip of an hour: "16时  小雨 11°C  降水概率 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
     private FrameworkElement HourTip(WeatherSnapshot s, HourPoint hour, DateTime time, double? temperature, double room)
     {
-        var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
+        var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
         Typography.SetNumeralAlignment(line, FontNumeralAlignment.Tabular);
         line.Inlines.Add(new Run(WeatherText.Hour(time.Hour)) { FontWeight = FontWeights.SemiBold });
         var main = new List<string>();
@@ -535,7 +535,8 @@ internal sealed partial class WeatherView
         if (hour.Humidity is { } humidity) rest.Add(Loc.T("湿度 ", "Humidity ") + WeatherText.Percent(humidity));
         if (hour.PrecipMm is { } amount && amount > 0) rest.Add(amount.ToString("0.#", CultureInfo.InvariantCulture) + " mm");
         // Readings that would not fit in the chart's width are left out from the end.
-        var tip = new Border { Background = UI.Brush(Look.Hex("tooltip")), BorderBrush = UI.Brush(Look.Hex("tooltipBorder")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Look.Corner(6)), Padding = new Thickness(8, 3, 8, 3), Child = line };
+        // 24 high, the words centred in it by their ink.
+        var tip = new Border { Background = UI.Brush(Look.Hex("tooltip")), BorderBrush = UI.Brush(Look.Hex("tooltipBorder")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Look.Corner(6)), Padding = new Thickness(8, 0, 8, 0), Height = 24, Child = new WeatherInkText(line) };
         Run? extra = null;
         while (true)
         {
