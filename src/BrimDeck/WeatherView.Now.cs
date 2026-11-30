@@ -252,15 +252,24 @@ internal sealed partial class WeatherView
         var first = warnings[0];
         var tone = WeatherText.Tone(first);
         string color = ToneColor(tone);
-        string words = WeatherText.WarningName(first) + (warnings.Length > 1 ? Loc.T($" 等 {warnings.Length} 条", $" and {warnings.Length - 1} more") : "");
+        // The name, cut where it is too long, then the count, never cut: "Coastal Flood Warning 等 2 条" / "Coastal Flood Warning +1".
+        string name = WeatherText.WarningName(first), count = WeatherText.WarningCount(warnings.Length), words = name + count;
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var icon = Line(WarningIcon, 13, color);
         grid.Children.Add(icon);
-        var label = Text(words, 12.5, color, FontWeights.SemiBold);
-        label.Margin = new Thickness(6, 0, 6, 0);
+        var label = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 6, 0) };
+        var named = Text(name, 12.5, color, FontWeights.SemiBold);
+        label.Children.Add(named);
+        if (count.Length > 0) label.Children.Add(new WeatherInkText(UI.Line(count, 12.5, color, FontWeights.SemiBold)) { BaselineWith = named });
+        // The name gives up its room first.
+        label.SizeChanged += (_, e) =>
+        {
+            double rest = label.Children.Count > 1 ? ((FrameworkElement)label.Children[1]).DesiredSize.Width : 0;
+            named.MaxWidth = Math.Max(0, e.NewSize.Width - rest);
+        };
         Grid.SetColumn(label, 1); grid.Children.Add(label);
         var chevron = Line(NextIcon, 10, color); chevron.Opacity = .8;
         Grid.SetColumn(chevron, 2); grid.Children.Add(chevron);

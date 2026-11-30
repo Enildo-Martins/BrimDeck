@@ -140,6 +140,13 @@ static class WeatherPageTests
         check("Expired warnings are left out, the most severe comes first",
             WeatherText.Active([yellow, past, new WarningItem { Type = "寒潮", Level = "orange" }], Now).Select(w => w.Type).SequenceEqual(["寒潮", "大风"]));
         check("Moon phase on a full moon", WeatherText.MoonPhase(new DateOnly(2026, 11, 24)) is "满月" or "盈凸月");
+        var coastal = new WarningItem { Type = "Coastal Flood Warning", Level = "moderate" };
+        check("Warnings in English: the event is its own name, its severity its tone, the others counted after it",
+            WeatherText.WarningName(coastal) == "Coastal Flood Warning" && WeatherText.Tone(coastal) == WarningTone.Yellow
+            && WeatherText.Tone(new WarningItem { Level = "minor" }) == WarningTone.Blue && WeatherText.Tone(new WarningItem { Level = "extreme" }) == WarningTone.Red
+            && WeatherText.WarningCount(2) == " 等 2 条" && WeatherText.WarningCount(1) == "");
+        check("Warning text: lines broken at a width are joined, an empty line starts a paragraph",
+            WeatherText.Paragraphs("* WHAT...Coastal flooding\nexpected.\n\n* WHERE...Seattle.\r\n").SequenceEqual(["* WHAT...Coastal flooding expected.", "* WHERE...Seattle."]));
         check("Snow and haze codes", WeatherCodes.FromHeFeng("502") == 5 && WeatherCodes.FromHeFeng("507") == 7 && WeatherText.Condition(5) == "霾");
     }
 
@@ -148,6 +155,7 @@ static class WeatherPageTests
         check("English summary", WeatherSummary.Sentence(Snapshot(yesterdayHigh: 11), Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
         check("English range", WeatherText.Range(7.2, 16, TemperatureUnit.Fahrenheit) == "45–61°F");
         check("English hours and clock", WeatherText.Hour(17) == "5 PM" && WeatherText.Hour(0) == "12 AM" && WeatherText.Clock(new DateTime(2026, 1, 1, 7, 2, 0)) == "7:02 AM");
+        check("English warning count", WeatherText.WarningCount(3) == " +2");
         check("English warning name", WeatherText.WarningName(new WarningItem { Type = "Gale", Level = "yellow" }) == "Yellow warning: Gale");
         check("English wind on the scale", WeatherText.Wind(15, null, 270, null, WindUnit.Scale) == "W force 3");
     }

@@ -176,9 +176,10 @@ internal sealed partial class WeatherView
             meta.Margin = new Thickness(0, 2, 0, 0);
             stack.Children.Add(meta);
         }
-        foreach (var paragraph in new[] { warning.Text, warning.Instruction }.Where(text => !string.IsNullOrWhiteSpace(text)))
+        // The text and what to do, each in its paragraphs (lines broken at a width joined again).
+        foreach (var paragraph in WeatherText.Paragraphs(warning.Text).Concat(WeatherText.Paragraphs(warning.Instruction)))
         {
-            var words = Words(paragraph.Trim(), 12.5, 20, Look.Primary, wrap: true);
+            var words = Words(paragraph, 12.5, 20, Look.Primary, wrap: true);
             words.Margin = new Thickness(0, 10, 0, 0);
             stack.Children.Add(words);
         }

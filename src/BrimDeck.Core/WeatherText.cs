@@ -204,17 +204,38 @@ public static class WeatherText
         _ => WarningTone.Blue
     };
 
-    // A warning's name: "大风黄色预警" / "Yellow warning: Gale". The source's headline where it gave no event.
+    // A warning's name: "大风黄色预警" / "Yellow warning: Gale". The source's headline where it gave no event; an event that names
+    // its own kind (the US National Weather Service's "Coastal Flood Warning", "Winter Storm Watch") is its own name, in its own
+    // words.
+    private static readonly string[] Kinds = ["Warning", "Watch", "Advisory", "Statement", "Emergency", "Alert", "Outlook", "Message"];
     public static string WarningName(WarningItem warning)
     {
         string type = (warning.Type ?? "").Trim();
         if (type.Length == 0) return (warning.Title ?? "").Trim();
+        if (Kinds.Any(kind => type.EndsWith(" " + kind, StringComparison.OrdinalIgnoreCase))) return type;
         // QWeather's Chinese event names already end in "预警" for a few kinds; the color word goes before it.
         if (type.EndsWith("预警", StringComparison.Ordinal)) type = type[..^2];
         var tone = Tone(warning);
         string color = tone switch { WarningTone.Yellow => "黄色", WarningTone.Orange => "橙色", WarningTone.Red => "红色", _ => "蓝色" };
         string colorEn = tone switch { WarningTone.Yellow => "Yellow", WarningTone.Orange => "Orange", WarningTone.Red => "Red", _ => "Blue" };
         return Loc.T(type + color + "预警", colorEn + " warning: " + type);
+    }
+
+    // How many more warnings there are, after the first's name: "等 2 条" (all of them) / "+1" (the others).
+    public static string WarningCount(int count) => count <= 1 ? "" : Loc.T($" 等 {count} 条", $" +{count - 1}");
+
+    // A warning's text in paragraphs: a single line break inside a paragraph (the National Weather Service breaks its lines at a
+    // width) joins its lines with a space; an empty line starts a new paragraph.
+    public static List<string> Paragraphs(string? text)
+    {
+        var paragraphs = new List<string>();
+        string all = (text ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+        foreach (var block in System.Text.RegularExpressions.Regex.Split(all, @"\n[ \t]*\n"))
+        {
+            string joined = string.Join(" ", block.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0));
+            if (joined.Length > 0) paragraphs.Add(joined);
+        }
+        return paragraphs;
     }
 
     // The warnings still in force, the most severe first.
