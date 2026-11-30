@@ -1,4 +1,4 @@
-// Answers of the place services recorded on 2026-11-30, one request each, as they came (Open-Meteo's and BigDataCloud's cut to the
+// Answers of the place services recorded on 2026-11-30 ("深圳" on 2026-12-01), one request each, as they came (Open-Meteo's and BigDataCloud's cut to the
 // fields the app reads). China Weather's answer for the network address is not kept: it carries the address.
 static class PlaceRecorded
 {
@@ -52,5 +52,11 @@ static class PlaceRecorded
 """;
     internal const string OpenMeteoHangzhou = """
 {"results":[{"name":"Hangzhou","latitude":30.29365,"longitude":120.16142,"feature_code":"PPLA","country_code":"CN","timezone":"Asia/Shanghai","population":11936010,"country":"China","admin1":"Zhejiang","admin2":"Hangzhou Shi"},{"name":"Hangzhou","latitude":30.06517,"longitude":102.19527,"feature_code":"PPL","country_code":"CN","timezone":"Asia/Shanghai","country":"China","admin1":"Sichuan","admin2":"Garzê"},{"name":"Hangzhou Xiaoshan International Airport","latitude":30.2295,"longitude":120.43445,"feature_code":"AIRP","country_code":"CN","timezone":"Asia/Shanghai","country":"China","admin1":"Zhejiang","admin2":"Hangzhou Shi"}]}
+""";
+    internal const string XiaomiShenzhen = """
+[{"affiliation":"广东, 中国","key":"weathercn:101280601","latitude":"22.544","locationKey":"weathercn:101280601","longitude":"114.109","name":"深圳市","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280602","latitude":"22.582","locationKey":"weathercn:101280602","longitude":"114.156","name":"罗湖区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280603","latitude":"22.54","locationKey":"weathercn:101280603","longitude":"114.061","name":"福田区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280604","latitude":"22.559","locationKey":"weathercn:101280604","longitude":"113.951","name":"南山区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280606","latitude":"22.721","locationKey":"weathercn:101280606","longitude":"114.247","name":"龙岗区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280607","latitude":"22.607","locationKey":"weathercn:101280607","longitude":"114.278","name":"盐田区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280698","latitude":"22.691","locationKey":"weathercn:101280698","longitude":"114.346","name":"坪山区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280699","latitude":"22.722","locationKey":"weathercn:101280699","longitude":"114.06","name":"龙华区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280605","latitude":"22.56","locationKey":"weathercn:101280605","longitude":"113.89","name":"宝安区","status":0,"timeZoneShift":28800},{"affiliation":"深圳市, 广东, 中国","key":"weathercn:101280611","latitude":"22.759","locationKey":"weathercn:101280611","longitude":"113.94","name":"光明区","status":0,"timeZoneShift":28800},{"affiliation":"桃园市, 中国台湾","key":"accu:698371","latitude":"24.961","locationKey":"accu:698371","longitude":"121.01","name":"深圳村","status":0,"timeZoneShift":28800}]
+""";
+    internal const string WeatherCnShenzhen = """
+()
 """;
 }

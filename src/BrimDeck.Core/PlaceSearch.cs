@@ -265,6 +265,17 @@ public static class PlaceSearch
         return ([.. parts.Where(part => part is { Length: > 0 }).Select(part => part!).Distinct()], county is not null && fullCounty is null || fullCity is null);
     }
 
+    // A place in the mainland by BigDataCloud alone (Xiaomi did not answer), from the smallest: the street or town when the
+    // position is precise, the county, the city, the province ("五常街道", "余杭区", "杭州市", "浙江省"); to the city otherwise.
+    public static string[] MainlandNames(Located located, bool precise)
+    {
+        var names = new List<string>();
+        if (precise && located.Levels.TryGetValue(8, out var street) && (street.EndsWith("街道", StringComparison.Ordinal) || street.EndsWith('镇') || street.EndsWith('乡'))) names.Add(street);
+        foreach (int level in precise ? new[] { 6, 5, 4 } : [5, 4])
+            if (located.Levels.TryGetValue(level, out var name) && name.Length > 0) names.Add(name);
+        return [.. names.Distinct()];
+    }
+
     // The city of China Weather's number for the network address ("101281601", "东莞") among Xiaomi's places: the city of the same
     // prefecture (the number's first seven digits), else the city of the name, else the place of the number.
     public static Place? CityOf(string code, string name, IEnumerable<Place> places)
@@ -294,7 +305,9 @@ public static class PlaceSearch
         => string.Equals(place.Name, typed, StringComparison.OrdinalIgnoreCase)
             || place.Name.StartsWith(typed, StringComparison.Ordinal) && Suffixes.Contains(place.Name[typed.Length..]);
 
-    private static int Rank(PlaceKind kind) => kind switch { PlaceKind.County => 1, PlaceKind.Street or PlaceKind.Town => 2, PlaceKind.Village => 3, _ => 0 };
+    // Cities (and the places abroad) first, then counties, towns and streets, villages last, whoever names them ("深圳村" of 桃园市 in
+    // Xiaomi's places abroad comes after 深圳市).
+    private static int Rank(Place place) => place.Name.EndsWith('村') ? 3 : place.Kind switch { PlaceKind.County => 1, PlaceKind.Street or PlaceKind.Town => 2, PlaceKind.Village => 3, _ => 0 };
 
     // The results of one search. places: the places with a position (Xiaomi's or Open-Meteo's) in their source's order; towns:
     // China Weather's towns and streets, which take their county's position and levels when the county is among the places
@@ -327,7 +340,7 @@ public static class PlaceSearch
         if (all.Count == 0 || typed.Length == 0) return PlaceResults.None;
         var answering = all.Where(place => Answers(place, typed)).ToList();
         if (answering.Count == 0) answering = [.. all.Where(place => place.Name.Contains(typed, StringComparison.OrdinalIgnoreCase))];
-        var shown = answering.Select((place, index) => (Place: place, Index: index)).OrderBy(item => Rank(item.Place.Kind)).ThenBy(item => item.Index).Select(item => item.Place).ToList();
+        var shown = answering.Select((place, index) => (Place: place, Index: index)).OrderBy(item => Rank(item.Place)).ThenBy(item => item.Index).Select(item => item.Place).ToList();
         if (shown.Count == 0) return PlaceResults.None;
         var first = shown[0];
         List<Place> Towns(string code) => [.. all.Where(place => place.Kind is PlaceKind.Street or PlaceKind.Town or PlaceKind.Village && place.CountyCode == code)];
@@ -344,12 +357,26 @@ public static class PlaceSearch
         return new PlaceResults(shown, below);
     }
 
-    // Whether China Weather is asked again for "<words>街道" and then "<words>镇": its twenty answers hold no town or street
-    // bearing the words (they were filled with another place's towns), and the words carry no ending of their own.
-    public static bool WantsTowns(string typed, IEnumerable<Place> towns)
+    // China Weather answers at most twenty places at a time.
+    public const int WeatherCnLimit = 20;
+
+    // How many places China Weather's answer holds, of every kind (the county itself, scenic spots and parks included).
+    public static int WeatherCnCount(string? body)
+    {
+        if (string.IsNullOrWhiteSpace(body)) return 0;
+        int from = body.IndexOf('['), to = body.LastIndexOf(']');
+        if (from < 0 || to <= from) return 0;
+        try { using var doc = JsonDocument.Parse(body[from..(to + 1)]); return doc.RootElement.ValueKind == JsonValueKind.Array ? doc.RootElement.GetArrayLength() : 0; }
+        catch (JsonException) { return 0; }
+    }
+
+    // Whether China Weather is asked again for "<words>街道" and then "<words>镇": its answer was cut at twenty (another place's
+    // towns filled it: "五常" is 黑龙江's 五常市 and its towns), no town or street of it bears the words, and the words carry no
+    // ending of their own. An answer of fewer is all there is.
+    public static bool WantsTowns(string typed, IEnumerable<Place> towns, int answered)
     {
         typed = typed.Trim();
-        return Chinese(typed) && !HasSuffix(typed) && !towns.Any(town => town.Name.Contains(typed, StringComparison.Ordinal));
+        return answered >= WeatherCnLimit && Chinese(typed) && !HasSuffix(typed) && !towns.Any(town => town.Name.Contains(typed, StringComparison.Ordinal));
     }
 }
 
@@ -384,30 +411,36 @@ public sealed class PlaceFinder(PlaceFinder.Fetch fetch, Func<DateTimeOffset>? c
         string typed = words.Trim();
         if (typed.Length == 0) return new(PlaceResults.None, false);
         if (TryKept<PlaceAnswer>("search|" + typed, out var kept)) return kept;
-        var answer = PlaceSearch.Chinese(typed) ? await ChineseAsync(typed, token) : await LatinAsync(typed, token);
-        if (!answer.Unavailable) Store("search|" + typed, answer);
+        // An answer without China Weather's towns (it refused or failed) is shown but not kept: the same words ask again.
+        var (answer, whole) = PlaceSearch.Chinese(typed) ? await ChineseAsync(typed, token) : (await LatinAsync(typed, token), true);
+        if (!answer.Unavailable && whole) Store("search|" + typed, answer);
         return answer;
     }
 
     // Words with Chinese characters: Xiaomi for cities, counties and the places abroad that have Chinese names, China Weather for
     // the mainland's towns and streets. Xiaomi not answering makes the search unavailable; China Weather not answering leaves
     // out only the towns.
-    private async Task<PlaceAnswer> ChineseAsync(string typed, CancellationToken token)
+    private async Task<(PlaceAnswer Answer, bool Whole)> ChineseAsync(string typed, CancellationToken token)
     {
         var xiaomi = XiaomiAsync(typed, false, token);
+        // Xiaomi paused by the gate answers at once: the search is unavailable, and China Weather is not asked for towns that would
+        // not be shown.
+        if (xiaomi.IsCompleted && xiaomi.Result is null) return (PlaceAnswer.Failed, false);
         var weatherCn = TownsAsync(typed, token);
         await Task.WhenAll(xiaomi, weatherCn);
-        if (xiaomi.Result is not { } places) return PlaceAnswer.Failed;
-        var towns = weatherCn.Result ?? [];
-        if (weatherCn.Result is not null && PlaceSearch.WantsTowns(typed, towns))
+        if (xiaomi.Result is not { } places) return (PlaceAnswer.Failed, false);
+        var (towns, answered) = weatherCn.Result;
+        bool whole = towns is not null;
+        towns ??= [];
+        if (whole && PlaceSearch.WantsTowns(typed, towns, answered))
             foreach (var ending in new[] { "街道", "镇" })
             {
-                var more = await TownsAsync(typed + ending, token);
-                if (more is null) break;
+                var (more, _) = await TownsAsync(typed + ending, token);
+                if (more is null) { whole = false; break; }
                 towns = [.. towns, .. more];
-                if (!PlaceSearch.WantsTowns(typed, more)) break;
+                if (more.Any(town => town.Name.Contains(typed, StringComparison.Ordinal))) break;
             }
-        return new(PlaceSearch.Merge(typed, places, towns), false);
+        return (new(PlaceSearch.Merge(typed, places, towns), false), whole);
     }
 
     // Latin words: Open-Meteo's English place names. When it answers with places in the mainland (a name in pinyin, "hangzhou"),
@@ -444,10 +477,11 @@ public sealed class PlaceFinder(PlaceFinder.Fetch fetch, Func<DateTimeOffset>? c
         return result.Status is >= 200 and < 300 ? PlaceSearch.ParseXiaomi(result.Body) : null;
     }
 
-    private async Task<List<Place>?> TownsAsync(string name, CancellationToken token)
+    // China Weather's towns and streets for the words, and how many places its answer held; null when it did not answer.
+    private async Task<(List<Place>? Towns, int Answered)> TownsAsync(string name, CancellationToken token)
     {
         var result = await fetch(PlaceSearch.WeatherCnSource, PlaceSearch.WeatherCnSearch(name), PlaceSearch.WeatherCnHeaders, token);
-        return result.Status is >= 200 and < 300 ? PlaceSearch.ParseWeatherCn(result.Body) : null;
+        return result.Status is >= 200 and < 300 ? (PlaceSearch.ParseWeatherCn(result.Body), PlaceSearch.WeatherCnCount(result.Body)) : (null, 0);
     }
 
     // A place made ready to add: a town whose county was not among the search's places is given the county's position and city,

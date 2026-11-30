@@ -17,9 +17,13 @@ public sealed partial class SettingsWindow
 {
     private const double AddCityListHeight = 340, AddCityRow = 50, AddCityCell = 30;
 
-    private void ShowAddCity()
+    private void ShowAddCity() => ShowAddCity(false);
+
+    // select: the city added becomes the one the panel shows (the panel's first-use "选择城市"; not the page's own "添加城市").
+    private void ShowAddCity(bool select)
     {
         if (FrontDialog()) return;
+        _addCitySelects = select;
         var shell = SyncDialog(Loc.T("添加城市", "Add city"), 520);
         _addCity = shell.Window;
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
@@ -28,6 +32,8 @@ public sealed partial class SettingsWindow
         shell.Window.Loaded += (_, _) => box.Focus();
         shell.Window.ShowDialog();
     }
+
+    private bool _addCitySelects;
 
     // A window of the settings' own that is open over them (adding a city, a key, a mailbox): brought to the front, with the settings
     // under it, when the settings are opened again from the panel or the tray. Whether there was one.
@@ -75,6 +81,7 @@ public sealed partial class SettingsWindow
         var state = WeatherData.Load(() => S);
         var choices = new List<(Place Place, Action<bool> Choose, FrameworkElement Face)>();
         int rowCount = 0, chosen = -1;
+        bool composing = false;
         void Searching(bool on)
         {
             spinner.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
@@ -197,32 +204,56 @@ public sealed partial class SettingsWindow
                 if (ready is null) { Message(Loc.T("暂时无法添加这个地点", "This place cannot be added for now")); return; }
             }
             state.Cities.Add(ready.ToCity());
+            if (_addCitySelects) state.Selected = state.Cities.Count - 1;
             _app.QueueSave();
             foreach (var deck in _app.Decks) deck.WeatherSelectionChanged();
             _fillWeatherCities?.Invoke();
             close();
         }
 
-        // Up and down move the choice: a row at a time, and in the level below a line of three at a time; Enter adds it.
+        // Up and down move the choice: a row at a time, and in the level below a line of three at a time, past the places already
+        // added; Enter adds it.
+        int Step(int from, bool down) => down
+            ? from < 0 ? 0 : from < rowCount ? from + 1 : from + 3 < choices.Count ? from + 3 : from
+            : from < 0 ? 0 : from <= rowCount ? from - 1 : from - 3 >= rowCount ? from - 3 : rowCount - 1;
         box.PreviewKeyDown += (_, e) =>
         {
+            // A key the input method does not take: no composition is going on.
+            if (e.Key != Key.ImeProcessed) composing = false;
             if (choices.Count == 0 || full) return;
-            int next = chosen;
             if (e.Key == Key.Enter) { if (chosen >= 0) _ = Add(choices[chosen].Place); e.Handled = true; return; }
-            if (e.Key == Key.Down)
-                next = chosen < 0 ? 0 : chosen < rowCount ? chosen + 1 : chosen + 3 < choices.Count ? chosen + 3 : chosen;
-            else if (e.Key == Key.Up)
-                next = chosen < 0 ? 0 : chosen <= rowCount ? chosen - 1 : chosen - 3 >= rowCount ? chosen - 3 : rowCount - 1;
-            else return;
+            if (e.Key is not (Key.Down or Key.Up)) return;
             e.Handled = true;
-            if (next >= 0 && next < choices.Count && next != chosen) Choose(next);
+            int next = chosen;
+            while (true)
+            {
+                int step = Step(next, e.Key == Key.Down);
+                if (step == next || step < 0 || step >= choices.Count) return;
+                next = step;
+                if (!Saved(choices[next].Place)) break;
+            }
+            if (next != chosen) Choose(next);
         };
 
         if (found is not null) { box.Text = typed; box.CaretIndex = typed.Length; Show(found); return box; }
         CancellationTokenSource? pending = null;
-        box.TextChanged += async (_, _) =>
+        // While an input method composes (the letters of pinyin stand in the box until the characters are chosen) nothing is
+        // searched; the wait of 400 ms starts once the words are in. WPF raises a composition's start and updates as
+        // PreviewTextInputStart and PreviewTextInputUpdate, and its end, the characters chosen, as PreviewTextInput.
+        TextCompositionManager.AddPreviewTextInputStartHandler(box, (_, _) => { composing = true; pending?.Cancel(); Searching(false); });
+        TextCompositionManager.AddPreviewTextInputUpdateHandler(box, (_, _) => { composing = true; pending?.Cancel(); });
+        TextCompositionManager.AddPreviewTextInputHandler(box, (_, _) =>
         {
-            pending?.Cancel(); pending?.Dispose();
+            composing = false;
+            // The characters reach the box after this event and the search reads them then; when they are the letters themselves
+            // the box's text does not change again, so the search is started from here as well.
+            Dispatcher.BeginInvoke(Search, System.Windows.Threading.DispatcherPriority.Input);
+        });
+        box.TextChanged += (_, _) => Search();
+        async void Search()
+        {
+            pending?.Cancel(); pending?.Dispose(); pending = null;
+            if (composing) return;
             pending = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var token = pending.Token;
             string words = box.Text.Trim();
@@ -239,7 +270,7 @@ public sealed partial class SettingsWindow
             catch (OperationCanceledException) { return; }
             catch { if (!token.IsCancellationRequested) Show(PlaceAnswer.Failed); }
             finally { if (!token.IsCancellationRequested) Searching(false); }
-        };
+        }
         return box;
     }
 

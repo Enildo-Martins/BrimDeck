@@ -146,11 +146,13 @@ internal static class WeatherData
     // where they are the same places, else from Xiaomi's search for the county; a street ("五常街道") only from BigDataCloud, only
     // when the position is close enough and both services name the same county. Abroad: the city, its state and its country, in
     // the app's language and in simplified characters ("西雅图 · 华盛顿州 · 美国"). precise: the position is good to the district
-    // (else the name goes only to the city). Kept for a day, by the position to about 100 m (1 km for a city).
-    internal static Task<City?> NameAtAsync(double latitude, double longitude, bool precise, CancellationToken token)
+    // (else the name goes only to the city). Kept by the position to about 100 m (1 km for a city): a day, but a name made while a
+    // service failed (a place in the mainland without Xiaomi's number, names still without their endings) only half an hour.
+    internal static async Task<City?> NameAtAsync(double latitude, double longitude, bool precise, CancellationToken token)
     {
-        string key = precise ? FormattableString.Invariant($"{latitude:0.000},{longitude:0.000}|street") : FormattableString.Invariant($"{latitude:0.00},{longitude:0.00}|city");
-        return WeatherCache.GetAsync<City>("place", key + "|" + (Loc.IsEnglish ? "en" : "zh"), TimeSpan.FromDays(1), async ct =>
+        string key = (precise ? FormattableString.Invariant($"{latitude:0.000},{longitude:0.000}|street") : FormattableString.Invariant($"{latitude:0.00},{longitude:0.00}|city"))
+            + "|" + (Loc.IsEnglish ? "en" : "zh") + "|2";
+        async Task<Named?> Fetch(CancellationToken ct)
         {
             var answer = await WeatherHttp.GetAsync(PlaceSearch.BigDataCloudSource, PlaceSearch.BigDataCloudReverse(latitude, longitude, Loc.IsEnglish), ct, null, 8);
             var located = PlaceSearch.ParseBigDataCloud(answer.Body);
@@ -158,20 +160,36 @@ internal static class WeatherData
             {
                 var reverse = await WeatherHttp.GetAsync(PlaceSearch.XiaomiSource, PlaceSearch.XiaomiReverse(latitude, longitude), ct, null, 8);
                 if (PlaceSearch.ParseXiaomi(reverse.Body).FirstOrDefault() is { InChina: true } county)
-                    return await MainlandAsync(county, located, precise, latitude, longitude, ct);
+                {
+                    var (city, whole) = await MainlandAsync(county, located, precise, latitude, longitude, ct);
+                    return new Named(city, whole, DateTimeOffset.Now);
+                }
                 if (located is null) return null;
+                // Xiaomi did not answer: BigDataCloud's own names, without the number (the weather source looks it up by the position).
+                if (reverse.Body is null)
+                    return new Named(new City(City.Compose([.. PlaceSearch.MainlandNames(located, precise), "中国"]), latitude, longitude) { CountryCode = "CN" }, false, DateTimeOffset.Now);
+                if (located.CountryCode == "CN")
+                    return new Named(new City(City.Compose([.. PlaceSearch.MainlandNames(located, precise), "中国"]), latitude, longitude) { CountryCode = "CN" }, true, DateTimeOffset.Now);
             }
-            return new City(PlaceSearch.AbroadName(located), latitude, longitude) { CountryCode = located.CountryCode };
-        }, token);
+            return new Named(new City(PlaceSearch.AbroadName(located), latitude, longitude) { CountryCode = located.CountryCode }, true, DateTimeOffset.Now);
+        }
+        var named = await WeatherCache.GetAsync<Named>("place", key, TimeSpan.FromDays(1), Fetch, token);
+        if (named is { Whole: false } && DateTimeOffset.Now - named.At > TimeSpan.FromMinutes(30))
+            using (WeatherCache.Fresh()) named = await WeatherCache.GetAsync<Named>("place", key, TimeSpan.FromDays(1), Fetch, token) ?? named;
+        return named?.City;
     }
 
-    // A place in the mainland from Xiaomi's place at the position ("余杭｜杭州, 浙江, 中国": names without their endings).
-    private static async Task<City> MainlandAsync(Place place, PlaceSearch.Located? located, bool precise, double latitude, double longitude, CancellationToken token)
+    // A name of a position as kept: whether every service answered, and when it was made.
+    private sealed record Named(City? City, bool Whole, DateTimeOffset At);
+
+    // A place in the mainland from Xiaomi's place at the position ("余杭｜杭州, 浙江, 中国": names without their endings), and whether
+    // its names are whole (else the county's own search failed and the endings are missing).
+    private static async Task<(City City, bool Whole)> MainlandAsync(Place place, PlaceSearch.Located? located, bool precise, double latitude, double longitude, CancellationToken token)
     {
         var names = PlaceSearch.MainlandNames(place, located, precise);
         if (names.Unsure && place.Code.Length == 9 && await PlaceFinder.Shared.CountyAsync(place.Code, place.Name, token) is { } known)
             names = PlaceSearch.MainlandNames(known, located, precise);
-        return new City(City.Compose([.. names.Levels, "中国"]), latitude, longitude, place.Code) { CountryCode = "CN" };
+        return (new City(City.Compose([.. names.Levels, "中国"]), latitude, longitude, place.Code) { CountryCode = "CN" }, !names.Unsure);
     }
 
     // Without Windows' position, the network address: China Weather's own first (a mainland user behind a proxy abroad is placed

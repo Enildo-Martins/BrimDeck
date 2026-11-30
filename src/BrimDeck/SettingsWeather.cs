@@ -12,14 +12,15 @@ namespace BrimDeck;
 public sealed partial class SettingsWindow
 {
     internal const int WeatherSettingsPage = 24;
-    // The add-city window is asked for before the page is built (the weather page's "选择城市"): it opens once the page shows.
-    private bool _weatherAddCityPending;
     private Window? _addCity;
 
+    // The panel's first-use "选择城市" (App.OpenWeatherAddCity, once this page is shown): the add-city window over it, and the city
+    // added there is the one the panel shows. A window already open over the settings is brought forward instead, and nothing is
+    // left to open later.
     internal void OpenWeatherAddCity()
     {
-        if (_page == WeatherSettingsPage && IsLoaded) { Dispatcher.BeginInvoke(ShowAddCity, System.Windows.Threading.DispatcherPriority.Loaded); return; }
-        _weatherAddCityPending = true;
+        if (FrontDialog() || _page != WeatherSettingsPage) return;
+        Dispatcher.BeginInvoke(() => ShowAddCity(true), System.Windows.Threading.DispatcherPriority.Loaded);
     }
 
     private void WeatherSettings()
@@ -33,13 +34,23 @@ public sealed partial class SettingsWindow
         SectionTitle(Loc.T("位置", "Location"));
         var located = TextLine("", 11.5, TextSecondary);
         located.TextWrapping = TextWrapping.Wrap;
+        // The place and how it was found. Before a location is found while BrimDeck runs, how is not known: the last place alone.
+        // When this page's locating fails, it says so, not the place found before.
+        bool failed = false;
         void ShowLocated()
         {
+            if (failed) { located.Text = Loc.T("无法确定当前位置", "The current location could not be found"); return; }
             var city = state.LocatedCity ?? (state.TrySnapshot(state.AutoKey, out var cached) ? new City(cached.Name, 0, 0) : null);
-            if (city is null || City.FirstOf(city.Name) is "" or "当前位置") { located.Text = Loc.T("尚未定位", "Not located yet"); return; }
+            string how = WeatherData.LocatedByWindows ? Loc.T("由 Windows 定位确定", "Found by Windows location") : Loc.T("按网络地址估计", "Estimated from the network address");
+            bool known = state.LocatedCity is not null || WeatherData.Located;
+            if (city is null || City.FirstOf(city.Name) is "" or "当前位置")
+            {
+                located.Text = state.LocatedCity is not null ? Loc.T("当前位置", "Current location") + " · " + how : Loc.T("尚未定位", "Not located yet");
+                return;
+            }
             var (name, parent) = WeatherView.PlaceNames(city.Name);
             string place = Loc.T(parent.Length > 0 ? parent + " " + name : name, parent.Length > 0 ? name + ", " + parent : name);
-            located.Text = place + " · " + (WeatherData.LocatedByWindows ? Loc.T("由 Windows 定位确定", "Found by Windows location") : Loc.T("按网络地址估计", "Estimated from the network address"));
+            located.Text = known ? place + " · " + how : place;
         }
         ShowLocated();
         var useLocation = SwitchRow(Loc.T("使用当前位置", "Use current location"), located, S.Weather.UseLocation, value =>
@@ -201,11 +212,13 @@ public sealed partial class SettingsWindow
             try
             {
                 var city = await WeatherData.LocateAsync(S.Weather, lifetime.Token);
-                if (city is null || lifetime.IsCancellationRequested) return;
+                if (lifetime.IsCancellationRequested) return;
+                if (city is null) { failed = true; ShowLocated(); return; }
                 state.LocatedCity = city;
                 WeatherLive.Located(city);
                 ShowLocated();
             }
+            catch (Exception) when (!lifetime.IsCancellationRequested) { failed = true; ShowLocated(); }
             catch { }
         }
         if (S.Weather.UseLocation) _ = LocateAsync();
@@ -213,11 +226,6 @@ public sealed partial class SettingsWindow
         // The page rebuilt (opened again from the panel, or after a change) sets its own rows first and this one leaves after: only its
         // own rows are let go, or the new page's would no longer be filled when a city is added.
         cityRows.Unloaded += (_, _) => { HeFengMonitor.Changed -= OnStatus; lifetime.Cancel(); lifetime.Dispose(); if (ReferenceEquals(_fillWeatherCities, fillRows)) _fillWeatherCities = null; };
-        if (_weatherAddCityPending)
-        {
-            _weatherAddCityPending = false;
-            Dispatcher.BeginInvoke(ShowAddCity, System.Windows.Threading.DispatcherPriority.Loaded);
-        }
     }
 
     // The saved cities' rows of the page on screen, filled again after a city is added.

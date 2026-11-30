@@ -75,9 +75,19 @@ static class PlaceSearchTests
         check("Provinces by their full names", PlaceSearch.Province("浙江") == "浙江省" && PlaceSearch.Province("广西") == "广西壮族自治区" && PlaceSearch.Province("上海") == "上海市"
             && PlaceSearch.Province("香港") == "香港特别行政区" && PlaceSearch.Province("Zhejiang") == "Zhejiang");
         check("Words with a Chinese character go to China's services", PlaceSearch.Chinese("五常") && !PlaceSearch.Chinese("London") && !PlaceSearch.Chinese("hangzhou"));
-        check("China Weather is asked again only when no town bears the words and they have no ending of their own",
-            !PlaceSearch.WantsTowns("余杭", towns) && PlaceSearch.WantsTowns("五常", PlaceSearch.ParseWeatherCn(WeatherCnDongguan)) && !PlaceSearch.WantsTowns("五常街道", [])
-            && !PlaceSearch.WantsTowns("东莞市", []) && !PlaceSearch.WantsTowns("London", []));
+        check("China Weather answers twenty at most: its answers for 五常 and 东莞 are cut, for 五常街道 and 深圳 they are all there is",
+            PlaceSearch.WeatherCnCount(WeatherCnWuchang) == 20 && PlaceSearch.WeatherCnCount(WeatherCnDongguan) == 20 && PlaceSearch.WeatherCnCount(WeatherCnWuchangStreet) == 1 && PlaceSearch.WeatherCnCount(WeatherCnShenzhen) == 0);
+        check("China Weather is asked again only when its answer was cut at twenty, no town of it bears the words and they have no ending of their own",
+            !PlaceSearch.WantsTowns("余杭", towns, 20) && PlaceSearch.WantsTowns("五常", PlaceSearch.ParseWeatherCn(WeatherCnDongguan), 20)
+            && !PlaceSearch.WantsTowns("五常", [], 0) && !PlaceSearch.WantsTowns("五常", PlaceSearch.ParseWeatherCn(WeatherCnDongguan), 19)
+            && !PlaceSearch.WantsTowns("五常街道", [], 20) && !PlaceSearch.WantsTowns("东莞市", [], 20) && !PlaceSearch.WantsTowns("London", [], 20));
+
+        // "深圳": 深圳市 first, its districts below; Xiaomi's 深圳村 of 桃园市 keeps its own name and comes last; China Weather has nothing.
+        var shenzhen = PlaceSearch.Merge("深圳", PlaceSearch.ParseXiaomi(XiaomiShenzhen), PlaceSearch.ParseWeatherCn(WeatherCnShenzhen));
+        check("Place search: 深圳 finds 深圳市 first, then the village 深圳村 under its own name, last",
+            Names(shenzhen.Places).SequenceEqual(["深圳市", "深圳村"]) && shenzhen.Places[0] is { Kind: PlaceKind.City, AboveLine: "广东省" }
+            && shenzhen.Places[1] is { AboveLine: "桃园市", Country: "中国台湾" } && !shenzhen.Places.Concat(shenzhen.Below).Any(place => place.Name == "深圳"));
+        check("Place search: 深圳市's districts lie below it", Names(shenzhen.Below).SequenceEqual(["罗湖区", "福田区", "南山区", "龙岗区", "盐田区", "坪山区", "龙华区", "宝安区", "光明区"]));
     }
 
     // A stand-in for the network: what each address is answered with, and the addresses asked for in order.
@@ -85,7 +95,15 @@ static class PlaceSearchTests
     {
         public readonly List<string> Asked = [];
         public Func<string, HttpResult> Answer = _ => new("[]", 200);
-        public PlaceFinder Finder() => new((source, url, decorate, token) => { Asked.Add(Uri.UnescapeDataString(url)); return Task.FromResult(Answer(Uri.UnescapeDataString(url))); });
+        // Answers that come back later, as the network's do (the gate's refusal comes back at once).
+        public bool Later;
+        public PlaceFinder Finder() => new(async (source, url, decorate, token) =>
+        {
+            Asked.Add(Uri.UnescapeDataString(url));
+            var answer = Answer(Uri.UnescapeDataString(url));
+            if (Later && answer.Status != 0) await Task.Yield();
+            return answer;
+        });
     }
 
     private static async Task Requests(Action<string, bool> check)
@@ -103,23 +121,37 @@ static class PlaceSearchTests
         var street = await net.Finder().SearchAsync("五常", CancellationToken.None);
         check("Search: \"<words>街道\" is asked for when no town bears the words, and the search stops once one does",
             net.Asked.Count == 3 && net.Asked[2].EndsWith("cityname=五常街道") && street.Results.Places.Any(place => place.Name == "五常街道" && place.AboveLine == "浙江省 · 余杭"));
-        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiWuchang) : Ok("([])") };
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiWuchang) : url.EndsWith("cityname=五常") ? Ok(WeatherCnDongguan) : Ok("([])") };
         await net.Finder().SearchAsync("五常", CancellationToken.None);
         check("Search: then \"<words>镇\", and no more", net.Asked.Count == 4 && net.Asked[2].EndsWith("五常街道") && net.Asked[3].EndsWith("五常镇"));
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiShenzhen) : Ok(WeatherCnShenzhen) };
+        var shenzhen = await net.Finder().SearchAsync("深圳", CancellationToken.None);
+        check("Search: an answer of China Weather's that is not cut (深圳: none) is all there is, and nothing more is asked",
+            net.Asked.Count == 2 && shenzhen.Results.Places[0].Name == "深圳市");
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiLondon) : Ok("([])") };
+        await net.Finder().SearchAsync("伦敦", CancellationToken.None);
+        check("Search: a place abroad in Chinese asks each service once", net.Asked.Count == 2);
         net = new Net();
         await net.Finder().SearchAsync("五常街道", CancellationToken.None);
         check("Search: words with an ending of their own are not asked for again", net.Asked.Count == 2);
 
         // A service that refuses: the search says it is unavailable, asks nothing more and keeps nothing.
-        net = new Net { Answer = url => url.Contains("xiaomi") ? new(null, 429) : Ok(WeatherCnYuhang) };
+        net = new Net { Later = true, Answer = url => url.Contains("xiaomi") ? new(null, 429) : Ok(WeatherCnYuhang) };
         finder = net.Finder();
         var refused = await finder.SearchAsync("余杭", CancellationToken.None);
         check("Search: Xiaomi refusing makes the search unavailable, without asking again", refused.Unavailable && net.Asked.Count == 2);
         net.Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : Ok(WeatherCnYuhang);
         check("Search: an unavailable answer is not kept", !(await finder.SearchAsync("余杭", CancellationToken.None)).Unavailable && net.Asked.Count == 4);
-        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : new(null, 403) };
-        var townless = await net.Finder().SearchAsync("余杭", CancellationToken.None);
+        net = new Net { Later = true, Answer = url => url.Contains("xiaomi") ? new(null, 0) : Ok(WeatherCnYuhang) };
+        var paused = await net.Finder().SearchAsync("余杭", CancellationToken.None);
+        check("Search: while the gate pauses Xiaomi, China Weather is not asked", paused.Unavailable && net.Asked.Count == 1);
+        net = new Net { Later = true, Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : new(null, 403) };
+        finder = net.Finder();
+        var townless = await finder.SearchAsync("余杭", CancellationToken.None);
         check("Search: China Weather refusing leaves out only the towns", !townless.Unavailable && Names(townless.Results.Places).SequenceEqual(["余杭区"]) && net.Asked.Count == 2);
+        net.Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : Ok(WeatherCnYuhang);
+        var whole = await finder.SearchAsync("余杭", CancellationToken.None);
+        check("Search: an answer without China Weather's towns is not kept", net.Asked.Count == 4 && whole.Results.Places.Count == 2);
 
         // Latin words: Open-Meteo alone; Xiaomi for the mainland's places it names in pinyin, and in its stead when it fails.
         net = new Net { Answer = url => url.Contains("open-meteo") ? Ok(OpenMeteoLondon) : Ok(XiaomiLondonLatin) };
@@ -157,6 +189,8 @@ static class PlaceSearchTests
         var alone = PlaceSearch.MainlandNames(xiaomi, null, true);
         check("Located in the mainland without BigDataCloud: no street, and the names are to be looked up", alone.Unsure && alone.Levels.SequenceEqual(["余杭", "杭州", "浙江省"])
             && PlaceSearch.MainlandNames(PlaceSearch.ParseXiaomi(XiaomiYuhang)[0], null, true) is { Unsure: false, Levels: ["余杭区", "杭州市", "浙江省"] });
+        check("Located in the mainland when Xiaomi does not answer: BigDataCloud's names alone, with their endings",
+            PlaceSearch.MainlandNames(wuchang, true).SequenceEqual(["五常街道", "余杭区", "杭州市", "浙江省"]) && PlaceSearch.MainlandNames(wuchang, false).SequenceEqual(["杭州市", "浙江省"]));
         var other = PlaceSearch.ParseBigDataCloud(BigDataCloudWuchang.Replace("餘杭區", "西湖區"))!;
         check("Located in the mainland: no street from a county the other service does not name", PlaceSearch.MainlandNames(xiaomi, other, true).Levels[0] == "余杭");
         check("China Weather by the network address: a place in the mainland only", PlaceSearch.ParseIp("""var ip="x";var id="101281601";var addr="广东,东莞,东莞";""") == ("101281601", "广东", "东莞", "东莞")
