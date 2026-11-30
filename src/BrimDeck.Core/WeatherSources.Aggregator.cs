@@ -4,7 +4,9 @@ using BrimDeck.Core;
 
 namespace BrimDeck.Core;
 
-// 单源聚合：每个域只请求用户选定的那一家；同一次刷新把多个域合并成尽量少的请求。
+// 单源聚合：每个域只请求负责它的那一家（WeatherSources.Owner）；同一次刷新把多个域合并成尽量少的请求。
+// “自动”先由 WeatherRoute 按地点换成实际的来源（中国的地点用小米天气，其余用 Open-Meteo）；小米这次没有取到时，
+// 这个地点暂停使用小米，本次改用 Open-Meteo 重新取。
 // 指定来源缺的字段就留空，不跨源补缺；唯一的例外是和风日预报：国内由中国天气网、
 // 国外由 Open-Meteo 的补充通道补齐日期轴缺口。
 public static class WeatherAggregator
@@ -19,27 +21,38 @@ public static class WeatherAggregator
     // progress 在第一段结束后回调一次，界面先画不含历史的版本，历史到了再整体替换。
     public static async Task<WeatherSnapshot> FetchAsync(City city, WeatherSettings settings, string sourceId, CancellationToken token, Action<WeatherSnapshot>? progress = null)
     {
+        // requested 是设置里的来源（快照按它保存），sourceId 是这个地点实际使用的来源。
+        string requested = sourceId;
+        sourceId = await WeatherRoute.SourceAsync(city, requested, token);
         // 每个域在本次刷新里的负责来源；null 表示这个域本次不取数（未选择、来源不支持或不能服务这座城）。
-        var owners = Enum.GetValues<WeatherDomain>().ToDictionary(domain => domain, domain => WeatherSources.Owner(domain, city, settings, sourceId));
+        Dictionary<WeatherDomain, IWeatherSource?> Owners() => Enum.GetValues<WeatherDomain>().ToDictionary(domain => domain, domain => WeatherSources.Owner(domain, city, settings, sourceId));
+        var owners = Owners();
         var parts = new Dictionary<string, WeatherPart>(StringComparer.Ordinal);
 
         await FetchRoundAsync(city, settings, owners, parts, deferred: false, token: token);
-        if (progress is not null && owners.Any(owner => owner.Value is not null && IsDeferred(owner.Key)))
-            progress(Merge(city, sourceId, owners, parts));
+        if (Fallback(city, requested, sourceId, parts))
+        {
+            sourceId = WeatherRoute.OpenMeteo;
+            owners = Owners();
+            parts.Clear();
+            await FetchRoundAsync(city, settings, owners, parts, deferred: false, token: token);
+        }
+        if (progress is not null && owners.Any(owner => owner.Value is { } source && IsDeferred(owner.Key, source)))
+            progress(Merge(city, requested, sourceId, owners, parts));
         var supplement = LoadDailySupplementAsync();
         var earlierHours = LoadEarlierHoursAsync();
         await FetchRoundAsync(city, settings, owners, parts, deferred: true, token: token);
         var dailySupplement = await supplement;
         var earlier = await earlierHours;
         token.ThrowIfCancellationRequested();
-        return Merge(city, sourceId, owners, parts, dailySupplement, recordHours: true, earlier: earlier);
+        return Merge(city, requested, sourceId, owners, parts, dailySupplement, recordHours: true, earlier: earlier);
 
-        // 和风的逐小时预报从下一小时开始，时光机不含今天：今天已过去的小时本机没有记全时，用 Open-Meteo 的逐小时
+        // 和风与小米的逐小时预报从下一小时开始，今天已过去的小时来源不提供：本机没有记全时，用 Open-Meteo 的逐小时
         // （请求带过去 24 小时）补上，只取今天 0 时到当前整点之前、本机缺的那些小时。补到的随这次刷新记进本机历史，
         // 之后的刷新不再请求。
         async Task<List<HourPoint>?> LoadEarlierHoursAsync()
         {
-            if (sourceId != HeFengSource.Id || owners.GetValueOrDefault(WeatherDomain.Hourly) is null) return null;
+            if (sourceId is not (HeFengSource.Id or XiaomiSource.Id) || owners.GetValueOrDefault(WeatherDomain.Hourly) is null) return null;
             string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
             var instant = DateTimeOffset.UtcNow;
             var local = instant.ToOffset(ClockOffset(zone, city, instant));
@@ -49,7 +62,8 @@ public static class WeatherAggregator
             if (missing.Count == 0) return null;
             try
             {
-                var part = await new OpenMeteoSource().FetchAsync(city, settings, [WeatherDomain.Hourly], token);
+                if (WeatherSources.Find(WeatherRoute.OpenMeteo) is not { } openMeteo) return null;
+                var part = await openMeteo.FetchAsync(city, settings, [WeatherDomain.Hourly], token);
                 return part?.Hours?.Where(hour => missing.Contains(hour.Time) && hour.HasData()).ToList();
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -77,36 +91,60 @@ public static class WeatherAggregator
         }
     }
 
-    // 时光机与 v7 重域推后到第二段：请求多、返回慢，不该拖住首屏。
-    private static bool IsDeferred(WeatherDomain domain)
-        => domain is WeatherDomain.History or WeatherDomain.Warning or WeatherDomain.Indices;
+    // 时光机与 v7 重域推后到第二段：请求多、返回慢，不该拖住首屏。小米的昨天与预警在同一次请求里，不推后。
+    private static bool IsDeferred(WeatherDomain domain, IWeatherSource owner)
+        => owner is not XiaomiSource && domain is WeatherDomain.History or WeatherDomain.Warning or WeatherDomain.Indices;
+
+    // “自动”选了小米而小米这次没有给出任何数据（连不上或返回错误）：暂停这个地点的小米，改用 Open-Meteo。
+    private static bool Fallback(City city, string requested, string sourceId, Dictionary<string, WeatherPart> parts)
+    {
+        if (requested != WeatherSettings.AutoSource || sourceId != XiaomiSource.Id || parts.ContainsKey(XiaomiSource.Id)) return false;
+        WeatherRoute.Pause(city);
+        return true;
+    }
 
     // 后台读取（面板收起时只取在用的几个域）：每个域交给负责它的来源（WeatherSources.Owner），同一来源的域合成一次请求，
     // 结果并成一份。Sources 是实际给出数据的域与来源名称，与快照的 Sources 同样写法。都没有取到时 Part 为 null。
     public static async Task<(WeatherPart? Part, Dictionary<string, string> Sources)> FetchPartAsync(City city, WeatherSettings settings, string sourceId,
         IReadOnlyCollection<WeatherDomain> need, CancellationToken token)
     {
-        var groups = need.Distinct()
-            .Select(domain => (Domain: domain, Owner: WeatherSources.Owner(domain, city, settings, sourceId)))
-            .Where(pair => pair.Owner is not null)
-            .GroupBy(pair => pair.Owner!, pair => pair.Domain).ToList();
-        var results = await Task.WhenAll(groups.Select(async group => (Source: group.Key, Domains: group.ToList(), Part: await TryAsync(group.Key, city, settings, group.ToList(), token))));
-        WeatherPart? merged = null;
-        var sources = new Dictionary<string, string>();
-        foreach (var (source, domains, part) in results)
+        string requested = sourceId;
+        sourceId = await WeatherRoute.SourceAsync(city, requested, token);
+        var (part, sources, answered) = await ReadAsync(sourceId);
+        if (requested == WeatherSettings.AutoSource && sourceId == XiaomiSource.Id && answered == false)
         {
-            if (part is null) continue;
-            if (merged is null) merged = new WeatherPart();
-            if (domains.Contains(WeatherDomain.Current) && part.Current is not null) { merged.Current ??= part.Current; sources[nameof(WeatherDomain.Current)] = source.Info.Name; }
-            if (domains.Contains(WeatherDomain.Minutely) && part.Minutes is { Count: > 0 })
-            {
-                merged.Minutes ??= part.Minutes; merged.MinuteSummary ??= part.MinuteSummary;
-                sources[nameof(WeatherDomain.Minutely)] = source.Info.Name;
-            }
-            if (domains.Contains(WeatherDomain.Warning) && part.Warnings is not null) { merged.Warnings ??= part.Warnings; sources[nameof(WeatherDomain.Warning)] = source.Info.Name; }
-            merged.TimeZone ??= part.TimeZone;
+            WeatherRoute.Pause(city);
+            (part, sources, _) = await ReadAsync(WeatherRoute.OpenMeteo);
         }
-        return (merged, sources);
+        return (part, sources);
+
+        // answered：交给小米的域有没有取到（没有交给小米时为 null）。
+        async Task<(WeatherPart? Part, Dictionary<string, string> Sources, bool? Answered)> ReadAsync(string id)
+        {
+            var groups = need.Distinct()
+                .Select(domain => (Domain: domain, Owner: WeatherSources.Owner(domain, city, settings, id)))
+                .Where(pair => pair.Owner is not null)
+                .GroupBy(pair => pair.Owner!, pair => pair.Domain).ToList();
+            var results = await Task.WhenAll(groups.Select(async group => (Source: group.Key, Domains: group.ToList(), Part: await TryAsync(group.Key, city, settings, group.ToList(), token))));
+            WeatherPart? merged = null;
+            var sources = new Dictionary<string, string>();
+            bool? answered = results.Any(result => result.Source is XiaomiSource) ? results.Any(result => result.Source is XiaomiSource && result.Part is not null) : null;
+            foreach (var (source, domains, part) in results)
+            {
+                if (part is null) continue;
+                if (merged is null) merged = new WeatherPart();
+                string Name(WeatherDomain domain) => part.Credits?.GetValueOrDefault(domain) ?? source.Info.Name;
+                if (domains.Contains(WeatherDomain.Current) && part.Current is not null) { merged.Current ??= part.Current; sources[nameof(WeatherDomain.Current)] = Name(WeatherDomain.Current); }
+                if (domains.Contains(WeatherDomain.Minutely) && part.Minutes is { Count: > 0 })
+                {
+                    merged.Minutes ??= part.Minutes; merged.MinuteSummary ??= part.MinuteSummary;
+                    sources[nameof(WeatherDomain.Minutely)] = Name(WeatherDomain.Minutely);
+                }
+                if (domains.Contains(WeatherDomain.Warning) && part.Warnings is not null) { merged.Warnings ??= part.Warnings; sources[nameof(WeatherDomain.Warning)] = Name(WeatherDomain.Warning); }
+                merged.TimeZone ??= part.TimeZone;
+            }
+            return (merged, sources, answered);
+        }
     }
 
     // 一段取数：把本段的域按负责来源归并，每个来源只发一次请求。
@@ -119,9 +157,11 @@ public static class WeatherAggregator
         var groups = new Dictionary<(IWeatherSource Source, bool History, bool Air), List<WeatherDomain>>();
         foreach (var (domain, owner) in owners)
         {
-            if (owner is null || IsDeferred(domain) != deferred) continue;
+            if (owner is null || IsDeferred(domain, owner) != deferred) continue;
             if (domain == WeatherDomain.History && owner is OpenMeteoSource && parts.GetValueOrDefault(owner.Info.Id)?.Days is { Count: > 0 }) continue;
-            var key = (owner, domain == WeatherDomain.History, domain == WeatherDomain.Air);
+            // 小米的各域来自同一次请求，合成一组：分成几组并行时，请求失败后每组都会再请求一次。
+            bool alone = owner is not XiaomiSource;
+            var key = (owner, alone && domain == WeatherDomain.History, alone && domain == WeatherDomain.Air);
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
             list.Add(domain);
         }
@@ -168,7 +208,8 @@ public static class WeatherAggregator
     }
 
     // 合并：先建立日期轴（昨天 + 今天 + 未来 13 天），再按域把负责来源的数据叠上去。
-    private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false, List<HourPoint>? earlier = null)
+    // requested：设置里的来源，快照的键用它；sourceId：这个地点实际使用的来源，逐小时历史按它记。
+    private static WeatherSnapshot Merge(City city, string requested, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false, List<HourPoint>? earlier = null)
     {
         // 以城市当地日期为中心：查询国外城市时，“今天”不能按用户所在时区算。
         string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
@@ -182,18 +223,22 @@ public static class WeatherAggregator
         var minutes = new List<MinutePoint>();
         var warnings = new List<WarningItem>();
         var indices = new List<IndexItem>();
-        string? minuteSummary = null;
+        string? minuteSummary = null, summary = null;
         var used = new Dictionary<WeatherDomain, List<string>>();
+        // 记下这个域的数据来自哪里：来源写明了实际的服务（Credits）时用它，否则用来源的名称。
+        WeatherPart? reading = null;
         void Use(WeatherDomain domain, IWeatherSource source)
         {
             if (!used.TryGetValue(domain, out var list)) used[domain] = list = [];
-            if (!list.Contains(source.Info.Name)) list.Add(source.Info.Name);
+            string name = reading?.Credits?.GetValueOrDefault(domain) ?? source.Info.Name;
+            if (!list.Contains(name)) list.Add(name);
         }
 
         foreach (var domain in Enum.GetValues<WeatherDomain>())
         {
             if (owners[domain] is not { } source) continue;
             if (!parts.TryGetValue(source.Info.Id, out var part)) continue;
+            reading = part;
             switch (domain)
             {
                 case WeatherDomain.Current:
@@ -235,6 +280,7 @@ public static class WeatherAggregator
                     break;
                 case WeatherDomain.Hourly:
                     if (part.Hours is { Count: > 0 } hs) { bool any = false; foreach (var hour in hs) if (!hours.ContainsKey(hour.Time)) { hours[hour.Time] = hour; any = true; } if (any) Use(domain, source); }
+                    summary ??= part.Summary;
                     break;
                 case WeatherDomain.Minutely:
                     // 覆盖判定同时要求降水量有效：时间点齐全但全缺值（限流空壳）不算覆盖，让聚合器下探其它来源。
@@ -283,7 +329,7 @@ public static class WeatherAggregator
                 names.Add(supplement.Name);
             }
         }
-        var cityKey = WeatherKeys.CacheKey(city, sourceId);
+        var cityKey = WeatherKeys.CacheKey(city, requested);
         var historyKey = WeatherHourHistory.Key(city, sourceId);
         var local = WeatherHourHistory.Read(historyKey);
         if (local.Count == 0) local = WeatherHourHistory.Read(cityKey); // History saved by earlier versions.
@@ -352,6 +398,7 @@ public static class WeatherAggregator
             Days = dates.Select(date => dayMap[WeatherClock.DateKey(date)]).ToArray(),
             Minutes = minutes.OrderBy(m => m.Time, StringComparer.Ordinal).ToArray(),
             MinuteSummary = minuteSummary ?? "",
+            Summary = summary ?? "",
             Warnings = [.. warnings],
             Indices = [.. indices],
             Sources = used.ToDictionary(pair => pair.Key.ToString(), pair => string.Join(" + ", pair.Value))
@@ -422,6 +469,7 @@ public static class WeatherAggregator
             | FillString(ref target.MoonPhase, source.MoonPhase);
         // 日均温与白天云量：和风独有（Open-Meteo daily 不返回这两项）。
         any |= Set<double>(ref target.AvgTempC, source.AvgTempC);
+        any |= Set<int>(ref target.Aqi, source.Aqi);
         any |= Set<double>(ref target.CloudPercent, source.CloudPercent);
         // 夜间分段：夜间天气/湿度/风/降水/云量，缺哪项补哪项。
         any |= Set<int>(ref target.NightCode, source.NightCode) | FillString(ref target.NightCondition, source.NightCondition);

@@ -151,7 +151,7 @@ public enum TemperatureUnit { Celsius, Fahrenheit }
 public enum WindUnit { Scale, Kmh, Ms, Mph }
 
 // The weather settings (the settings page "天气"): the source, the units, the collapsed part and the two alerts.
-// Source: "auto" (QWeather once its host and key are filled in, else Open-Meteo), or one source's id.
+// Source: "auto" (by the place: Xiaomi Weather in China, else Open-Meteo), or one source's id.
 public sealed class WeatherSettings
 {
     public const string AutoSource = "auto";
@@ -176,12 +176,9 @@ public sealed class WeatherSettings
     public string HeFengHost { get; set; } = "";
     [JsonIgnore]
     public bool HeFengReady => HeFengKeyConfigured && HeFengHost.Trim().Length > 0;
-    // The source used for every city: the chosen one, or by Auto QWeather when it is filled in, else Open-Meteo.
-    public string SourceFor(City? city) => Source switch
-    {
-        "hefeng" or "openmeteo" => Source,
-        _ => HeFengReady ? "hefeng" : "openmeteo"
-    };
+    // The source asked for: the chosen one, or "auto", which the weather data turns per place into Xiaomi Weather (a place in
+    // China) or Open-Meteo (WeatherRoute). The place does not change the answer: the snapshots of a place are kept under it.
+    public string SourceFor(City? city) => Source is "hefeng" or "openmeteo" ? Source : AutoSource;
 
     public WeatherSettings Copy() => (WeatherSettings)MemberwiseClone();
     public void Normalize()

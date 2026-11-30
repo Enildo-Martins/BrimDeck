@@ -139,5 +139,7 @@ static class WeatherCacheTests
         }
         // 海外地点的分钟降水与美国预警（WeatherAbroadTests.cs）随天气缓存的测试一起运行。
         await WeatherAbroadTests.Run(check);
+        // 小米天气、中国天气网格点实况与“自动”按地点选来源（WeatherXiaomiTests.cs）。
+        await WeatherXiaomiTests.Run(check);
     }
 }

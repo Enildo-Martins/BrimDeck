@@ -166,7 +166,8 @@ public sealed partial class SettingsWindow
         string[] sources = [BrimDeck.Core.WeatherSettings.AutoSource, HeFengSource.Id, "openmeteo"];
         var source = Row(Loc.T("来源", "Source"), ProfileCombo(Loc.T("来源", "Source"), [Loc.T("自动", "Automatic"), WeatherSources.Name(HeFengSource.Id), "Open-Meteo"],
                 Math.Max(0, Array.IndexOf(sources, S.Weather.Source)), index => { Change(s => s.Weather.Source = sources[index]); Notify(); }, 160),
-            Note(Loc.T("选“自动”时，设置了和风天气就用和风天气，否则用 Open-Meteo。", "With Automatic, QWeather is used once it is set up, otherwise Open-Meteo.")));
+            Note(Loc.T("“自动”：中国大陆的地点使用小米天气，其他地区使用 Open-Meteo；小米天气无法连接时改用 Open-Meteo。",
+                "Automatic: Xiaomi Weather for places in mainland China, Open-Meteo elsewhere; Open-Meteo also when Xiaomi Weather cannot be reached.")));
         var dot = new Ellipse { Width = 7, Height = 7, StrokeThickness = 1.5, VerticalAlignment = VerticalAlignment.Center };
         var status = TextLine("", 11.5, TextSecondary);
         var statusText = new WeatherInkText(status) { Height = 28, Margin = new Thickness(6, 0, 16, 0) };
@@ -191,7 +192,7 @@ public sealed partial class SettingsWindow
         var hefengControls = new StackPanel { Orientation = Orientation.Horizontal };
         hefengControls.Children.Add(dot); hefengControls.Children.Add(statusText); hefengControls.Children.Add(fill);
         var hefeng = Row(WeatherSources.Name(HeFengSource.Id), hefengControls,
-            Note(Loc.T("可选。需要你自己在和风天气申请的 API Host 与 API Key，能提供气象预警、分钟降水和生活指数。", "Optional. Needs your own QWeather API host and API key, and adds weather warnings, minute-by-minute precipitation and lifestyle indices.")));
+            Note(Loc.T("可选。填写自己的 API Host 与 API Key 后，可在“来源”中选择和风天气。", "Optional. Once your own API host and key are filled in, QWeather can be chosen as the source.")));
         Group(source, hefeng);
 
         // The place found as the page opens: the row under "使用当前位置" says where and how.

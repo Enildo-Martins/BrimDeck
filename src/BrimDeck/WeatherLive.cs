@@ -8,7 +8,7 @@ namespace BrimDeck;
 // The background reading of the place the panel shows: the collapsed part's temperature, and the alerts (WeatherNotices), which need
 // fresh warnings and minutes while the weather page is not open. One per selection, shared by the panels that ask for it
 // (MainWindow.UpdateWeatherDemand). It asks only for the current conditions, the warnings and the minutes, through the same cache
-// and request gate as the page, every 10 minutes (QWeather) or 15 (Open-Meteo). All leases and timer callbacks run on the
+// and request gate as the page, every 10 minutes (QWeather) or 15 (the others). All leases and timer callbacks run on the
 // application dispatcher.
 internal sealed class WeatherLive
 {
@@ -67,7 +67,7 @@ internal sealed class WeatherLive
     private DateTimeOffset _locatedAt;
     private DateTimeOffset _next;
     internal Reading? Latest { get; private set; }
-    // How often it reads, by the memory mode: smooth every 10 minutes (QWeather) or 15 (Open-Meteo), balanced every 15, saver every
+    // How often it reads, by the memory mode: smooth every 10 minutes (QWeather) or 15 (the others), balanced every 15, saver every
     // 30; it locates every hour, every two in the saver mode.
     private static MemoryMode Mode => (System.Windows.Application.Current as App)?.Settings.MemoryMode ?? MemoryMode.Balanced;
     internal TimeSpan Interval => WeatherPlan.Interval(Mode, _selection.Source);
@@ -145,26 +145,27 @@ internal sealed class WeatherLive
                 }
             }
             var city = _selection.City ?? _located;
-            var source = WeatherSources.Find(_selection.Source);
-            if (city is not null && source?.CanServe(city, settings) == true)
+            if (city is not null && WeatherSources.Find(_selection.Source)?.CanServe(city, settings) == true)
             {
                 var app = System.Windows.Application.Current as App;
                 bool notices = app?.Settings.NoticesEnabled == true;
                 // Only what is in use: the current conditions for a collapsed part showing the weather, the warnings and the minutes
-                // for their alerts. In the smooth mode with the weather page on, the page's whole data is brought up to date too
-                // (each kind by its own lifetime in the cache), so the page opens on current data.
+                // for their alerts. Each is asked of the source that gives it for this place (WeatherSources.Owner: Xiaomi Weather or
+                // Open-Meteo by Automatic, the US National Weather Service for a US place's warnings); a kind no source gives is not
+                // asked for. In the smooth mode with the weather page on, the page's whole data is brought up to date too (each kind
+                // by its own lifetime in the cache), so the page opens on current data.
                 bool badge = app?.Decks.Any(deck => deck.ShowsWeatherBadge) == true;
                 var need = new List<WeatherDomain>();
                 if (badge) need.Add(WeatherDomain.Current);
-                if (notices && settings.Warnings && source.Info.Domains.Contains(WeatherDomain.Warning)) need.Add(WeatherDomain.Warning);
-                if (notices && settings.RainAlerts && source.Info.Domains.Contains(WeatherDomain.Minutely)) need.Add(WeatherDomain.Minutely);
+                if (notices && settings.Warnings) need.Add(WeatherDomain.Warning);
+                if (notices && settings.RainAlerts) need.Add(WeatherDomain.Minutely);
                 if (app is not null && Mode == MemoryMode.Smooth && app.Settings.WeatherPage)
                 {
                     var (snapshot, fresh) = await WeatherData.CurrentAsync(city, settings, _selection.Source, request.Token);
                     if (fresh) WeatherData.SaveSnapshot(WeatherData.CacheKey(city, _selection.Source), snapshot, _selection.City is null ? WeatherData.CacheKey(city, _selection.Source) : null);
                     need.Clear();
                 }
-                var part = need.Count == 0 ? null : await source.FetchAsync(city, settings, need, request.Token);
+                var (part, sources) = need.Count == 0 ? (null, []) : await WeatherAggregator.FetchPartAsync(city, settings, _selection.Source, need, request.Token);
                 // A pass that ran to its end waits the interval, whatever it asked for (the current conditions below may set it too).
                 _next = now + Interval;
                 request.Token.ThrowIfCancellationRequested();
@@ -173,9 +174,9 @@ internal sealed class WeatherLive
                     var view = new WeatherSnapshot
                     {
                         Name = city.Name, TimeZoneId = part.TimeZone ?? city.TimeZoneId ?? "", UtcOffsetMinutes = (int)Math.Round(Geo.UtcOffsetHours(city) * 60),
-                        Current = part.Current ?? new(), Minutes = [.. part.Minutes ?? []], MinuteSummary = part.MinuteSummary ?? "", Warnings = [.. part.Warnings ?? []]
+                        Current = part.Current ?? new(), Minutes = [.. part.Minutes ?? []], MinuteSummary = part.MinuteSummary ?? "", Warnings = [.. part.Warnings ?? []],
+                        Sources = sources
                     };
-                    if (part.Warnings is not null) view.Sources[nameof(WeatherDomain.Warning)] = source.Info.Name;
                     WeatherNotices.Check(app, city, view);
                 }
                 if (part?.Current is { Temperature: double temp } current && double.IsFinite(temp))

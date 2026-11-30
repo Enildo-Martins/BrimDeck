@@ -160,7 +160,7 @@ static class WeatherPageTests
         check("Weather settings: different sources go back to automatic; a chosen size is kept",
             mixed.Weather.Source == WeatherSettings.AutoSource && mixed.Weather.Warnings && mixed.WeatherWidth == 700);
         var fresh = new WeatherSettings();
-        check("Weather settings: automatic uses Open-Meteo without QWeather's key", fresh.SourceFor(null) == "openmeteo");
+        check("Weather settings: automatic stays automatic (the place decides: Xiaomi Weather in China, else Open-Meteo)", fresh.SourceFor(null) == WeatherSettings.AutoSource && fresh.SourceFor(new City("杭州", 30.27, 120.15)) == WeatherSettings.AutoSource);
         var noLocation = SettingsMigrations.Read("""{"Weather":{"UseLocation":false},"WeatherCities":[{"Name":"朝阳区 · 北京市","Latitude":39.9,"Longitude":116.4}],"WeatherSelected":-1}""");
         check("Weather settings: without the current location the first saved city is shown", noLocation.WeatherSelected == 0);
     }

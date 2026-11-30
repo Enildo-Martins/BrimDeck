@@ -32,6 +32,9 @@ public static class RequestGate
         [ChinaDailySupplement.Id] = 600,
         ["openmeteo"] = 1200,
         ["hefeng"] = 1500,
+        // 小米天气与中国天气网的格点实况：不是公开接口，额度没有说明；后台最多每 10 分钟一次，这里只防跑飞。
+        [XiaomiSource.Id] = 1000,
+        [WeatherCnGrid.Id] = 600,
         // 地名搜索与天气取数分通道：冷却互不牵连，额度单独配置，不落到默认 500 次且无月上限的策略。
         [HeFengSource.GeoId] = 500
     };

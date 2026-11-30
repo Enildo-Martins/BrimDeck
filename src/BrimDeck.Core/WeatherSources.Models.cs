@@ -143,6 +143,8 @@ public sealed class DayPoint
     public string? MoonTransit;
     // 日均温（和风 temperatureAvg；Open-Meteo 无）。
     public double? AvgTempC;
+    // 这一天的空气质量指数（小米 forecastDaily.aqi，国标）；其他来源没有时为空。
+    public int? Aqi;
     // 白天云量（和风 daytime.cloudCover）。
     public double? CloudPercent;
     // 夜间分段（和风 nighttime）：夜间天气、湿度、风、降水与云量，白天数据取上方字段。
@@ -173,6 +175,11 @@ public sealed class WeatherPart
     public List<IndexItem>? Indices { get; set; }
     // 城市所在时区（Open-Meteo 的 timezone 字段），用于确定“当地今天”和小时窗口。
     public string? TimeZone { get; set; }
+    // 来源自己的一句话摘要（小米逐小时接口的 desc，中文）；只在界面为中文时填写。
+    public string? Summary { get; set; }
+    // 某个域的数据实际来自哪些服务，与来源自己的名称不同时才写：小米来源的实况在取到中国天气网的格点实况时
+    // 写“中国天气网 + 小米天气”。没有写的域记来源自己的名称。
+    public Dictionary<WeatherDomain, string>? Credits { get; set; }
 }
 
 // Strongly-typed weather model; the only data contract between the data layer and the views. Views never touch JSON.
@@ -201,6 +208,8 @@ public sealed class WeatherSnapshot
     public DayPoint[] Days {get;set;}=[];
     public MinutePoint[] Minutes {get;set;}=[];
     public string MinuteSummary {get;set;}="";
+    // 来源自己的一句话摘要（中文界面时小米天气的逐小时摘要），没有时为空。
+    public string Summary {get;set;}="";
     public WarningItem[] Warnings {get;set;}=[];
     public IndexItem[] Indices {get;set;}=[];
     // 每个数据域实际贡献的来源，例如 Daily → "和风天气 + 中国天气网"；页脚主来源取这里的 Daily/Current。

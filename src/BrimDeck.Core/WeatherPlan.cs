@@ -2,7 +2,7 @@ namespace BrimDeck.Core;
 
 // When the background weather reading reads, by the memory mode (the reader in the app uses these), and what a day of it costs:
 // the requests counted on a simulated clock, not by waiting.
-//   Smooth: every 10 minutes with QWeather, 15 with Open-Meteo; the weather page's whole data kept up to date when the page is on.
+//   Smooth: every 10 minutes with QWeather, 15 with the others (Automatic, Open-Meteo); the weather page's whole data kept up to date when the page is on.
 //   Balanced: every 15 minutes. Saver: every 30. Locating: every hour, every two in the saver mode.
 public static class WeatherPlan
 {
