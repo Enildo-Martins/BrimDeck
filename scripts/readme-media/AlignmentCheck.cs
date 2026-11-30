@@ -24,38 +24,9 @@ internal sealed partial class Renderer
     {
         await Settle();
         stage ??= _stage;
-        stage.UpdateLayout();
-        var picture = new RenderTargetBitmap((int)Math.Ceiling(stage.ActualWidth * scale), (int)Math.Ceiling(stage.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        picture.Render(stage);
-        var bgra = new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
-        int width = bgra.PixelWidth, height = bgra.PixelHeight;
-        var pixels = new byte[width * height * 4];
-        bgra.CopyPixels(pixels, width * 4, 0);
+        var picture = new InkPicture(stage, scale);
         var report = new StringBuilder();
-
-        (double Top, double Bottom, double Left)? Ink(Rect r)
-        {
-            int x0 = Math.Max(0, (int)Math.Round(r.X * scale)), x1 = Math.Min(width, (int)Math.Round(r.Right * scale));
-            int y0 = Math.Max(0, (int)Math.Round((r.Y - 1) * scale)), y1 = Math.Min(height, (int)Math.Round((r.Bottom + 1) * scale));
-            if (x1 <= x0 || y1 <= y0) return null;
-            var count = new Dictionary<int, int>();
-            for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2)
-            {
-                int i = (y * width + x) * 4, key = (pixels[i + 2] >> 3) << 10 | (pixels[i + 1] >> 3) << 5 | pixels[i] >> 3;
-                count[key] = count.GetValueOrDefault(key) + 1;
-            }
-            int back = count.MaxBy(pair => pair.Value).Key;
-            int br = (back >> 10) << 3, bg = ((back >> 5) & 31) << 3, bb = (back & 31) << 3;
-            bool Hit(int x, int y) { int i = (y * width + x) * 4; return Math.Max(Math.Abs(pixels[i + 2] - br), Math.Max(Math.Abs(pixels[i + 1] - bg), Math.Abs(pixels[i] - bb))) > 70; }
-            int top = -1, bottom = -1, left = int.MaxValue;
-            for (int y = y0; y < y1; y++)
-            {
-                int hits = 0, first = -1;
-                for (int x = x0; x < x1; x++) if (Hit(x, y)) { if (first < 0) first = x; if (++hits > 1) break; }
-                if (hits > 1) { if (top < 0) top = y; bottom = y; left = Math.Min(left, first); }
-            }
-            return top < 0 ? null : (top / scale, (bottom + 1) / scale, left / scale);
-        }
+        (double Top, double Bottom, double Left)? Ink(Rect r) => picture.Ink(r);
 
         Rect Bounds(FrameworkElement element) => element.TransformToAncestor(stage).TransformBounds(new Rect(element.RenderSize));
         static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon";
@@ -120,6 +91,51 @@ internal sealed partial class Renderer
         Walk(root, "");
         File.WriteAllText(System.IO.Path.Combine(output, name + "-align.txt"), report.ToString());
         Console.WriteLine(name + "-align");
+    }
+
+    // A picture of a stage drawn at a scale, and where the ink lies in a rectangle of it: the rows of pixels that differ clearly from
+    // the rectangle's most common color give its top and bottom, the first such pixel of any row its left edge (in DIPs).
+    private sealed class InkPicture
+    {
+        private readonly byte[] _pixels;
+        private readonly int _width, _height;
+        private readonly double _scale;
+
+        public InkPicture(FrameworkElement stage, double scale)
+        {
+            stage.UpdateLayout();
+            var picture = new RenderTargetBitmap((int)Math.Ceiling(stage.ActualWidth * scale), (int)Math.Ceiling(stage.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            picture.Render(stage);
+            var bgra = new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0);
+            _width = bgra.PixelWidth; _height = bgra.PixelHeight; _scale = scale;
+            _pixels = new byte[_width * _height * 4];
+            bgra.CopyPixels(_pixels, _width * 4, 0);
+        }
+
+        public (double Top, double Bottom, double Left)? Ink(Rect r)
+        {
+            var pixels = _pixels; int width = _width; double scale = _scale;
+            int x0 = Math.Max(0, (int)Math.Round(r.X * scale)), x1 = Math.Min(width, (int)Math.Round(r.Right * scale));
+            int y0 = Math.Max(0, (int)Math.Round((r.Y - 1) * scale)), y1 = Math.Min(_height, (int)Math.Round((r.Bottom + 1) * scale));
+            if (x1 <= x0 || y1 <= y0) return null;
+            var count = new Dictionary<int, int>();
+            for (int y = y0; y < y1; y += 2) for (int x = x0; x < x1; x += 2)
+            {
+                int i = (y * width + x) * 4, key = (pixels[i + 2] >> 3) << 10 | (pixels[i + 1] >> 3) << 5 | pixels[i] >> 3;
+                count[key] = count.GetValueOrDefault(key) + 1;
+            }
+            int back = count.MaxBy(pair => pair.Value).Key;
+            int br = (back >> 10) << 3, bg = ((back >> 5) & 31) << 3, bb = (back & 31) << 3;
+            bool Hit(int x, int y) { int i = (y * width + x) * 4; return Math.Max(Math.Abs(pixels[i + 2] - br), Math.Max(Math.Abs(pixels[i + 1] - bg), Math.Abs(pixels[i] - bb))) > 70; }
+            int top = -1, bottom = -1, left = int.MaxValue;
+            for (int y = y0; y < y1; y++)
+            {
+                int hits = 0, first = -1;
+                for (int x = x0; x < x1; x++) if (Hit(x, y)) { if (first < 0) first = x; if (++hits > 1) break; }
+                if (hits > 1) { if (top < 0) top = y; bottom = y; left = Math.Min(left, first); }
+            }
+            return top < 0 ? null : (top / scale, (bottom + 1) / scale, left / scale);
+        }
     }
 
     // A summary of every row measured: the shots and rows whose worst part is off by more than half a DIP.

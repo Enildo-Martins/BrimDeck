@@ -58,7 +58,7 @@ static class WeatherPageTests
         var plain = Snapshot();
         string sentence = WeatherSummary.Sentence(plain, Now, TemperatureUnit.Celsius);
         check("Weather summary: no precipitation, the night's low and a cooler day than yesterday",
-            sentence == "24 小时内无降水。夜间降到 7°，比昨天低 3°。");
+            sentence == "24 小时内无降水。夜间降到 7°C，比昨天低 3°C。");
         var clearing = Snapshot(i => new HourPoint { Code = i >= 3 ? 0 : 2, Temperature = 13, RainProb = 0 }, yesterdayHigh: 15);
         check("Weather summary: the sky turning clear is said with its time of day",
             WeatherSummary.Sentence(clearing, Now, TemperatureUnit.Celsius).StartsWith("今天多云，傍晚起转晴。", StringComparison.Ordinal));
@@ -69,7 +69,7 @@ static class WeatherPageTests
         check("Weather summary: a difference under 3 degrees from yesterday is not said",
             !WeatherSummary.Sentence(small, Now, TemperatureUnit.Celsius).Contains("昨天", StringComparison.Ordinal));
         var fahrenheit = WeatherSummary.Sentence(plain, Now, TemperatureUnit.Fahrenheit);
-        check("Weather summary: Fahrenheit converts the low and the difference", fahrenheit.Contains("45°", StringComparison.Ordinal) && fahrenheit.Contains("低 5°", StringComparison.Ordinal));
+        check("Weather summary: Fahrenheit converts the low and the difference", fahrenheit.Contains("45°F", StringComparison.Ordinal) && fahrenheit.Contains("低 5°F", StringComparison.Ordinal));
     }
 
     private static void Rain(Action<string, bool> check)
@@ -95,8 +95,10 @@ static class WeatherPageTests
 
     private static void Text(Action<string, bool> check)
     {
-        check("Degrees round half away from zero and never show -0", WeatherText.Degree(-0.4, TemperatureUnit.Celsius) == "0°" && WeatherText.Degree(-17.5, TemperatureUnit.Celsius) == "-18°");
-        check("Fahrenheit", WeatherText.Degree(13, TemperatureUnit.Fahrenheit) == "55°");
+        check("Degrees round half away from zero, never show -0 and carry their unit", WeatherText.Degree(-0.4, TemperatureUnit.Celsius) == "0°C" && WeatherText.Degree(-17.5, TemperatureUnit.Celsius) == "-18°C");
+        check("Fahrenheit", WeatherText.Degree(13, TemperatureUnit.Fahrenheit) == "55°F" && WeatherText.Figure(13, TemperatureUnit.Fahrenheit) == "55");
+        check("A day's range has one unit", WeatherText.Range(7, 15, TemperatureUnit.Celsius) == "7～15°C" && WeatherText.Range(-12.4, -3, TemperatureUnit.Celsius) == "-12～-3°C"
+            && WeatherText.Range(null, 15, TemperatureUnit.Celsius) == "15°C" && WeatherText.Range(null, null, TemperatureUnit.Celsius) is null);
         check("Wind on the Beaufort scale", WeatherText.Wind(15, null, 45, null, WindUnit.Scale) == "东北 3 级" && WeatherText.Wind(15, null, 45, 4, WindUnit.Scale, wind: true) == "东北风 4 级");
         check("Wind in a speed", WeatherText.Wind(19.3, "W", null, null, WindUnit.Mph) == "西 12 mph");
         check("Pressure and distance follow the temperature unit", WeatherText.Pressure(1019, TemperatureUnit.Fahrenheit) == "30.09 inHg" && WeatherText.Pressure(1021, TemperatureUnit.Celsius) == "1021 hPa"
@@ -116,7 +118,8 @@ static class WeatherPageTests
 
     private static void English(Action<string, bool> check)
     {
-        check("English summary", WeatherSummary.Sentence(Snapshot(yesterdayHigh: 11), Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7° tonight, 4° warmer than yesterday.");
+        check("English summary", WeatherSummary.Sentence(Snapshot(yesterdayHigh: 11), Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
+        check("English range", WeatherText.Range(7.2, 16, TemperatureUnit.Fahrenheit) == "45–61°F");
         check("English hours and clock", WeatherText.Hour(17) == "5 PM" && WeatherText.Hour(0) == "12 AM" && WeatherText.Clock(new DateTime(2026, 1, 1, 7, 2, 0)) == "7:02 AM");
         check("English warning name", WeatherText.WarningName(new WarningItem { Type = "Gale", Level = "yellow" }) == "Yellow warning: Gale");
         check("English wind on the scale", WeatherText.Wind(15, null, 270, null, WindUnit.Scale) == "W force 3");

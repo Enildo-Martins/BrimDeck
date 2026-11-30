@@ -61,9 +61,23 @@ public static class WeatherText
 
     public static double Temperature(double celsius, TemperatureUnit unit) => unit == TemperatureUnit.Fahrenheit ? celsius * 9 / 5 + 32 : celsius;
 
-    // "13°", "-18°"; null where there is no value.
-    public static string? Degree(double? celsius, TemperatureUnit unit)
-        => celsius is { } c && double.IsFinite(c) ? Whole(Temperature(c, unit)).ToString(CultureInfo.InvariantCulture) + "°" : null;
+    // A temperature always carries its unit, "13°C", "-18°C", "55°F": the degree sign alone is an angle's. Two characters, "°" and
+    // "C", not the single "℃". Null where there is no value.
+    public static string? Degree(double? celsius, TemperatureUnit unit) => Figure(celsius, unit) is { } figure ? figure + Unit(unit) : null;
+
+    // The figure alone, "13", for the large temperature that sets its unit apart in smaller type.
+    public static string? Figure(double? celsius, TemperatureUnit unit)
+        => celsius is { } c && double.IsFinite(c) ? Whole(Temperature(c, unit)).ToString(CultureInfo.InvariantCulture) : null;
+
+    public static string Unit(TemperatureUnit unit) => unit == TemperatureUnit.Fahrenheit ? "°F" : "°C";
+
+    // A day's range with one unit, the low first: "7～15°C", "49–61°F"; a single temperature where the source gives only one.
+    public static string? Range(double? lowC, double? highC, TemperatureUnit unit)
+    {
+        if (Figure(lowC, unit) is not { } low) return Degree(highC, unit);
+        if (Figure(highC, unit) is not { } high) return Degree(lowC, unit);
+        return low + Loc.T("～", "–") + high + Unit(unit);
+    }
 
     // Rounded half away from zero, and never "-0".
     public static int Whole(double value) { int whole = (int)Math.Round(value, MidpointRounding.AwayFromZero); return whole == 0 ? 0 : whole; }

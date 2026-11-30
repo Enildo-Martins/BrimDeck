@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -227,7 +228,7 @@ internal sealed partial class Renderer
             var prefs = _settings.Weather.Copy();
             prefs.CompactCity = city; prefs.CompactCondition = condition; prefs.CompactFeelsLike = feels;
             var type = Type.GetType("BrimDeck.CompactWeatherBadge, BrimDeck")!;
-            return (FrameworkElement)type.GetMethod("Build", Program.Any)!.Invoke(null, [Loc.T("五常街道 · 余杭区", "San Francisco · California"), temperature, (double?)12.0, (int?)code, true, prefs, 1.0, Ink("Primary"), Ink("Secondary"), Activator.CreateInstance(Type.GetType("BrimDeck.WeatherInks, BrimDeck")!, Program.Any, null, [look], null)])!;
+            return (FrameworkElement)type.GetMethod("Build", Program.Any)!.Invoke(null, [Loc.T("五常街道 · 余杭区", "San Francisco · California"), temperature, (double?)12.0, (int?)code, true, prefs, 1.0, Ink("Primary"), Ink("Secondary"), Activator.CreateInstance(Type.GetType("BrimDeck.WeatherInks, BrimDeck")!, Program.Any, null, [look], null), 1.0])!;
         }
         shots.Add(("collapsed-default", Badge(false, false, false)));
         shots.Add(("collapsed-place-condition", Badge(true, true, false)));
@@ -253,6 +254,8 @@ internal sealed partial class Renderer
             Console.WriteLine("weather-" + name);
             await Align("weather-" + name, host, host);
         }
+
+        await WeatherBar();
 
         // The alerts as notices of BrimDeck's own on the island, at level 2 (shown once).
         Program.SetProperty(app, "Notices", Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!);
@@ -290,6 +293,81 @@ internal sealed partial class Renderer
             window.Close();
         }
         _settings.Style = CompactStyle.Notch; Refresh();
+    }
+
+    // The island's own collapsed row with the clock and the weather part, on the notch and the capsule, each choice of the part, a
+    // night with the moon and a cold day: the ink of the clock's digits and of each piece of the weather part against the row's
+    // middle line, written to weather-bar-align.txt. App.Exiting keeps the background reading from starting; the part shows an
+    // invented reading (MainWindow.ReadingShown).
+    private async Task WeatherBar()
+    {
+        const double scale = 4;
+        Program.SetProperty(app, "Exiting", true);
+        var saved = (_settings.Style, _settings.NotchWeather, _settings.CapsuleWeather, _settings.NotchClock, _settings.CapsuleClock, _settings.NotchNotices, _settings.CapsuleNotices,
+            _settings.NotchTransfer, _settings.CapsuleTransfer, _settings.NotchAgenda, _settings.CapsuleAgenda, _settings.Weather.Copy());
+        _settings.NotchWeather = true; _settings.CapsuleWeather = true; _settings.NotchClock = true; _settings.CapsuleClock = true;
+        _settings.NotchNotices = false; _settings.CapsuleNotices = false; _settings.NotchTransfer = false; _settings.CapsuleTransfer = false;
+        _settings.NotchAgenda = false; _settings.CapsuleAgenda = false;
+        var readingType = Type.GetType("BrimDeck.WeatherLive+Reading, BrimDeck")!;
+        object Reading(double temperature, int code, bool day) => Activator.CreateInstance(readingType, [Loc.T("五常街道 · 余杭区 · 杭州市", "Mission · San Francisco · California"), temperature, (double?)(temperature - 1), (int?)code, day, DateTimeOffset.UtcNow])!;
+        var report = new StringBuilder();
+        double worst = 0;
+        _deck.SetExpanded(false, true);
+        foreach (var style in new[] { CompactStyle.Capsule, CompactStyle.Notch })
+            foreach (var (name, temperature, code, day, city, condition, feels) in new[]
+            {
+                ("default", 13.0, 2, true, false, false, false), ("night", 8.0, 0, false, false, false, false), ("place-condition", 13.0, 2, true, true, true, false),
+                ("feels", 13.0, 2, true, false, false, true), ("cold", -18.0, 75, true, true, true, false)
+            })
+            {
+                _settings.Style = style;
+                _settings.Weather.CompactCity = city; _settings.Weather.CompactCondition = condition; _settings.Weather.CompactFeelsLike = feels;
+                Program.SetProperty(_deck, "ReadingShown", Reading(temperature, code, day));
+                Refresh(); await Settle(); Refresh(); await Settle();
+                string shot = $"weather-bar-{style.ToString().ToLowerInvariant()}-{name}";
+                await Save(shot, 3);
+                var picture = new InkPicture(_stage, scale);
+                Rect Bounds(FrameworkElement element) => element.TransformToAncestor(_stage).TransformBounds(new Rect(element.RenderSize));
+                FrameworkElement? Find(DependencyObject parent, Func<FrameworkElement, bool> match)
+                {
+                    for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                    {
+                        if (VisualTreeHelper.GetChild(parent, i) is not FrameworkElement child || !child.IsVisible) continue;
+                        if (match(child)) return child;
+                        if (Find(child, match) is { } found) return found;
+                    }
+                    return null;
+                }
+                var clock = Find(_stage, element => element.GetType().Name == "ClockFace");
+                var badge = Find(_stage, element => element is StackPanel { Orientation: Orientation.Horizontal } panel && panel.Children.OfType<FrameworkElement>().Any(child => child.GetType().Name == "WeatherIcon"));
+                if (clock is null || badge is null) { report.AppendLine($"{shot}: the clock or the weather part is not on the row"); continue; }
+                // The row's middle line: the middle of the region the part lies in (MainWindow.CompactRegion).
+                var region = Bounds((FrameworkElement)VisualTreeHelper.GetParent(badge));
+                double line = region.Top + region.Height / 2;
+                report.AppendLine(CultureInfo.InvariantCulture, $"[{shot}] row {region.Top:0.00}..{region.Bottom:0.00} middle {line:0.00}");
+                void Part(string label, FrameworkElement element)
+                {
+                    if (picture.Ink(Bounds(element)) is not { } ink) { report.AppendLine($"   {label,-18} no ink"); return; }
+                    double centre = (ink.Top + ink.Bottom) / 2, off = centre - line;
+                    worst = Math.Max(worst, Math.Abs(off));
+                    report.AppendLine(CultureInfo.InvariantCulture, $"   {label,-18} ink {ink.Top:0.00}..{ink.Bottom:0.00} centre {centre:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}");
+                }
+                Part("clock", clock);
+                foreach (var piece in ((StackPanel)badge).Children.OfType<FrameworkElement>())
+                {
+                    string label = piece.GetType().Name == "WeatherIcon" ? "icon" : Find(piece, element => element is TextBlock) is TextBlock text ? "T:" + new System.Windows.Documents.TextRange(text.ContentStart, text.ContentEnd).Text : piece.GetType().Name;
+                    Part(label, piece);
+                }
+            }
+        report.Insert(0, string.Create(CultureInfo.InvariantCulture, $"The clock and the weather part on the collapsed row: the worst part is {worst:0.00} DIP off the row's middle line.\n"));
+        File.WriteAllText(Path.Combine(output, "weather-bar-align.txt"), report.ToString());
+        Console.WriteLine("weather-bar-align");
+        Program.SetProperty(_deck, "ReadingShown", null);
+        (_settings.Style, _settings.NotchWeather, _settings.CapsuleWeather, _settings.NotchClock, _settings.CapsuleClock, _settings.NotchNotices, _settings.CapsuleNotices,
+            _settings.NotchTransfer, _settings.CapsuleTransfer, _settings.NotchAgenda, _settings.CapsuleAgenda, var weather) = saved;
+        _settings.Weather = weather;
+        Refresh();
+        Program.SetProperty(app, "Exiting", false);
     }
 
     // The settings page laid out as SettingsPage draws it, for the alignment check of its rows.

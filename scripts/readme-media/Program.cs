@@ -1077,6 +1077,14 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _deck.SetExpanded(false, true); Refresh();
         await Settle(); Feed();
         await Save("compact-monitor", scale);
+        // For checking: the temperatures with their unit ("62°C"), the CPU's below its share, the GPU's beside it, a drive's alone.
+        var readings = _settings.CompactReadings;
+        _settings.CompactReadings = [new CompactReading { Item = CompactMonitorItems.Cpu, Figures = [CompactFigures.Usage, CompactFigures.Temperature] },
+            new CompactReading { Item = CompactMonitorItems.Gpu, Figures = [CompactFigures.Usage, CompactFigures.Temperature], FiguresInLine = true },
+            new CompactReading { Item = CompactMonitorItems.Storage, Figures = [CompactFigures.Temperature] }];
+        Refresh(); await Settle(); Feed(); await Settle(); await Task.Delay(400); Feed(); await Settle();
+        await Save("compact-monitor-heat", scale);
+        _settings.CompactReadings = readings;
         _settings.NotchMonitor = false; _settings.NotchMusic = true; Refresh();
         Program.SetProperty(app, "Exiting", false);
         _settings.Animations = true;

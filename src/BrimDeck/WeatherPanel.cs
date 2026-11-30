@@ -84,12 +84,16 @@ public partial class MainWindow
         if (IsVisible && Settings.ShowsWeather(EffectiveStyle)) RenderCompact();
     });
 
+    // A reading the README renderer shows in place of the background one, which it never fetches.
+    internal WeatherLive.Reading? ReadingShown { get; set; }
+
     // The collapsed part: hidden after two hours without a reading, rather than showing an old temperature.
     private FrameworkElement? CompactWeather(double scale)
     {
         if (!Settings.ShowsWeather(EffectiveStyle)) return null;
-        if (_liveWeather is not { Latest: { } reading, Stale: false }) return null;
-        var badge = CompactWeatherBadge.Build(reading.Name, reading.Temperature, reading.Feels, reading.Code, reading.Day, Settings.Weather, scale, Look.Primary, Look.Secondary, new WeatherInks(Look));
+        if ((ReadingShown ?? (_liveWeather is { Latest: { } latest, Stale: false } ? latest : null)) is not { } reading) return null;
+        var badge = CompactWeatherBadge.Build(reading.Name, reading.Temperature, reading.Feels, reading.Code, reading.Day, Settings.Weather, scale, Look.Primary, Look.Secondary, new WeatherInks(Look),
+            System.Windows.Media.VisualTreeHelper.GetDpi(this).DpiScaleX);
         badge.ToolTip = $"{reading.Name} · {reading.At.ToLocalTime():HH:mm}";
         badge.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         badge.Width = Math.Ceiling(badge.DesiredSize.Width);
@@ -141,10 +145,12 @@ public partial class MainWindow
 }
 
 // The collapsed weather part: the icon and the temperature (actual or as it feels); the place's last level and the condition when
-// switched on. The place is in the secondary color.
+// switched on. The place is in the secondary color. Its words stand on the collapsed row's line as the clock's and the other
+// parts' do (CompactLine): the middle of the digits on the row's middle line, the baseline on a whole device pixel; the icon is
+// centred on the same line.
 internal static class CompactWeatherBadge
 {
-    internal static FrameworkElement Build(string name, double temperature, double? feels, int? code, bool day, WeatherSettings weather, double scale, string ink, string secondary, WeatherInks inks)
+    internal static FrameworkElement Build(string name, double temperature, double? feels, int? code, bool day, WeatherSettings weather, double scale, string ink, string secondary, WeatherInks inks, double dpi = 1)
     {
         double height = 16 * scale, gap = 5 * scale;
         var badge = new StackPanel { Orientation = Orientation.Horizontal, Height = height };
@@ -154,8 +160,15 @@ internal static class CompactWeatherBadge
             if (badge.Children.Count > 0) child.Margin = new Thickness(before, 0, 0, 0);
             badge.Children.Add(child);
         }
+        FrameworkElement OnLine(TextBlock text)
+        {
+            CompactLine.Place(text, CompactLine.Baseline(height, text.FontSize, dpi));
+            var line = new Grid { Height = height };
+            line.Children.Add(text);
+            return line;
+        }
         if (weather.CompactCity && City.FirstOf(name) is { Length: > 0 } place)
-            Add(new WeatherInkText(UI.Centered(place, 12 * scale, secondary)) { Height = height }, 0);
+            Add(OnLine(UI.Centered(place, 12 * scale, secondary)), 0);
         Add(new WeatherIcon(WeatherIcons.For(code, day), inks, 15 * scale), gap);
         double shown = weather.CompactFeelsLike ? feels ?? temperature : temperature;
         string figure = WeatherText.Degree(shown, weather.Temperature) ?? "";
@@ -167,7 +180,7 @@ internal static class CompactWeatherBadge
             words.Inlines.Add(new Run(WeatherText.Condition(known, day) + " "));
             words.Inlines.Add(new Run(figure));
         }
-        Add(new WeatherInkText(words) { Height = height }, 4 * scale);
+        Add(OnLine(words), 4 * scale);
         return badge;
     }
 }

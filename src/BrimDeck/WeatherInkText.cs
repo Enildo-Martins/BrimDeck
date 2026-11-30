@@ -14,6 +14,9 @@ internal sealed class WeatherInkText : FrameworkElement
 {
     public TextBlock Text { get; }
     private (string Key, double Top, double Bottom)? _ink;
+    // Where the ink's top goes below the element's top, in place of centring it: the large temperature's unit, level with the top
+    // of the digits.
+    public double? InkTopAt { get; set; }
 
     public WeatherInkText(TextBlock text)
     {
@@ -37,13 +40,13 @@ internal sealed class WeatherInkText : FrameworkElement
     {
         var (top, bottom) = Ink();
         double height = Text.DesiredSize.Height;
-        double y = double.IsFinite(top) ? (size.Height - top - bottom) / 2 : (size.Height - height) / 2;
+        double y = !double.IsFinite(top) ? (size.Height - height) / 2 : InkTopAt is { } at ? at - top : (size.Height - top - bottom) / 2;
         Text.Arrange(new Rect(0, y, size.Width, height));
         return size;
     }
 
     // Where the glyphs' outline starts and ends below the top of the text's line.
-    private (double Top, double Bottom) Ink()
+    public (double Top, double Bottom) Ink()
     {
         string content = Text.Text;
         string key = string.Join('|', content, Text.FontFamily.Source, Text.FontSize, Text.FontWeight, Text.FontStyle);

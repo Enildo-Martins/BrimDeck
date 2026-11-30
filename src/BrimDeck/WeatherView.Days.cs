@@ -13,7 +13,7 @@ namespace BrimDeck;
 // temperature now. The pointer on a day lights its row and writes its wind and air quality beside the title.
 internal sealed partial class WeatherView
 {
-    private const double DayRow = 33, BarWidth = 120;
+    private const double DayRow = 33, BarWidth = 120, TemperatureColumn = 40;
     // Lights a day's row as the pointer does (the README renderer's).
     internal Action<int>? HoverDay { get; private set; }
 
@@ -61,8 +61,8 @@ internal sealed partial class WeatherView
         var grid = new Grid { Height = DayRow };
         void Column(double size) => grid.ColumnDefinitions.Add(new ColumnDefinition { Width = size > 0 ? new GridLength(size) : new GridLength(1, GridUnitType.Star) });
         bool roomy = width >= 400;
-        // weekday, date, icon, weather, chance, low, bar, high, with gaps of 8.
-        foreach (var size in new double[] { 36, 8, 34, 8, 20, 8, 0, 8, 32, 8, 30, 8, roomy ? BarWidth : Math.Max(40, width - 290), 8, 30 }) Column(size);
+        // weekday, date, icon, weather, chance, low, bar, high, with gaps of 8; the temperatures carry their unit ("-18°C").
+        foreach (var size in new double[] { 36, 8, 34, 8, 20, 8, 0, 8, 32, 8, TemperatureColumn, 8, roomy ? BarWidth : Math.Max(40, width - 310), 8, TemperatureColumn }) Column(size);
         void Put(FrameworkElement element, int column) { if (element is not WeatherInkText) element.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(element, column); grid.Children.Add(element); }
         WeatherInkText Right(WeatherInkText text) { text.HorizontalAlignment = HorizontalAlignment.Right; return text; }
         Put(Text(isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek), 12.5, Look.Primary, FontWeights.SemiBold), 0);
@@ -72,7 +72,7 @@ internal sealed partial class WeatherView
         Put(Text(WeatherText.DayCondition(day), 12, Look.Secondary), 6);
         if (day.RainProb is { } chance && chance >= 30) Put(Right(Text(WeatherText.Percent(chance), 11.5, Look.Accent)), 8);
         Put(Right(Text(Degree(day.LowC), 12.5, Look.Secondary)), 10);
-        double barWidth = roomy ? BarWidth : Math.Max(40, width - 290);
+        double barWidth = roomy ? BarWidth : Math.Max(40, width - 310);
         Put(RangeBar(day, isToday ? s.Temperature : null, min, max, barWidth), 12);
         Put(Right(Text(Degree(day.HighC), 12.5, Look.Primary, FontWeights.SemiBold)), 14);
         var face = new Border { Height = DayRow, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(8, 0, 8, 0), Child = grid, Background = Brushes.Transparent };

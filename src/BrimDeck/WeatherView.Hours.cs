@@ -288,8 +288,8 @@ internal sealed partial class WeatherView
                 var dot = new Ellipse { Width = small ? 6 : 6.5, Height = small ? 6 : 6.5, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
                 Add(canvas, dot, X(i) - dot.Width / 2, y - dot.Height / 2);
                 var degree = Words(Degree(value), small ? 11.5 : 12, 16, Past(i) ? Look.Tertiary : Look.Primary);
-                degree.Width = 40; degree.TextAlignment = TextAlignment.Center;
-                Add(canvas, degree, Math.Clamp(X(i) - 20, -8, width - 32), y - 23);
+                degree.Width = 48; degree.TextAlignment = TextAlignment.Center;
+                Add(canvas, degree, Math.Clamp(X(i) - 24, -10, width - 38), y - 23);
             }
             if (hours[i].Hour.Code is { } code)
                 Add(canvas, new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? faded : 1 }, X(i) - icon / 2, 0);
@@ -382,7 +382,7 @@ internal sealed partial class WeatherView
         return geometry;
     }
 
-    // The tip of an hour: "16时  小雨 11°  降水 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
+    // The tip of an hour: "16时  小雨 11°C  降水 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
     private FrameworkElement HourTip(WeatherSnapshot s, HourPoint hour, DateTime time, double? temperature, double room)
     {
         var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };

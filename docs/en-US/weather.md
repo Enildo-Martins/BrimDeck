@@ -7,7 +7,7 @@ The weather page shows the weather of the current location or a saved city: the 
 **Left column: now**
 
 - **Place**: an arrow before the name means the current location. A click opens the city menu with the current location and the saved cities, each with its last temperature; "Manage cities…" opens the weather settings.
-- **Temperature and weather**: the temperature now, the weather, and today's high and low.
+- **Temperature and weather**: the temperature now, the weather, and today's range (such as "45–59°F"). Every temperature carries its unit (°C or °F).
 - **Hints**, only what matters now:
   - Weather warnings, colored by level; several show as "and N more". A click shows the whole text in the right column, where you can page through them; a second click or Back returns.
   - One sentence: whether rain or snow comes within two hours and when it starts and stops; otherwise when precipitation comes within 24 hours, or when the sky clears or clouds over; then tonight's low, and the difference from yesterday when it is 3 degrees or more. QWeather's own words for the next two hours are used as they are.

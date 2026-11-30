@@ -128,12 +128,21 @@ internal sealed partial class WeatherView
     {
         bool outdated = Outdated(s);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Height = line };
-        string figure = Degree(s.Temperature);
-        if (figure.Length == 0) figure = "--";
-        // Three figures or more ("-18°") take a smaller size, so the weather beside them keeps its room.
-        if (figure.TrimEnd('°').Length >= 3 && size > 46) size = 46;
-        var temperature = Text(figure, size, outdated ? Look.Secondary : Look.Primary, FontWeights.SemiBold);
+        string? figure = WeatherText.Figure(s.Temperature, Unit);
+        // Three figures or more ("-18") take a smaller size, so the weather beside them keeps its room.
+        if (figure is { Length: >= 3 } && size > 46) size = 46;
+        string color = outdated ? Look.Secondary : Look.Primary;
+        var temperature = Text(figure ?? "--", size, color, FontWeights.SemiBold);
         row.Children.Add(temperature);
+        // The unit in type 0.4 times the digits' size, its top level with theirs.
+        if (figure is not null)
+        {
+            var (top, bottom) = temperature.Ink();
+            var unit = Text(WeatherText.Unit(Unit), size * .4, color, FontWeights.SemiBold);
+            if (double.IsFinite(top)) unit.InkTopAt = (line - top - bottom) / 2 + top;
+            unit.Margin = new Thickness(2, 0, 0, 0);
+            row.Children.Add(unit);
+        }
         var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(gap, 0, 0, 0) };
         if (s.WeatherCode is { } code)
         {
@@ -147,11 +156,9 @@ internal sealed partial class WeatherView
         int today = TodayIndex(s, now);
         if (today >= 0 && (s.Days[today].HighC is not null || s.Days[today].LowC is not null))
         {
+            // Today's range with one unit, "7～15°C".
             var day = s.Days[today];
-            var parts = new List<string>();
-            if (day.HighC is { } high) parts.Add(Loc.T("最高 ", "High ") + Degree(high));
-            if (day.LowC is { } low) parts.Add(Loc.T("最低 ", "Low ") + Degree(low));
-            var range = Words(string.Join(" · ", parts), 12, 18, Look.Secondary);
+            var range = Words(WeatherText.Range(day.LowC, day.HighC, Unit) ?? "", 12, 18, Look.Secondary);
             range.Margin = new Thickness(0, 2, 0, 0);
             right.Children.Add(range);
         }

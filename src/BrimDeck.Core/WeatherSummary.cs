@@ -170,8 +170,8 @@ public static class WeatherSummary
         if (today < 1 || s.Days[today].HighC is not { } high || s.Days[today - 1].HighC is not { } before) return null;
         int difference = WeatherText.Whole(high) - WeatherText.Whole(before);
         if (Math.Abs(difference) < 3) return null;
-        int shown = Math.Abs(WeatherText.Difference(difference, unit));
-        return difference > 0 ? Loc.T($"比昨天高 {shown}°", $"{shown}° warmer than yesterday") : Loc.T($"比昨天低 {shown}°", $"{shown}° cooler than yesterday");
+        string shown = Math.Abs(WeatherText.Difference(difference, unit)).ToString(System.Globalization.CultureInfo.InvariantCulture) + WeatherText.Unit(unit);
+        return difference > 0 ? Loc.T($"比昨天高 {shown}", $"{shown} warmer than yesterday") : Loc.T($"比昨天低 {shown}", $"{shown} cooler than yesterday");
     }
 
     // A time of day in words, with "明天" when it is tomorrow: 凌晨, 早晨, 上午, 中午, 下午, 傍晚, 夜间.
