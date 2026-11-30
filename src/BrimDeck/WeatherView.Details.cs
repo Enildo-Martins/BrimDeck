@@ -14,7 +14,7 @@ internal sealed partial class WeatherView
 {
     private const double DetailRow = 22, ColumnGap = 18;
 
-    private sealed record Group(string Title, string? Note, List<FrameworkElement> Rows, double Height);
+    private sealed record Group(FrameworkElement Head, List<FrameworkElement> Rows, double Height);
 
     private FrameworkElement Details(WeatherSnapshot s, double width, double height)
     {
@@ -22,18 +22,28 @@ internal sealed partial class WeatherView
         var sun = DetailsSun(s);
         var air = DetailsAir(s);
         var indices = DetailsIndices(s);
-        var columns = new List<List<Group>>();
-        if (now is not null) columns.Add([now]);
-        if (air is not null) columns.Add([air]);
-        if (indices is not null) columns.Add([indices]);
-        if (sun is not null)
+        var groups = new[] { now, air, indices }.OfType<Group>().ToList();
+        if (groups.Count == 0 && sun is null) return Words(Loc.T("来源没有提供详情。", "The source gives no details."), 12, 18, Look.Tertiary);
+        // A group's narrowest width: its widest row, name and value side by side, or its heading.
+        static double Need(Group group) => group.Rows.Prepend(group.Head).Max(row => { row.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); return row.DesiredSize.Width; });
+        // The most columns (one for each group) in which every name and value fits whole: where they do not, two groups share a
+        // column (the pair that leaves the shorter column), then all share one, and the column scrolls.
+        List<List<Group>> columns = [];
+        for (int count = Math.Max(1, groups.Count); count >= 1; count--)
         {
-            // Under the current conditions where both fit, else in the column with the most room left.
-            if (columns.Count > 0 && columns[0][0] == now && now.Height + 10 + sun.Height <= height) columns[0].Add(sun);
-            else if (columns.Count == 0) columns.Add([sun]);
-            else columns.OrderBy(column => column.Sum(group => group.Height)).First().Add(sun);
+            columns = count == groups.Count ? [.. groups.Select(group => new List<Group> { group })]
+                : count == 1 ? [[.. groups]]
+                : new[] { new List<List<Group>> { groups.Take(1).ToList(), groups.Skip(1).ToList() }, [groups.Take(2).ToList(), groups.Skip(2).ToList()] }
+                    .MinBy(split => split.Max(column => column.Sum(group => group.Height)))!;
+            if (sun is not null)
+            {
+                // Under the current conditions where both fit, else in the column with the most room left.
+                if (columns[0].Count > 0 && columns[0][0] == now && now.Height + 10 + sun.Height <= height) columns[0].Insert(1, sun);
+                else columns.OrderBy(column => column.Sum(group => group.Height)).First().Add(sun);
+            }
+            double each = (width - (columns.Count - 1) * (2 * ColumnGap + 1)) / columns.Count;
+            if (count == 1 || columns.All(column => column.Max(Need) <= each)) break;
         }
-        if (columns.Count == 0) return Words(Loc.T("来源没有提供详情。", "The source gives no details."), 12, 18, Look.Tertiary);
         var grid = new Grid { ClipToBounds = true };
         for (int i = 0; i < columns.Count; i++)
         {
@@ -42,7 +52,8 @@ internal sealed partial class WeatherView
             for (int g = 0; g < columns[i].Count; g++)
             {
                 var group = columns[i][g];
-                stack.Children.Add(GroupHead(group.Title, group.Note, g > 0));
+                if (g > 0) group.Head.Margin = new Thickness(0, 10, 0, 0);
+                stack.Children.Add(group.Head);
                 foreach (var row in group.Rows) stack.Children.Add(row);
             }
             var cell = new Border { Child = stack };
@@ -57,12 +68,11 @@ internal sealed partial class WeatherView
         return scroll;
     }
 
-    private FrameworkElement GroupHead(string title, string? note, bool next)
+    private FrameworkElement GroupHead(string title, string? note = null)
     {
         var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 22, TextTrimming = TextTrimming.CharacterEllipsis };
         line.Inlines.Add(new System.Windows.Documents.Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(Look.Secondary) });
         if (note is not null) line.Inlines.Add(new System.Windows.Documents.Run(" " + note) { Foreground = UI.Brush(Look.Tertiary) });
-        if (next) line.Margin = new Thickness(0, 10, 0, 0);
         return line;
     }
 
@@ -98,7 +108,7 @@ internal sealed partial class WeatherView
         if (WeatherText.Distance(c.VisibilityKm, unit) is { } visibility) rows.Add(Row(Loc.T("能见度", "Visibility"), visibility));
         if (c.CloudPercent is { } cloud) rows.Add(Row(Loc.T("云量", "Cloud cover"), WeatherText.Percent(cloud)));
         if (WeatherText.Uv(c.Uv) is { } uv) rows.Add(Row(Loc.T("紫外线", "UV index"), uv));
-        return rows.Count == 0 ? null : new Group(Loc.T("实况", "Now"), null, rows, GroupHeight(rows.Count));
+        return rows.Count == 0 ? null : new Group(GroupHead(Loc.T("实况", "Now")), rows, GroupHeight(rows.Count));
     }
 
     private Group? DetailsSun(WeatherSnapshot s)
@@ -111,7 +121,7 @@ internal sealed partial class WeatherView
             rows.Add(Row(Loc.T("日出日落", "Sunrise and sunset"), WeatherText.Clock(rise) + " – " + WeatherText.Clock(set)));
         string moon = !string.IsNullOrWhiteSpace(day?.MoonPhase) ? day!.MoonPhase!.Trim() : WeatherText.MoonPhase(DateOnly.FromDateTime(now.DateTime));
         rows.Add(Row(Loc.T("月相", "Moon"), moon));
-        return new Group(Loc.T("日月", "Sun and moon"), null, rows, GroupHeight(rows.Count));
+        return new Group(GroupHead(Loc.T("日月", "Sun and moon")), rows, GroupHeight(rows.Count));
     }
 
     private Group? DetailsAir(WeatherSnapshot s)
@@ -136,7 +146,7 @@ internal sealed partial class WeatherView
         Add(Loc.T("二氧化氮", "Nitrogen dioxide"), "no2");
         Add(Loc.T("二氧化硫", "Sulfur dioxide"), "so2");
         Add(Loc.T("一氧化碳", "Carbon monoxide"), "co", format: "0.0");
-        return new Group(Loc.T("空气质量", "Air quality"), WeatherText.AirStandard(air.Standard), rows, DetailRow + 26 + 16 + (rows.Count - 2) * DetailRow);
+        return new Group(GroupHead(Loc.T("空气质量", "Air quality"), WeatherText.AirStandard(air.Standard)), rows, DetailRow + 26 + 16 + (rows.Count - 2) * DetailRow);
     }
 
     // The six bands, a sixth of the width each, and a dot at the index: within a band by its share of the band's range.
@@ -172,6 +182,6 @@ internal sealed partial class WeatherView
             if (level.Length == 0) continue;
             rows.Add(Row(name, level, index.Text));
         }
-        return rows.Count == 0 ? null : new Group(Loc.T("生活指数", "Indices"), null, rows, GroupHeight(rows.Count));
+        return rows.Count == 0 ? null : new Group(GroupHead(Loc.T("生活指数", "Indices")), rows, GroupHeight(rows.Count));
     }
 }

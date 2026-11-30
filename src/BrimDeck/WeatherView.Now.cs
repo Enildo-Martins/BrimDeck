@@ -342,12 +342,21 @@ internal sealed partial class WeatherView
             stack.Children.Add(shown);
             items.Add(stack);
         }
+        // The four values stand on one baseline, the figures' outline centred in a line 18 high (as the air quality's dot is):
+        // each is placed by the outline of the figures 0-9, not by its own words ("东北 3 级" reaches higher than "58%").
+        WeatherInkText Figures(string text)
+        {
+            var shown = Text(text, 13, value, FontWeights.SemiBold);
+            shown.InkOf = "0123456789";
+            shown.Height = 18;
+            // Proportional figures, as InkLeft measures them: a tabular "1" stands further in.
+            Typography.SetNumeralAlignment(shown.Text, FontNumeralAlignment.Normal);
+            return shown;
+        }
         // The value lines up with the name above it by their ink's left edges.
         FrameworkElement Value(string text, string name)
         {
-            var shown = Words(text, 13, 18, value, FontWeights.SemiBold);
-            // Proportional figures, as InkLeft measures them: a tabular "1" stands further in.
-            Typography.SetNumeralAlignment(shown, FontNumeralAlignment.Normal);
+            var shown = Figures(text);
             shown.Margin = new Thickness(InkLeft(name, 11) - InkLeft(text, 13, FontWeights.SemiBold), 0, 0, 0);
             return shown;
         }
@@ -358,10 +367,10 @@ internal sealed partial class WeatherView
         WeatherInkText? air = null;
         if (s.Aqi is { } aqi)
         {
-            // The dot and the figure centred on one line, the dot's left edge under the name's ink.
+            // The dot centred on the figures, its left edge under the name's ink.
             var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 18, Margin = new Thickness(InkLeft(airName, 11), 0, 0, 0) };
             row.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(AirColor(aqi)), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 4, 0) });
-            row.Children.Add(air = Text(aqi + " " + WeatherText.AirLevel(aqi), 13, value, FontWeights.SemiBold));
+            row.Children.Add(air = Figures(aqi + " " + WeatherText.AirLevel(aqi)));
             Add(airName, row);
         }
         if (items.Count == 0) return null;

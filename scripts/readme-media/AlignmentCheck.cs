@@ -45,8 +45,25 @@ internal sealed partial class Renderer
             _ when child.GetType().Name is "InkCentredText" or "WeatherInkText" && VisualTreeHelper.GetChildrenCount(child) > 0 && VisualTreeHelper.GetChild(child, 0) is TextBlock inner => "T:" + Cut(inner.Text),
             _ => child.GetType().Name
         };
+        static TextBlock? FirstText(DependencyObject element)
+        {
+            if (element is TextBlock text) return text;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                if (FirstText(VisualTreeHelper.GetChild(element, i)) is { } found) return found;
+            return null;
+        }
         static string Cut(string text) => text.Length > 10 ? text[..10] : text;
         static bool Local(FrameworkElement element) => element.ReadLocalValue(FrameworkElement.HeightProperty) != DependencyProperty.UnsetValue && element.ActualHeight <= 60;
+        // Words placed by an outline other than their own (InkOf: a switch's words by all of them together, a reading's value by
+        // the figures 0-9): the centre of that outline where the text lies, from the text's own measure; their own pixels would
+        // give each word's centre instead.
+        double? Shaped(FrameworkElement element)
+        {
+            var text = FirstText(element);
+            if (text is null || VisualTreeHelper.GetParent(text) is not FrameworkElement host || host.GetType().Name != "WeatherInkText" || host.GetType().GetProperty("InkOf")!.GetValue(host) is null) return null;
+            var (top, bottom) = ((double, double))host.GetType().GetMethod("Ink")!.Invoke(host, null)!;
+            return text.TransformToAncestor(stage).Transform(new Point(0, (top + bottom) / 2)).Y;
+        }
         int index = 0;
 
         void Walk(DependencyObject parent, string path)
@@ -76,7 +93,13 @@ internal sealed partial class Renderer
                 // Kept off the box's own border (a tip's 1 DIP line), which the widened rectangle would reach.
                 var inner = Bounds(word);
                 if (((Border)panel).BorderThickness.Top > 0) inner = new Rect(inner.X, inner.Y + 2, inner.Width, Math.Max(0, inner.Height - 4));
-                if (Ink(inner) is { } inkOne)
+                if (Shaped(word) is { } outline)
+                {
+                    double off = outline - middle;
+                    report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} shared outline centre {outline:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");
+                    _alignment.Add((name, $"box #{index}", Math.Abs(off)));
+                }
+                else if (Ink(inner) is { } inkOne)
                 {
                     double c = (inkOne.Top + inkOne.Bottom) / 2, off = c - middle;
                     report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} ink {inkOne.Top:0.00}..{inkOne.Bottom:0.00} centre {c:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");
@@ -96,6 +119,21 @@ internal sealed partial class Renderer
                 }
                 return;
             }
+            if (panel is Grid { ColumnDefinitions.Count: >= 3 } && kids.Count >= 2 && kids.All(kid => kid is StackPanel { Orientation: Orientation.Vertical, Children.Count: 2 }))
+            {
+                // The readings' values (feels like, humidity, wind, air) on one baseline: each against the first.
+                var values = kids.Select(kid => FirstText(((StackPanel)kid).Children[1])).Where(text => text is not null).Select(text => (Label: Label(text!), Baseline: Baseline(text!))).ToList();
+                report.AppendLine(CultureInfo.InvariantCulture, $"[values #{++index}] baseline of {values[0].Label} {values[0].Baseline:0.00}");
+                double worstValue = 0;
+                foreach (var (label, baseline) in values.Skip(1))
+                {
+                    double gap = baseline - values[0].Baseline;
+                    worstValue = Math.Max(worstValue, Math.Abs(gap));
+                    report.AppendLine(CultureInfo.InvariantCulture, $"   {label,-16} baseline {baseline:0.00}  off {(gap >= 0 ? "+" : "")}{gap:0.00}{(Math.Abs(gap) > .5 ? "  !" : "")}");
+                }
+                _alignment.Add((name, $"values #{index}", worstValue));
+                return;
+            }
             if (!row || kids.Count < 2 || !kids.All(Leaf)) return;
             var box = panel;
             if (!Local(box) && box.Parent is FrameworkElement up && Local(up)) box = up;
@@ -104,8 +142,23 @@ internal sealed partial class Renderer
             double centre = area.Top + area.Height / 2;
             report.AppendLine(CultureInfo.InvariantCulture, $"[row #{++index} {panel.GetType().Name} in {box.GetType().Name}] box {area.Top:0.00}..{area.Bottom:0.00} centre {centre:0.00}");
             double worst = 0;
+            // Words sharing an outline share a baseline: each against the first.
+            var shared = kids.Where(kid => Shaped(kid) is not null).Select(kid => Baseline(FirstText(kid)!)).ToList();
+            if (shared.Count > 1)
+            {
+                double spread = shared.Max() - shared.Min();
+                worst = Math.Max(worst, spread);
+                report.AppendLine(CultureInfo.InvariantCulture, $"   baselines {string.Join(" ", shared.Select(b => b.ToString("0.00", CultureInfo.InvariantCulture)))}  spread {spread:0.00}{(spread > .5 ? "  !" : "")}");
+            }
             foreach (var kid in kids)
             {
+                if (Shaped(kid) is { } outline)
+                {
+                    double gap = outline - centre;
+                    worst = Math.Max(worst, Math.Abs(gap));
+                    report.AppendLine(CultureInfo.InvariantCulture, $"   {Label(FirstText(kid)!),-16} shared outline centre {outline:0.00}  off {(gap >= 0 ? "+" : "")}{gap:0.00}{(Math.Abs(gap) > .5 ? "  !" : "")}");
+                    continue;
+                }
                 // Words set on another's baseline (two sizes on one line, 10.3): their baseline against that one's.
                 if (kid.GetType().Name == "WeatherInkText" && kid.GetType().GetProperty("BaselineWith")!.GetValue(kid) is FrameworkElement reference)
                 {

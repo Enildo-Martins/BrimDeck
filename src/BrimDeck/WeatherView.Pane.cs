@@ -80,13 +80,30 @@ internal sealed partial class WeatherView
         head.Children.Add(words);
         var switches = Switches();
         Grid.SetColumn(switches, 1); head.Children.Add(switches);
-        // A narrow column gives up the note before the arrows and "现在" would run under the switch.
+        // A narrow column gives up, one after another until the rest fits beside the switch, the note, "现在", then the arrows; the
+        // title is cut at its own column's edge, never run under the switch.
+        words.ClipToBounds = true;
+        var givenUp = new List<UIElement> { noted };
+        if (tools is Panel { Children.Count: > 0 } panel)
+        {
+            var parts = panel.Children.Cast<UIElement>().ToList();
+            givenUp.Add(parts[^1]);
+            givenUp.AddRange(parts.Take(parts.Count - 1));
+        }
         head.SizeChanged += (_, e) =>
         {
-            noted.Visibility = Visibility.Visible;
-            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            foreach (var part in givenUp) part.Visibility = Visibility.Visible;
             switches.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            if (words.DesiredSize.Width + 8 + switches.DesiredSize.Width > e.NewSize.Width) noted.Visibility = Visibility.Collapsed;
+            bool Fits()
+            {
+                words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                return words.DesiredSize.Width + 8 + switches.DesiredSize.Width <= e.NewSize.Width;
+            }
+            foreach (var part in givenUp)
+            {
+                if (Fits()) break;
+                part.Visibility = Visibility.Collapsed;
+            }
         };
         return head;
     }
@@ -102,8 +119,9 @@ internal sealed partial class WeatherView
         foreach (var (pane, name) in panes)
         {
             bool on = pane == Prefs.Pane;
-            // Each word centred in its button by its own outline (each button is a row of its own, 10.1).
+            // The three words on one baseline: each placed by the outline of all three together, centred in its button.
             var words = Text(name, 12, on ? Look.Primary : Look.Secondary);
+            words.InkOf = string.Concat(names);
             var chosen = pane;
             var button = AgendaDraw.Segment(Look, words, name, on, () => SetPane(chosen), bright => words.Text.Foreground = UI.Brush(bright ? Look.Primary : Look.Secondary),
                 SwitchHeight, new Thickness(10, 0, 10, 0));
