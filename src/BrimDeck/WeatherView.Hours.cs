@@ -415,7 +415,9 @@ internal sealed partial class WeatherView
             {
                 // 14 in the symbol's own square, so both horizons lie at one height.
                 var shape = new Path { Data = Geometry.Parse(glyph), Fill = UI.Brush(ink), RenderTransform = new TranslateTransform(0, 960) };
-                var mark = new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { shape } }, VerticalAlignment = VerticalAlignment.Center };
+                // Placed by its square, not its ink (the alignment check knows it by the tag): the sunset's ink lies lower than the
+                // sunrise's, on the same horizon.
+                var mark = new Viewbox { Width = 14, Height = 14, Child = new Canvas { Width = 960, Height = 960, Children = { shape } }, VerticalAlignment = VerticalAlignment.Center, Tag = "horizon" };
                 mark.Margin = new Thickness(0, 0, 4, 0);
                 row.Children.Add(mark);
                 row.Children.Add(Text(words, 11, Look.Secondary));

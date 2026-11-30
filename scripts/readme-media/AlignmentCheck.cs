@@ -20,8 +20,10 @@ internal sealed partial class Renderer
 {
     private readonly List<(string Shot, string Row, double Worst)> _alignment = [];
 
-    private async Task Align(string name, FrameworkElement root, FrameworkElement? stage = null, double scale = 4)
+    // summary: false keeps the shot out of weather-alignment.txt (a page measured for comparison only).
+    private async Task Align(string name, FrameworkElement root, FrameworkElement? stage = null, double scale = 4, bool summary = true)
     {
+        var measured = new List<(string Shot, string Row, double Worst)>();
         await Settle();
         stage ??= _stage;
         var picture = new InkPicture(stage, scale);
@@ -37,13 +39,28 @@ internal sealed partial class Renderer
         }
         // A part of a row: words, an icon, a button, a drawn bar (Canvas, the days' range), a menu row's check or header
         // (ContentPresenter).
-        static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or Canvas or ContentPresenter or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon";
+        static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or Canvas or ContentPresenter or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon" || SubRow(child) is not null;
+        static List<FrameworkElement> Shown(DependencyObject parent)
+        {
+            var list = new List<FrameworkElement>();
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                if (VisualTreeHelper.GetChild(parent, i) is FrameworkElement kid && kid.Visibility == Visibility.Visible && kid.ActualWidth > 0 && kid.ActualHeight > 0) list.Add(kid);
+            return list;
+        }
+        // A row within a row (a menu row's pin, name and parent's name; a title with its note and arrows): its parts, two or more
+        // and all leaves, are measured as a row of their own.
+        static List<FrameworkElement>? SubRow(DependencyObject child)
+        {
+            if (child is not (StackPanel { Orientation: Orientation.Horizontal } or Grid { RowDefinitions.Count: <= 1, ColumnDefinitions.Count: >= 2 })) return null;
+            var parts = Shown(child);
+            return parts.Count >= 2 && parts.All(Leaf) ? parts : null;
+        }
         static string Label(DependencyObject child) => child switch
         {
             TextBlock text => "T:" + Cut(new System.Windows.Documents.TextRange(text.ContentStart, text.ContentEnd).Text),
             FrameworkElement { Name: "InkCentredText" } => "T",
             _ when child.GetType().Name is "InkCentredText" or "WeatherInkText" && VisualTreeHelper.GetChildrenCount(child) > 0 && VisualTreeHelper.GetChild(child, 0) is TextBlock inner => "T:" + Cut(inner.Text),
-            _ => child.GetType().Name
+            _ => child.GetType().Name + (FirstText(child) is { } inner ? "(" + Cut(inner.Text) + ")" : "")
         };
         static TextBlock? FirstText(DependencyObject element)
         {
@@ -63,6 +80,19 @@ internal sealed partial class Renderer
             if (text is null || VisualTreeHelper.GetParent(text) is not FrameworkElement host || host.GetType().Name != "WeatherInkText" || host.GetType().GetProperty("InkOf")!.GetValue(host) is null) return null;
             var (top, bottom) = ((double, double))host.GetType().GetMethod("Ink")!.Invoke(host, null)!;
             return text.TransformToAncestor(stage).Transform(new Point(0, (top + bottom) / 2)).Y;
+        }
+        // A row that the scroll area it lies in cuts or fades at its edges (the 16 DIP fade at the foot, FadeFoot) is drawn only in
+        // part: its ink says nothing of its alignment.
+        string? Edge(FrameworkElement box)
+        {
+            for (var up = VisualTreeHelper.GetParent(box); up is not null; up = VisualTreeHelper.GetParent(up))
+            {
+                if (up is not ScrollViewer scroll) continue;
+                var view = Bounds(scroll); var area = Bounds(box);
+                double foot = view.Bottom - (scroll.OpacityMask is null ? 0 : 16);
+                return area.Top < view.Top - .01 || area.Bottom > foot + .01 ? $"cut or faded at the scroll's edge ({view.Top:0.00}..{foot:0.00})" : null;
+            }
+            return null;
         }
         int index = 0;
 
@@ -93,17 +123,18 @@ internal sealed partial class Renderer
                 // Kept off the box's own border (a tip's 1 DIP line), which the widened rectangle would reach.
                 var inner = Bounds(word);
                 if (((Border)panel).BorderThickness.Top > 0) inner = new Rect(inner.X, inner.Y + 2, inner.Width, Math.Max(0, inner.Height - 4));
+                if (Edge(panel) is { } edge) { report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} {edge}: not measured"); return; }
                 if (Shaped(word) is { } outline)
                 {
                     double off = outline - middle;
                     report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} shared outline centre {outline:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");
-                    _alignment.Add((name, $"box #{index}", Math.Abs(off)));
+                    measured.Add((name, $"box #{index}", Math.Abs(off)));
                 }
                 else if (Ink(inner) is { } inkOne)
                 {
                     double c = (inkOne.Top + inkOne.Bottom) / 2, off = c - middle;
                     report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} ink {inkOne.Top:0.00}..{inkOne.Bottom:0.00} centre {c:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");
-                    _alignment.Add((name, $"box #{index}", Math.Abs(off)));
+                    measured.Add((name, $"box #{index}", Math.Abs(off)));
                 }
                 return;
             }
@@ -115,7 +146,7 @@ internal sealed partial class Renderer
                 {
                     double off = value.Left - top.Left;
                     report.AppendLine(CultureInfo.InvariantCulture, $"[reading #{++index}] {Label(kids[0])} left {top.Left:0.00} / value left {value.Left:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}");
-                    _alignment.Add((name, $"reading #{index}", Math.Abs(off)));
+                    measured.Add((name, $"reading #{index}", Math.Abs(off)));
                 }
                 return;
             }
@@ -131,7 +162,7 @@ internal sealed partial class Renderer
                     worstValue = Math.Max(worstValue, Math.Abs(gap));
                     report.AppendLine(CultureInfo.InvariantCulture, $"   {label,-16} baseline {baseline:0.00}  off {(gap >= 0 ? "+" : "")}{gap:0.00}{(Math.Abs(gap) > .5 ? "  !" : "")}");
                 }
-                _alignment.Add((name, $"values #{index}", worstValue));
+                measured.Add((name, $"values #{index}", worstValue));
                 return;
             }
             if (!row || kids.Count < 2 || !kids.All(Leaf)) return;
@@ -139,6 +170,7 @@ internal sealed partial class Renderer
             if (!Local(box) && box.Parent is FrameworkElement up && Local(up)) box = up;
             else if (!Local(box) && VisualTreeHelper.GetParent(box) is FrameworkElement visual && Local(visual)) box = visual;
             var area = Bounds(box);
+            if (Edge(box) is { } cut) { report.AppendLine(CultureInfo.InvariantCulture, $"[row #{++index} {panel.GetType().Name}] box {area.Top:0.00}..{area.Bottom:0.00} {cut}: not measured"); return; }
             double centre = area.Top + area.Height / 2;
             report.AppendLine(CultureInfo.InvariantCulture, $"[row #{++index} {panel.GetType().Name} in {box.GetType().Name}] box {area.Top:0.00}..{area.Bottom:0.00} centre {centre:0.00}");
             double worst = 0;
@@ -167,15 +199,28 @@ internal sealed partial class Renderer
                     report.AppendLine(CultureInfo.InvariantCulture, $"   {Label(kid),-16} baseline {Baseline(kid):0.00} on {Label(reference)}'s {Baseline(reference):0.00}  off {(gap >= 0 ? "+" : "")}{gap:0.00}{(Math.Abs(gap) > .5 ? "  !" : "")}");
                     continue;
                 }
-                if (Ink(Bounds(kid)) is not { } ink) { report.AppendLine($"   {Label(kid),-16} no ink"); continue; }
+                // The sunrise and sunset marks stand in their square, on one horizon (WeatherView.Hours): not by their ink.
+                if (kid is Viewbox { Tag: "horizon" })
+                {
+                    if (Ink(Bounds(kid)) is { } sun) report.AppendLine(CultureInfo.InvariantCulture, $"   {Label(kid),-16} ink {sun.Top:0.00}..{sun.Bottom:0.00}  placed by its square on the horizon: not counted");
+                    continue;
+                }
+                if (SubRow(kid) is not null) { report.AppendLine($"   {Label(kid),-16} its parts measured as a row of their own"); continue; }
+                // A block of a figure with lines beside it (the narrow page's temperature, weather and range): placed by its figure;
+                // the lines beside it are centred by their box, whatever the icon's own outline.
+                var measuredPart = kid is StackPanel { Orientation: Orientation.Horizontal } block && Shown(block) is { Count: > 0 } blockParts && !blockParts.All(Leaf) ? blockParts[0] : kid;
+                if (!ReferenceEquals(measuredPart, kid)) report.AppendLine($"   {Label(kid),-16} by its figure:");
+                if (Ink(Bounds(measuredPart)) is not { } ink) { report.AppendLine($"   {Label(kid),-16} no ink"); continue; }
                 double c = (ink.Top + ink.Bottom) / 2, off = c - centre;
                 worst = Math.Max(worst, Math.Abs(off));
                 report.AppendLine(CultureInfo.InvariantCulture, $"   {Label(kid),-16} ink {ink.Top:0.00}..{ink.Bottom:0.00} centre {c:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}");
             }
-            _alignment.Add((name, $"row #{index}", worst));
+            measured.Add((name, $"row #{index}", worst));
         }
 
         Walk(root, "");
+        if (summary) _alignment.AddRange(measured);
+        else report.Insert(0, $"Measured for comparison, not in the summary: {measured.Count(entry => entry.Worst > .5)} of {measured.Count} rows more than 0.5 DIP off.{Environment.NewLine}");
         File.WriteAllText(System.IO.Path.Combine(output, name + "-align.txt"), report.ToString());
         Console.WriteLine(name + "-align");
     }
@@ -215,9 +260,19 @@ internal sealed partial class Renderer
             int br = (back >> 10) << 3, bg = ((back >> 5) & 31) << 3, bb = (back & 31) << 3;
             bool Hit(int x, int y) { int i = (y * width + x) * 4; return Math.Max(Math.Abs(pixels[i + 2] - br), Math.Max(Math.Abs(pixels[i + 1] - bg), Math.Abs(pixels[i] - bb))) > 70; }
             int top = -1, bottom = -1, left = int.MaxValue;
+            // The rectangle itself, without the DIP added above and below to catch ink that reaches past it.
+            int inside0 = Math.Max(0, (int)Math.Round(r.Y * scale)), inside1 = Math.Min(_height, (int)Math.Round(r.Bottom * scale));
             for (int y = y0; y < y1; y++)
             {
                 int hits = 0, first = -1;
+                // Past the rectangle, a line of pixels nearly all unlike the background is the edge of a fill the word sits on (a
+                // warning row's tint), not ink.
+                if (y < inside0 || y >= inside1)
+                {
+                    int all = 0;
+                    for (int x = x0; x < x1; x++) if (Hit(x, y)) all++;
+                    if (all > .9 * (x1 - x0)) continue;
+                }
                 for (int x = x0; x < x1; x++) if (Hit(x, y)) { if (first < 0) first = x; if (++hits > 1) break; }
                 if (hits > 1) { if (top < 0) top = y; bottom = y; left = Math.Min(left, first); }
             }

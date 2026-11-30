@@ -93,6 +93,31 @@ internal sealed partial class Renderer
         past.Hours = [.. past.Hours.Select(hour => { hour.Time = Hour(DateTime.Parse(hour.Time, CultureInfo.InvariantCulture).AddHours(-38)); return hour; }).Where(hour => string.CompareOrdinal(hour.Time, "2026-11-25T14:00") < 0)];
         past.Earlier = [];
         await Shot("w15-past-hours", past);
+        // Half way through a drag of the chart half its width towards yesterday: the hours, icons, figures and marks that slide in
+        // come with the curve. A picture only: a strip caught moving is not measured for alignment.
+        _settings.Weather.Pane = WeatherPane.Hours;
+        Present(Main());
+        await Settle();
+        {
+            var view = View()!;
+            System.Windows.Controls.Canvas? Chart(DependencyObject parent)
+            {
+                for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+                {
+                    var child = VisualTreeHelper.GetChild(parent, i);
+                    if (child is System.Windows.Controls.Canvas canvas && System.Windows.Automation.AutomationProperties.GetName(canvas) == Loc.T("逐小时的气温与降水概率", "Hourly temperature and chance of precipitation")) return canvas;
+                    if (Chart(child) is { } found) return found;
+                }
+                return null;
+            }
+            var chart = Chart((DependencyObject)view)!;
+            chart.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+            var drag = Program.Field(view, "_drag")!;
+            ((Action<double>)drag.GetType().GetField("Item2")!.GetValue(drag)!)(chart.ActualWidth / 2);
+        }
+        await Settle();
+        await Save("weather-w15-sliding", scale);
+        Set(View()!, "_drag", null);
         await Shot("w4-days", Main(), WeatherPane.Days, after: view => ((Action<int>)Program.GetProperty(view, "HoverDay")!)(5));
         await Shot("w5-detail", Main(), WeatherPane.Details);
         await Shot("w6-cities", Main(), WeatherPane.Days);
@@ -249,7 +274,9 @@ internal sealed partial class Renderer
         bitmap.Render(host); bitmap.Freeze();
         Write(bitmap, Path.Combine(output, "weather-w6-cities-menu.png"));
         Console.WriteLine("weather-w6-cities-menu");
-        await Align("weather-w6-cities-menu", host, host);
+        await Align("weather-w6-cities-menu", frame, host);
+        // The music sources' menu beside it shares the rows' style only: measured for comparison, not in the weather summary.
+        await Align("weather-w6-music-menu-compare", musicFrame, host, summary: false);
         host.Child = null;
     }
 
@@ -476,6 +503,13 @@ internal sealed partial class Renderer
         root.UpdateLayout();
         // The page's own rows, not the window's list of pages.
         await Align("weather-settings", (FrameworkElement)Program.Field(window, "_content")!, root);
+        // The planner's page for comparison: its title row "收起时显示" with a button after it and its outlined buttons are the
+        // settings window's own (SectionTitle, ActionButton), as on the weather page.
+        window.ShowPage(23);
+        root.Measure(new Size(960, 1320)); root.Arrange(new Rect(0, 0, 960, 1320));
+        await Settle();
+        root.UpdateLayout();
+        await Align("weather-settings-compare-agenda", (FrameworkElement)Program.Field(window, "_content")!, root, summary: false);
         // The line under "使用当前位置" as the maintainer saw it, made by the page's own text helper, at 150 % and 400 %: whether
         // its characters keep one face, one size and one baseline.
         foreach (var mode in new[] { TextFormattingMode.Ideal, TextFormattingMode.Display })
