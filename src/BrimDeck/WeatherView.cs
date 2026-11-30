@@ -62,7 +62,7 @@ internal sealed partial class WeatherView : Grid
         Background = Brushes.Transparent;
         _timer.Tick += async (_, _) => { _timer.Stop(); if (IsVisible && !_fetching) await Refresh(); };
         // The time moves the "now" of the hours and the summary's minutes; the page is drawn again only when what it shows changed.
-        _minute.Tick += (_, _) => { if (IsVisible) Show(); };
+        _minute.Tick += (_, _) => { if (!IsVisible) return; Show(); MoveNow?.Invoke(); };
         IsVisibleChanged += async (_, _) =>
         {
             if (!IsVisible) { Pause(); return; }
@@ -268,8 +268,13 @@ internal sealed partial class WeatherView : Grid
     private string ShownKey()
     {
         var s = _snapshot;
-        long minute = s is null ? 0 : Now(s).Ticks / TimeSpan.TicksPerMinute;
-        return string.Join('|', _width, _height, _panelHeight, Look.Generation, Loc.Language, s?.GetHashCode() ?? 0, s?.FetchedAt.Ticks ?? 0, minute,
+        // What the clock changes: the hour (the chart's window and the days' names), whether the data counts as old, the warnings in
+        // force, the summary's words and the next two hours' bars. Within the hour the chart's line at now moves by itself (MoveNow),
+        // so the page is not drawn again every minute.
+        string timed = s is null ? "" : string.Join('/', Now(s).ToString("yyyyMMddHH", CultureInfo.InvariantCulture), Outdated(s), Unreachable(s) ? Age(s) : "",
+            WeatherText.Active(s.Warnings, Now(s)).Length, string.Concat(WeatherSummary.Sentences(s, Now(s), Unit)),
+            WeatherSummary.Outlook(s, Now(s)) is { } rain ? string.Join(",", rain.Bars.Select(bar => bar.ToString("0.##", CultureInfo.InvariantCulture))) : "");
+        return string.Join('|', _width, _height, _panelHeight, Look.Generation, Loc.Language, s?.GetHashCode() ?? 0, s?.FetchedAt.Ticks ?? 0, timed,
             _fetching, _failed, _reason, _warning, _hourShift, Prefs.Pane, Prefs.Temperature, Prefs.Wind, Prefs.LocationChosen, HasPlace, state.Selected,
             WeatherData.Located, WeatherData.LocatedByWindows, SystemParameters.HighContrast);
     }
@@ -280,7 +285,7 @@ internal sealed partial class WeatherView : Grid
         string key = ShownKey();
         if (!force && key == _drawnKey) return;
         _drawnKey = key;
-        _hover = null;
+        _hover = null; MoveNow = null;
         Inks = new WeatherInks(Look);
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
         try

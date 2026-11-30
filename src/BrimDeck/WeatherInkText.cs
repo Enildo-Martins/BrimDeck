@@ -73,6 +73,18 @@ internal sealed class WeatherInkText : FrameworkElement
         if (_ink is { } known && known.Key == key) return (known.Top, known.Bottom, known.Baseline);
         var formatted = new FormattedText(content.Trim().Length == 0 ? "0" : content, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(Text.FontFamily, Text.FontStyle, Text.FontWeight, FontStretches.Normal), Text.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        // Runs in a weight of their own (a tip's bold hour) are measured in it.
+        if (InkOf is null && Text.Inlines.Count > 1)
+        {
+            int at = 0;
+            foreach (var run in Text.Inlines.OfType<System.Windows.Documents.Run>())
+            {
+                int length = run.Text.Length;
+                if (at + length > content.Length) break;
+                if (run.FontWeight != Text.FontWeight && length > 0) formatted.SetFontWeight(run.FontWeight, at, length);
+                at += length;
+            }
+        }
         // The text's line keeps the font's own height (no LineHeight is set on these words), as FormattedText's does.
         var bounds = formatted.BuildGeometry(new Point()).Bounds;
         var ink = content.Trim().Length == 0 || bounds.IsEmpty ? (double.NaN, double.NaN) : (bounds.Top, bounds.Bottom);

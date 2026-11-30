@@ -59,7 +59,9 @@ internal sealed partial class WeatherView
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
-        var head = Heading(s, now, 40, 46, 12);
+        // The weather and the day's range a little lower, so that the block's ink (the figure, the name over the range) is centred
+        // in the row as the place beside it is.
+        var head = Heading(s, now, 40, 46, 12, rightShift: 2);
         row.Children.Add(head);
         head.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var place = _place = Place(s, Math.Min(180, Math.Max(80, width - head.DesiredSize.Width - 12)), 0);
@@ -128,7 +130,7 @@ internal sealed partial class WeatherView
 
     // ---- The temperature and the weather ----
 
-    private FrameworkElement Heading(WeatherSnapshot s, DateTimeOffset now, double size, double line, double gap)
+    private FrameworkElement Heading(WeatherSnapshot s, DateTimeOffset now, double size, double line, double gap, double rightShift = 0)
     {
         bool outdated = Outdated(s);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Height = line };
@@ -147,7 +149,7 @@ internal sealed partial class WeatherView
             unit.Margin = new Thickness(2, 0, 0, 0);
             row.Children.Add(unit);
         }
-        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(gap, 0, 0, 0) };
+        var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(gap, rightShift, 0, 0) };
         if (s.WeatherCode is { } code)
         {
             var first = new StackPanel { Orientation = Orientation.Horizontal, Height = 22 };

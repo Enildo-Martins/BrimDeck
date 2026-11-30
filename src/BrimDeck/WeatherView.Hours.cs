@@ -43,6 +43,8 @@ internal sealed partial class WeatherView
     // A drag of the chart: where the pointer went down, and what follows it and ends it.
     private (double X, Action<double> Follow, Action End)? _drag;
     private Action<int>? _moveHours;
+    // Puts the chart's line at now where the minute has moved it.
+    private Action? MoveNow;
 
     // The hours from yesterday's first one with data (the source's own, or recorded on this PC, WeatherHourHistory) to the source's
     // last, 72 hours ahead at most, one an hour; an hour without data inside the span stays empty and is not drawn. With outdated
@@ -73,12 +75,16 @@ internal sealed partial class WeatherView
         int shift = _hourShift = Math.Clamp(_hourShift, min, max);
         int start = Math.Max(0, current + shift);
         count = Math.Max(1, Math.Min(Shown, line.Count - start));
-        // The title: the day the window starts on, and its date.
+        // The title: the day the window starts on, then its date. In Chinese one of 昨天 to 大后天 (the chart reaches from yesterday
+        // to three days on), always followed by "12月1日 周二"; in English Yesterday, Today or Tomorrow followed by "Tue, Dec 1", and
+        // further on the weekday in full followed by "Dec 3".
         var day = start < line.Count ? line[start].Time.Date : now.Date;
-        bool named = day == now.Date || day == now.Date.AddDays(1);
-        _hoursTitle = day == now.Date ? Loc.T("今天", "Today") : day == now.Date.AddDays(1) ? Loc.T("明天", "Tomorrow") : WeatherText.Weekday(day.DayOfWeek);
-        _hoursNote = Loc.IsEnglish ? day.ToString(named ? "ddd, MMM d" : "MMM d", CultureInfo.InvariantCulture)
-            : named ? $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}" : $"{day.Month}月{day.Day}日";
+        int dayOffset = (int)(day - now.Date).TotalDays;
+        _hoursTitle = Loc.IsEnglish
+            ? dayOffset switch { -1 => "Yesterday", 0 => "Today", 1 => "Tomorrow", _ => day.ToString("dddd", CultureInfo.InvariantCulture) }
+            : dayOffset switch { -1 => "昨天", 0 => "今天", 1 => "明天", 2 => "后天", 3 => "大后天", _ => WeatherText.Weekday(day.DayOfWeek) };
+        _hoursNote = Loc.IsEnglish ? day.ToString(dayOffset is >= -1 and <= 1 ? "ddd, MMM d" : "MMM d", CultureInfo.InvariantCulture)
+            : $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}";
         _hoursTools = null;
         if (start >= line.Count) return Words(Loc.T("来源没有逐小时预报。", "The source gives no hourly forecast."), 12, 18, Look.Tertiary);
         if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max, Math.Clamp(HourDefault, min, max));
@@ -341,7 +347,12 @@ internal sealed partial class WeatherView
         }
         // A line at now; the axis writes "现在" under the current hour.
         if (nowAt >= 0 && nowAt < hours.Count)
-            Add(canvas, new Rectangle { Width = 1, Height = band, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .5)) }, At(now.DateTime) - .5, bandTop);
+        {
+            // Moved with the clock within the hour (MoveNow), without drawing the chart again.
+            var nowLine = new Rectangle { Width = 1, Height = band, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .5)) };
+            Add(canvas, nowLine, At(now.DateTime) - .5, bandTop);
+            MoveNow = () => Canvas.SetLeft(nowLine, At(Now(s).DateTime) - .5);
+        }
         var surface = UI.Brush(Look.Hex("surface"));
         for (int i = 0; i < hours.Count; i++)
         {
