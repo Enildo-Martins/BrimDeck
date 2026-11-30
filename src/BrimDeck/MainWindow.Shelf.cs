@@ -65,7 +65,7 @@ public partial class MainWindow
         Action tab = () => { _shelfStale = true; if (IsShelfPage && _expanded && !_preview) Dispatcher.BeginInvoke(() => RenderShelf(lazy: true)); };
         _app.Shelf.TabChanged += tab;
         ShelfFiles.Changed += figures;
-        Closed += (_, _) => { _app.Shelf.Changed -= changed; _app.Shelf.TabChanged -= tab; ShelfFiles.Changed -= figures; _movingTimer?.Stop(); };
+        Closed += (_, _) => { _app.Shelf.Changed -= changed; _app.Shelf.TabChanged -= tab; ShelfFiles.Changed -= figures; _movingTimer?.Stop(); _shelfPrebuild?.Stop(); };
         HoverZone.AllowDrop = true;
         HoverZone.PreviewDragEnter += ShelfDragEnter;
         HoverZone.PreviewDragOver += ShelfDragOver;
@@ -96,10 +96,30 @@ public partial class MainWindow
     private bool _shelfStale;
     private void ShelfChanged()
     {
-        if (IsShelfPage && _expanded && !_preview) RenderShelf(); else _shelfStale = true;
+        if (IsShelfPage && _expanded && !_preview) RenderShelf(); else { _shelfStale = true; QueueShelfPrebuild(); }
         int count = Settings.ShowsTransfer(EffectiveStyle) ? ShelfData.Files.Count : 0;
         if (count != _transferShown && !_expanded) RenderCompact();
     }
+    // The smooth memory mode builds the page a while after a copy or a file arrived while the panel is closed on it, as the notices
+    // page is built while closed (PrebuildNotices): built as the panel opened, the page held the opening's first frame for about
+    // 80 ms more than the page kept (ReadmeMedia page-switch-perf, 2026-11-30). After the last of a burst of copies, at idle.
+    private System.Windows.Threading.DispatcherTimer? _shelfPrebuild;
+    private static readonly TimeSpan ShelfPrebuildAfter = TimeSpan.FromSeconds(1.5);
+    private void QueueShelfPrebuild()
+    {
+        if (_expanded || _preview || !IsShelfPage || !_app.MemoryPlan.WarmAtStart) return;
+        if (_shelfPrebuild is null)
+        {
+            _shelfPrebuild = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = ShelfPrebuildAfter };
+            _shelfPrebuild.Tick += (_, _) =>
+            {
+                _shelfPrebuild!.Stop();
+                if (!_expanded && !_preview && IsShelfPage && _shelfStale && !_dropping && DeckPages.Shown(Settings, DeckPage.Clipboard)) RenderShelf();
+            };
+        }
+        _shelfPrebuild.Stop(); _shelfPrebuild.Start();
+    }
+
     // A folder's item count or total size has arrived (ShelfFiles). Each folder is counted the first time its row is built, as it
     // scrolls into view, and the header's total asks for every folder. Building the page again for each figure replaced both lists
     // while the user scrolled: the new list drew a frame at its top before going back to the scroll position, so the list flashed.
@@ -138,7 +158,9 @@ public partial class MainWindow
     // What the page's rows were last built for, besides the entries and what the page itself has chosen (the categories, the
     // search, the details), each change of which builds it again (ShelfChanged, and the page's own actions). The minute is part of
     // it, as the rows show how long ago each copy was made.
-    private sealed record ShelfBuild(double Width, double Height, object Settings, int Theme, string Language, long Minute, double Dpi, double Scale);
+    // The day is part of it, and the minute while the details show (they say when an entry was added); the rows' times change in
+    // place (ShelfRowsCurrent).
+    private sealed record ShelfBuild(double Width, double Height, object Settings, int Theme, string Language, DateTime Day, long DetailMinute, double Dpi, double Scale);
     private ShelfBuild? _shelfBuilt;
 
     // lazy: asked for with the data or the settings (RenderUsage) rather than by a change of the page itself. The usage is read every
@@ -161,8 +183,9 @@ public partial class MainWindow
         ShelfContent.Margin = layout.Stacked && !showingDetail
             ? new Thickness(layout.CardSide, (height < 150 ? 4 : 0) + layout.CardTop, layout.CardSide, layout.CardBottom)
             : new Thickness(layout.Side, height < 150 ? 4 : 0, layout.Side, layout.Tier == ShelfTier.Compact ? 8 : 12);
-        var build = new ShelfBuild(width, height, Settings, Look.Generation, Loc.Language, DateTime.Now.Ticks / TimeSpan.TicksPerMinute, VisualTreeHelper.GetDpi(this).DpiScaleY, _scale);
-        bool keep = lazy && !_shelfStale && build == _shelfBuilt && ShelfContent.Children.Count > 0;
+        var build = new ShelfBuild(width, height, Settings, Look.Generation, Loc.Language, DateTime.Today, showingDetail ? DateTime.Now.Ticks / TimeSpan.TicksPerMinute : 0,
+            VisualTreeHelper.GetDpi(this).DpiScaleY, _scale);
+        bool keep = lazy && !_shelfStale && build == _shelfBuilt && ShelfContent.Children.Count > 0 && (showingDetail || ShelfRowsCurrent(files: _expanded || _preview));
         if (lazy && !keep && !_expanded && !_preview) { _shelfStale = true; return; }
         if (!keep)
         {
@@ -170,7 +193,7 @@ public partial class MainWindow
             _shelfStale = false; _shelfBuilt = build;
             // The pointer may have left a row that is about to be replaced; its scroll positions are kept.
             RememberShelfScroll();
-            ShelfContent.Children.Clear(); _shelfRows.Clear(); _rowRules.Clear(); _shelfTabs.Clear(); _fileFrame = null; _fileTotal = null;
+            ShelfContent.Children.Clear(); _shelfRows.Clear(); _rowRules.Clear(); _shelfTimes.Clear(); _shelfFacts.Clear(); _shelfTabs.Clear(); _fileFrame = null; _fileTotal = null;
         }
         // The header's own parts are set again either way: another page shown meanwhile has hidden them.
         RenderShelfToolbar(width);
@@ -685,7 +708,7 @@ public partial class MainWindow
         }
         var aux = AuxSlot(clip.Manual ? Loc.T("常用语", "Phrase") : Shelf.When(clip.Copied, DateTimeOffset.Now), layout, () => OpenDetail(ShelfSide.Clipboard, clip.Id),
             extras: ClipDeeds(clip));
-        if (aux.Tag is RowEnd end) end.Mark = mark;
+        if (aux.Tag is RowEnd end) { end.Mark = mark; TrackTime(clip, exact: false, end.Label, end.Label); }
         Grid.SetColumn(aux, 2); grid.Children.Add(aux);
         frame.Child = grid;
         AutomationProperties.SetName(frame, clip.Kind == ClipKind.Image ? Loc.T("图片", "Picture") : Shelf.FirstLine(clip.Text).First);
@@ -836,6 +859,7 @@ public partial class MainWindow
         frame.Child = grid;
         AutomationProperties.SetName(frame, file.Name);
         _shelfRows[file.Id] = (frame, aux);
+        KeepFacts(file);
         AttachFile(frame, aux, file, exists);
         return frame;
     }

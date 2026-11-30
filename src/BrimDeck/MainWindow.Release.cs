@@ -41,7 +41,7 @@ public partial class MainWindow
                     break;
                 case DeckPage.Clipboard:
                     held |= _shelfBuilt is not null;
-                    ShelfToolbar.Children.Clear(); _shelfRows.Clear(); _shelfTabs.Clear(); _fileFrame = null; _searchBox = null; _editBox = null;
+                    ShelfToolbar.Children.Clear(); _shelfRows.Clear(); _shelfTimes.Clear(); _shelfFacts.Clear(); _shelfTabs.Clear(); _fileFrame = null; _searchBox = null; _editBox = null;
                     _shelfBuilt = null; _shelfStale = true;
                     break;
                 case DeckPage.Agenda:

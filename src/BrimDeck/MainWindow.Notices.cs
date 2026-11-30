@@ -426,9 +426,11 @@ public partial class MainWindow
     }
 
     // What the page shows besides its rows; a change of it builds the whole page again. The query is not in it: typing builds
-    // only the list (ChangeNoticeList), whose rows UpdateNoticeRows compares.
+    // only the list (ChangeNoticeList), whose rows UpdateNoticeRows compares. Nor is what was new as the page came into view
+    // (_freshNotices): it decides which rows have a dot, which their keys hold (RowKey), and which rows the unread list holds,
+    // which UpdateNoticeRows compares; in the key, the page coming back into view after new notices had been seen was built whole.
     private string NoticePageKey(NoticeCenter center) => string.Join('|', center.Paused, center.Quiet, center.Epoch, _noticeEarlier, _noticeUnread, FocusedNotice(center)?.Id,
-        System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_freshNotices), Loc.Language, center.WindowsState, DateTime.Today, _noticeSyncSaid,
+        Loc.Language, center.WindowsState, DateTime.Today, _noticeSyncSaid,
         _noticeFamily, string.Join(',', ShownFamilies(center)), _turnsOf, _turnShown);
 
     // The sync button's state: what the page says in place of the day's count while it syncs and for a few seconds after.
@@ -487,7 +489,39 @@ public partial class MainWindow
         if (!_expanded && !_preview) { QueueNoticePrebuild(PrebuildAfterClosing); return; }
         // The clock's words may change width with the minute: the header's filter fits the room again.
         if (NoticesContent.Visibility == Visibility.Visible && FitNoticeLayout() && UpdateNoticeRows()) { RefreshStatus(); RenderNoticeToolbar(); return; }
-        RenderNotices();
+        bool arriving = NoticesContent.Visibility != Visibility.Visible;
+        if (arriving && ShowKeptNotices()) return;
+        RenderNotices(fresh: arriving);
+    }
+
+    // The page switch comes back to the notices page: the page built when it was last shown is shown again while it still lists
+    // the same notices with the same one in front, brought up to date in place (UpdateNoticeRows), as a page built as it comes into
+    // view would show it: the focus's words and the list at their top, the list then moved to the selected row. Built whole on
+    // every switch, the page held the switch's first frame for about 100 ms and its rows went on being built during the switch's
+    // motion for another 200 to 400 ms (ReadmeMedia page-switch-perf, 2026-11-30: 104 notices today, a chat of 32 in front); the
+    // other pages keep what they built. A page that would have more rows built again than a build makes at once (InitialNoticeRows),
+    // or shows a live time (its words follow the tick only while the page shows), is built whole.
+    private bool ShowKeptNotices()
+    {
+        var center = _app.Notices;
+        if (center is null || _pageScroll is null || NoticesContent.Children.Count != 2 || _turnsOf is not null) return false;
+        var now = DateTimeOffset.UtcNow;
+        if (_pageRows.Any(row => NoticeClock.IsLive(row.Notice.Timing, now)) || _rowsFocus is { } shown && NoticeClock.IsLive(shown.Timing, now)) return false;
+        _noticesPrebuilt = false; _listAtFocus = false; _scrollToFocusPending = false;
+        // What RenderNotices does for a page coming into view.
+        ResetSessionPlaces();
+        SubscribeNotices();
+        RefreshStatus();
+        UsageContent.Visibility = Visibility.Collapsed; MusicContent.Visibility = Visibility.Collapsed; MonitorContent.Visibility = Visibility.Collapsed; ShelfContent.Visibility = Visibility.Collapsed; DevicesContent.Visibility = Visibility.Collapsed; AgendaContent.Visibility = Visibility.Collapsed; NoticesContent.Visibility = Visibility.Visible;
+        ModelToolbar.Visibility = Visibility.Collapsed; ApplicationPages.Visibility = Visibility.Collapsed; ClockLabel.Visibility = Visibility.Visible;
+        ApplyPageHeader(PanelHeader.ForPanel(ContentCanvas.Height));
+        NoticesContent.Margin = PageMargin;
+        if (!FitNoticeLayout() || !UpdateNoticeRows(InitialNoticeRows)) return false;
+        RenderNoticeToolbar();
+        _focusScroll?.ScrollToTop();
+        _pageScroll?.ScrollToTop();
+        ScrollListToFocus();
+        return true;
     }
 
     // Whether the page on screen was built for these settings and this theme, and fits it to a new size if that is all that
@@ -510,13 +544,16 @@ public partial class MainWindow
     // front: a row whose words changed (a relative time moved on, a notice was read) is built again where it is, and so is the
     // focus column. False when the page needs building whole. The minute's tick built the whole page again whenever a relative
     // time moved on: at the top of the list it came back with only its first rows, and the scroll bar grew long and shrank as
-    // the rest arrived.
-    private bool UpdateNoticeRows()
+    // the rest arrived. most: false, without building anything, when more rows than this would be built again.
+    private bool UpdateNoticeRows(int most = int.MaxValue)
     {
         var center = _app.Notices;
         if (NoticeFormKeepsPage(center) || QuestionFormKeepsPage(center) || ReplyKeepsPage(center)) return true;
         SettleFamily(center);
         if (_pageKey != NoticePageKey(center)) return false;
+        var focus = FocusedNotice(center);
+        // The conversation in front has been read, as a build marks it (RenderNotices): what was new may have changed since.
+        MarkReadOnPage(center, focus);
         var listed = Listed(center);
         if (_noticeBatches is { Pending: true } batches)
         {
@@ -526,14 +563,16 @@ public partial class MainWindow
         for (int i = 0; i < _pageRows.Count; i++)
             if (!ReferenceEquals(listed[i], _pageRows[i].Notice)) return false;
         var now = DateTimeOffset.UtcNow;
-        var focus = FocusedNotice(center);
         bool focusChanged = _focusKey != FocusKey(focus, now);
         if (focusChanged && (focus is null || NoticesContent.Children.Count != 2)) return false;
+        var changed = new List<int>();
         for (int i = 0; i < _pageRows.Count; i++)
         {
             var (notice, revision, key, _, _) = _pageRows[i];
-            if (notice.Revision != revision || RowKey(notice, now) != key) RebuildRow(i, now);
+            if (notice.Revision != revision || RowKey(notice, now) != key) changed.Add(i);
         }
+        if (changed.Count > most) return false;
+        foreach (int i in changed) RebuildRow(i, now);
         if (focusChanged) SwapFocusColumn(focus!, center, now, keepPlace: true);
         WatchPageLive();
         return true;
@@ -680,6 +719,9 @@ public partial class MainWindow
         _noticesPrebuilt = false; _listAtFocus = false; _scrollToFocusPending = false;
         fresh |= NoticesContent.Visibility != Visibility.Visible;
         if (fresh) ResetSessionPlaces();
+        // Coming into view on the open panel, the page moves in: the panel takes its size (PanelMotion.Reshape), or opens.
+        if (fresh && _expanded && !_preview && Animates)
+            _noticeRowsAt = Environment.TickCount64 + Math.Max(PanelMotion.Reshape, PanelMotion.Length(Settings.AnimationDuration, closing: false, keyboard: false));
         SubscribeNotices();
         RefreshStatus();
         UsageContent.Visibility = Visibility.Collapsed; MusicContent.Visibility = Visibility.Collapsed; MonitorContent.Visibility = Visibility.Collapsed; ShelfContent.Visibility = Visibility.Collapsed; DevicesContent.Visibility = Visibility.Collapsed; AgendaContent.Visibility = Visibility.Collapsed; NoticesContent.Visibility = Visibility.Visible;
@@ -891,7 +933,7 @@ public partial class MainWindow
             words.Children.Add(new Border { Height = 1, Background = UI.Brush(UI.Hairline), Margin = new Thickness(0, 8, 0, 2) });
             var others = group.Where(n => !ReferenceEquals(n, notice)).Take(20).ToList();
             _wordBatches = new RowBatches<Notice>(others, (_, other) => AddOtherWords(words, other, now),
-                action => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action), OtherWordsBatch);
+                PostNoticeRows, OtherWordsBatch);
             _wordBatches.Start(allWords ? others.Count : InitialOtherWords);
         }
         var scroll = new ScrollViewer { Content = words, Margin = new Thickness(0, 14, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly,
@@ -1337,6 +1379,20 @@ public partial class MainWindow
     private const int InitialNoticeRows = 8, NoticeBatchSize = 3;
     private RowBatches<Notice>? _noticeBatches;
 
+    // Until when the rows and words still to build wait (Environment.TickCount64): the page has just come into view by the page
+    // switch or the opening, whose motion they would hold up. Built from the first frame on, the passes took most of each frame of
+    // the switch's motion (ReadmeMedia page-switch-perf, 2026-11-30: 200 to 400 ms in all), and the motion stuttered.
+    private long _noticeRowsAt;
+
+    private void PostNoticeRows(Action pass)
+    {
+        long wait = _noticeRowsAt - Environment.TickCount64;
+        if (wait <= 0) { Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, pass); return; }
+        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(wait) };
+        timer.Tick += (_, _) => { timer.Stop(); pass(); };
+        timer.Start();
+    }
+
     // holdHeight: the height of the list this one replaces on screen. The list keeps at least that height until its last rows have
     // arrived, so that the scroll bar does not grow long with the first rows and shrink as the rest come.
     private FrameworkElement ListColumn(NoticeCenter center, Notice focus, DateTimeOffset now, string? refocus, bool restoreScroll, double holdHeight = 0)
@@ -1410,7 +1466,7 @@ public partial class MainWindow
         // A later batch can bring the page's first live row: WatchPageLive after each, or nothing would follow the tick.
         RowBatches<Notice>? batches = null;
         batches = new RowBatches<Notice>(listed, (i, notice) => AddNoticeRow(list, i, notice, i < first ? now : DateTimeOffset.UtcNow),
-            action => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, action), NoticeBatchSize,
+            PostNoticeRows, NoticeBatchSize,
             () => { WatchPageLive(); if (batches is { Pending: false }) list.ClearValue(MinHeightProperty); });
         _noticeBatches = batches;
         batches.Start(first);
