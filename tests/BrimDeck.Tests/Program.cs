@@ -14,7 +14,27 @@ Directory.CreateDirectory(root);
 try
 {
     LogClockTests.Run(root, Check);
+    Check("One full name keeps every level as returned, including the country",
+        new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Name == "洪山 · 武汉 · 湖北省 · 中国");
+    Check("Compose keeps every level as returned and skips empty ones",
+        City.Compose("天津", "天津市", "中国") == "天津 · 天津市 · 中国"
+        && City.Compose("杭州", "", "浙江省", "中国") == "杭州 · 浙江省 · 中国");
+    Check("Brief shows only the first two levels for the limited island",
+        new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Brief == "洪山 · 武汉"
+        && City.BriefOf("杭州 · 浙江省 · 中国") == "杭州 · 浙江省");
+    Check("Geo parts peel the country and expose city plus province for weather APIs",
+        City.GeoPartsOf("洪山 · 武汉 · 湖北省 · 中国") == ("武汉", "湖北省")
+        && City.GeoPartsOf("杭州 · 浙江省 · 中国") == ("杭州", "浙江省")
+        && City.GeoPartsOf("伦敦 · 安大略 · 加拿大") == ("伦敦", "安大略"));
+    // 首尔坐标落在旧的经纬度外包框里，国家码不是 CN，不能加密；港澳台由时区排除。
+    City Seoul(string country) => new("首尔 · 首尔 · 韩国", 37.56, 126.97) { CountryCode = country, TimeZoneId = "Asia/Seoul" };
+    Check("GCJ conversion follows the country, not a latitude-longitude box",
+        !Geo.InMainland(Seoul("KR")) && Geo.ToGcj02(Seoul("KR")) == (37.56, 126.97)
+        && Geo.InMainland(new City("北京 · 北京市 · 中国", 39.90, 116.41) { CountryCode = "CN", TimeZoneId = "Asia/Shanghai" })
+        && !Geo.InMainland(new City("香港 · 香港 · 中国", 22.30, 114.17) { TimeZoneId = "Asia/Hong_Kong", CountryCode = "CN" })
+        && !Geo.InMainland(new City("台北 · 台湾 · 中国", 25.03, 121.56) { TimeZoneId = "Asia/Taipei" }));
     ClipboardSyncTests.Run(Check);
+    await WeatherCacheTests.Run(Check);
     await PiUsageTests.Run(root, Check);
     await CodeAgentUsageTests.Run(root, Check);
     await CommandCodeUsageTests.Run(root, Check);
@@ -30,6 +50,47 @@ try
     MaasPricingTests.Run(root, Check);
     SeedPricingTests.Run(root, Check);
     ModelUsageTests.Run(Check);
+    await NoticeProtocolTests.Run(Check);
+    NoticeMomentsTests.Run(Check);
+    NoticeAgendaTests.Run(Check);
+    AuditWslTests.Run(Check);
+    await AuditWsl2Tests.Run(Check);
+    await NoticeWslOpsTests.Run(Check);
+    await NoticeWsl2OpsTests.Run(Check);
+    NoticeArchTests.Run(Check);
+    NoticeCoreTests.Run(root, Check);
+    NoticeLevelTests.Run(root, Check);
+    AgentShowTests.Run(Check);
+    NoticeSoundTests.Run(Check);
+    BrimCliTests.Run(Check);
+    AgentHookTests.Run(Check);
+    AgentConnectTests.Run(Check);
+    await MailTests.Run(Check);
+    BrimCliTests.Input(Check);
+    CommandPathTests.Run(Check);
+    NoticeCodeTests.Run(root, Check);
+    RowBatchesTests.Run(Check);
+    NoticeWindowsAppTests.Run(Check);
+    NoticeFocusTests.Run(Check);
+    NoticePageFocusTests.Run(Check);
+    NoticeFilterTests.Run(Check);
+    NoticeFlashTests.Run(Check);
+    NoticeDingTalkTests.Run(Check);
+    NoticeFeishuTests.Run(Check);
+    NoticeChatRestoreTests.Run(Check);
+    WeChatTests.Run(Check);
+    NoticeWindowsSyncTests.Run(Check);
+    NoticeTimeTests.Run(Check);
+    AuditFollowupTests.Run(Check);
+    AuditWin2Tests.Run(Check);
+    NoticeEventLogTests.Run(Check);
+    ToastActivationTests.Run(Check);
+    NoticeLoopFollowupTests.Run(Check);
+    NoticeRobustTests.Run(Check);
+    NoticeBannerTests.Run(root, Check);
+    NoticeOpsTests.Run(Check);
+    IslandLiquidTests.Run(Check);
+    NoticeGlyphTests.Run(Check);
     AntigravityUsageTests.Run(root, Check);
     await MusicTests.Run(Check);
     await NeteaseSongDetailsTests.Run(Check);
@@ -41,6 +102,7 @@ try
     EqualizerModeTests.Run(root, Check);
     ColorMathTests.Run(Check);
     ShelfTests.Run(Check);
+    HelperLineTests.Run(Check);
     CompactSpacingTests.Run(Check);
     CompactDragTests.Run(Check);
     RingLetterTests.Run(root, Check);
@@ -50,6 +112,7 @@ try
     PanelThemeEditorTests.Run(root, Check);
     PixelBlocksTests.Run(root, Check);
     ThemeCoverageTests.Run(Check, Environment.GetEnvironmentVariable("BRIMDECK_THEME_REPORT") == "1");
+    NoticeThemeFitTests.Run(Check);
     DisplayLayoutTests.Run(Check);
     ProfileTests.Run(Check);
     MediaAppTargetTests.Run(Check);
@@ -60,6 +123,7 @@ try
     KeyboardResizeTests.Run(Check);
     CollapsedGeometryTests.Run(root, Check);
     PanelHeaderTests.Run(Check);
+    PageSwitchFitTests.Run(Check);
     SystemMonitorTests.Run(Check);
     ExpandedMonitorTests.Run(Check);
     MonitorSpeechTests.Run(Check);
@@ -78,6 +142,8 @@ try
     EncoDeckBatteryTests.Run(Check);
     DeviceProtocolTests.Run(Check);
     DeviceSafetyTests.Run(Check);
+    DevicePollingTests.Run(Check);
+    TextClarityTests.Run(Check);
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);
@@ -85,6 +151,13 @@ try
     BrandsHeadsetTests.Run(Check);
     BrandsMouseTests.Run(Check);
     BrandsGapTests.Run(Check);
+    BrandsReferenceTests.Run(Check);
+    ReferenceRazerTests.Run(Check);
+    ReferenceLogitechTests.Run(Check);
+    ReferenceHeadsetTests.Run(Check);
+    ReferenceKeyboardTests.Run(Check);
+    ReferenceMouseTests.Run(Check);
+    ReferenceMchoseTests.Run(Check);
     BrandsMoreTests.Run(Check);
     BrandsZhuaudioGravaStarTests.Run(Check);
     OfficialDriverTests.Run(Check);
@@ -116,6 +189,7 @@ try
     await AppUpdateTests.Run(root, Check);
     ReleaseHistoryTests.Run(root, Check);
     await InstallerUpdateTests.Run(root, Check);
+    await DownloadRouteTests.Run(root, Check);
     await PortableUpdateTests.Run(root, Check);
     SettingsMigrationTests.Run(root, Check);
     ConfigBackupTests.Run(root, Check);
@@ -139,6 +213,10 @@ try
     await CursorUsageTests.Run(root, Check);
     await CursorPricesTests.Run(root, Check);
     PointerMotionTests.Run(Check);
+    AgendaTests.Run(root, Check);
+    AgendaReminderTests.Run(root, Check);
+    AgendaStripTests.Run(Check);
+    AgendaHabitTests.Run(Check);
     var priceTime = DateTimeOffset.UtcNow;
     const string catalogJson = """
         {"data":[
