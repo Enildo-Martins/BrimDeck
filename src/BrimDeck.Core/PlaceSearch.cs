@@ -100,8 +100,8 @@ public static class PlaceSearch
     }
 
     // China Weather's search, as a script: ([{"ref":"101210106015~zhejiang~五常街道~wuchangjiedao~余杭~yuhang~0571~311100~zhejiang~浙江"}]).
-    // Only towns and streets (twelve digits, the first nine the county's); scenic spots (numbers with letters) and industrial
-    // parks are left out, and its cities and counties come from Xiaomi, with their full names and positions.
+    // Only towns and streets (twelve digits, the first nine the county's); scenic spots (numbers with letters), airports and
+    // industrial zones are left out, and its cities and counties come from Xiaomi, with their full names and positions.
     public static List<Place> ParseWeatherCn(string? body)
     {
         var places = new List<Place>();
@@ -118,7 +118,8 @@ public static class PlaceSearch
                 if (fields.Length < 6) continue;
                 string id = fields[0], name = fields[2].Trim(), county = fields[4].Trim(), province = fields[^1].Trim();
                 if (id.Length != 12 || !id.All(char.IsAsciiDigit) || name.Length == 0) continue;
-                if (name.Contains("工业园", StringComparison.Ordinal) || name.Contains("产业园", StringComparison.Ordinal) || name.Contains("园区", StringComparison.Ordinal) || name.Contains("景区", StringComparison.Ordinal)) continue;
+                // Administrative places only: an airport, an industrial zone or a park comes with a number of the same form.
+                if (!new[] { "街道", "镇", "乡", "村", "苏木" }.Any(suffix => name.EndsWith(suffix, StringComparison.Ordinal))) continue;
                 var kind = name.EndsWith("街道", StringComparison.Ordinal) ? PlaceKind.Street : name.EndsWith('村') ? PlaceKind.Village : PlaceKind.Town;
                 places.Add(new Place(name, [.. new[] { Province(province), county }.Where(level => level.Length > 0)], "中国", kind, null, null, id, id[..9]));
             }
@@ -205,7 +206,10 @@ public static class PlaceSearch
         var first = ordered[0];
         var below = first.Kind switch
         {
-            PlaceKind.City => ordered.Where(place => place.Kind == PlaceKind.County && place.Above.Contains(first.Name)).OrderBy(place => place.Name.EndsWith('区') ? 0 : 1).ToList(),
+            // A city without counties of its own (东莞市) has its towns.
+            PlaceKind.City when ordered.Any(place => place.Kind == PlaceKind.County && place.Above.Contains(first.Name))
+                => ordered.Where(place => place.Kind == PlaceKind.County && place.Above.Contains(first.Name)).OrderBy(place => place.Name.EndsWith('区') ? 0 : 1).ToList(),
+            PlaceKind.City => ordered.Where(place => place.Kind is PlaceKind.Street or PlaceKind.Town or PlaceKind.Village && place.CountyCode == first.Code).ToList(),
             PlaceKind.County => ordered.Where(place => place.Kind is PlaceKind.Street or PlaceKind.Town or PlaceKind.Village && place.CountyCode == first.Code).ToList(),
             _ => []
         };

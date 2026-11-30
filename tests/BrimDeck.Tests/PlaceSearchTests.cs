@@ -34,6 +34,8 @@ static class PlaceSearchTests
         check("China Weather: no scenic spot, no industrial park, no county without its suffix", dongguanTowns.Select(town => town.Name).SequenceEqual(["东莞镇", "茶山镇"]));
         var dongguan = PlaceSearch.Merge("东莞", PlaceSearch.ParseXiaomi(XiaomiDongguan), dongguanTowns);
         check("Place search: 东莞 finds 东莞市 first; a town of another county without a known county is left out", dongguan.Places.FirstOrDefault()?.Name == "东莞市" && !dongguan.Places.Concat(dongguan.Below).Any(place => place.Name == "东莞镇"));
+        check("Place search: a city without counties lists its towns below it", dongguan.Below.Select(place => place.Name).SequenceEqual(["茶山镇"]));
+        check("China Weather: an airport or an industrial zone is no town", PlaceSearch.ParseWeatherCn("""([{"ref":"101280601029~guangdong~深圳市宝安国际机场~x~宝安~baoan~0755~518000~guangdong~广东"},{"ref":"101280601030~guangdong~深圳市大工业区~x~坪山~pingshan~0755~518000~guangdong~广东"}])""").Count == 0);
 
         var anji = PlaceSearch.Merge("天荒坪", [], PlaceSearch.ParseWeatherCn(WeatherCnTianhuangping), PlaceSearch.ParseXiaomi(XiaomiAnji));
         check("Place search: 天荒坪 finds 天荒坪镇 of 安吉县, through the county looked up for it", anji.Places.SingleOrDefault() is { Name: "天荒坪镇" } town && town.Above.SequenceEqual(["浙江省", "湖州市", "安吉县"]) && town.Latitude == 30.624);
