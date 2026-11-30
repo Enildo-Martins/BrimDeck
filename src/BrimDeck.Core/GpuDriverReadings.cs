@@ -38,21 +38,6 @@ public static class GpuDriverReadings
     // The bus of a location as GpuReadings.Location writes it ("1:0.0" is bus 1).
     public static uint? Bus(string? location) =>
         location is { Length: > 0 } && location.IndexOf(':') is var colon and > 0 && uint.TryParse(location.AsSpan(0, colon), out uint bus) ? bus : null;
-
-    // An NVIDIA adapter: by its vendor id, or by its name when Windows gives no id.
-    public static bool IsNvidia(uint vendorId, string? name) =>
-        vendorId == Nvidia || vendorId == 0 && name is not null && name.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase);
-
-    // The nth same-named NVIDIA adapter in this listing (0 for the first), counted for every NVIDIA card including ones that
-    // already have driver watts. A later fallback without a bus must not reuse the first card's nvidia-smi line. Null when the
-    // adapter is not NVIDIA (those are not counted).
-    public static int? TakeNvidiaOrdinal(Dictionary<string, int> seen, uint vendorId, string name)
-    {
-        if (!IsNvidia(vendorId, name)) return null;
-        int ordinal = seen.GetValueOrDefault(name);
-        seen[name] = ordinal + 1;
-        return ordinal;
-    }
 }
 
 // Which adapters may be asked: one Windows saw working (an engine above zero) within the last AwakeSeconds. A laptop's discrete

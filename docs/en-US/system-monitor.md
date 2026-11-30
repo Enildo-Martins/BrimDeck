@@ -101,11 +101,11 @@ If the PC freezes while a temperature or a power figure is being read, BrimDeck 
 
 The page shows the whole machine's power draw in watts with the last minute as a curve; the tooltip lists what the figure is made of and where it was read. The figure is taken in this order:
 
-1. **The PC's own power meter**: the whole machine's draw, measured. Only a few tablets and servers have one.
+1. **The PC's own power meter**: a measured reading of the machine's draw, where Windows exposes one. Some desktops report a figure that misses the discrete GPU's rail; a reading below the processor plus the discrete GPU board power is treated as incomplete and replaced by the component sum.
 2. **The battery's discharge**: while a laptop runs on battery, what the battery supplies is what the machine draws.
 3. **The sum of the components**: the processor's power plus the board power of discrete graphics cards (NVIDIA, AMD, Intel). This is an estimate that leaves out the display, drives, fans and power-supply loss, and the tooltip says so.
 
-Power is read only while the system monitor page is open or the notch or capsule shows it. An NVIDIA card's board power is read through nvidia-smi, which ships with its driver, and only while the card is working, so a sleeping discrete card is never woken. A platform meter that sits below the discrete GPU's own board power is treated as incomplete and replaced by the component sum.
+Power is read only while the system monitor page is open or the notch or capsule shows it. An NVIDIA card's board power is read through nvidia-smi, which ships with its driver, and only while the card is working, so a sleeping discrete card is never woken.
 
 PCs whose CPU power cannot be read (some AMD PCs, for example) can turn on [enhanced sensors](enhanced-sensors.md) for that too.
 
