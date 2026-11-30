@@ -77,11 +77,16 @@ public static class WeatherSummary
         var hours = s.Hours.Select(hour => (Hour: hour, Time: WeatherText.Local(hour.Time))).Where(item => item.Time is not null).Select(item => (item.Hour, Time: item.Time!.Value)).ToList();
         var local = now.DateTime;
         var outlook = Outlook(s, now);
+        // In Chinese the source's own sentence for the day (Xiaomi Weather's) stands for the rules, after precipitation within two
+        // hours as before; the source writes Chinese only, so English keeps the rules.
+        string sourceSentence = Loc.IsEnglish ? "" : (s.Summary ?? "").Trim();
+        bool sourceSaid = false;
         if (outlook is { Any: true } minutes)
         {
             string own = (s.MinuteSummary ?? "").Trim();
             parts.Add(own.Length > 0 ? Ended(own) : MinuteWords(minutes, hours, local));
         }
+        else if (sourceSentence.Length > 0) { parts.Add(Ended(sourceSentence)); sourceSaid = true; }
         else if (hours.Count > 0)
         {
             // Minutes that see two dry hours outweigh the hours for those two hours.
@@ -99,7 +104,8 @@ public static class WeatherSummary
             }
             else parts.Add(Change(s, hours, local) ?? Loc.T("24 小时内无降水。", "No rain in the next 24 hours."));
         }
-        string? night = Night(hours, local, unit), yesterday = Yesterday(s, unit);
+        // The night's low is the rules' own; with the source's sentence only the difference from yesterday follows it.
+        string? night = sourceSaid ? null : Night(hours, local, unit), yesterday = Yesterday(s, unit);
         if (night is not null || yesterday is not null)
         {
             if (night is not null && yesterday is not null) parts.Add(Loc.T($"{night}，{yesterday}。", $"{Capital(night)}, {yesterday}."));

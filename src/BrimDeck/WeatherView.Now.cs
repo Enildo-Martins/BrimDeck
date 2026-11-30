@@ -400,7 +400,10 @@ internal sealed partial class WeatherView
             row.Children.Add(mark);
         }
         string updated = Updated(s);
-        string source = s.Sources.GetValueOrDefault("Current") ?? s.Sources.GetValueOrDefault("Daily") ?? s.Sources.GetValueOrDefault("Hourly") ?? "";
+        // The data's main source: the daily forecast's ("小米天气"; "Open-Meteo" where Xiaomi failed), else the hours' or the current
+        // conditions'; of several joined ("小米天气 + Open-Meteo"), the first.
+        string source = (s.Sources.GetValueOrDefault("Daily") is { Length: > 0 } daily ? daily : s.Sources.GetValueOrDefault("Hourly") is { Length: > 0 } hourly ? hourly : s.Sources.GetValueOrDefault("Current") ?? "")
+            .Split(" + ", StringSplitOptions.TrimEntries)[0];
         string text = _failed ? updated + " · " + Loc.T("更新失败", "Update failed") : source.Length > 0 ? updated + " · " + source : updated;
         row.Children.Add(Text(text, 11, color));
         grid.Children.Add(row);

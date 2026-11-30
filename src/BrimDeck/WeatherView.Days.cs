@@ -95,13 +95,14 @@ internal sealed partial class WeatherView
         scroll.SizeChanged += (_, _) => Fade();
     }
 
-    // A day's wind and air quality, as far as the source gives them: "东南风 3 级 · 空气 良". The day's air is its worst hour's,
-    // from the source's hourly air quality, which reaches a few days.
+    // A day's wind and air quality, as far as the source gives them: "东南风 3 级 · 空气 良". The day's air is the source's daily
+    // figure, else its worst hour's from the hourly air quality, which reaches a few days.
     private string DayNote(WeatherSnapshot s, DayPoint day)
     {
         var parts = new List<string>();
         if (WeatherText.Wind(day.WindMaxKmh, day.WindDir, day.WindDirDeg, null, Prefs.Wind, wind: true) is { } wind) parts.Add(wind);
-        var air = s.Air?.HourAqi.Where(pair => pair.Key.StartsWith(day.Date, StringComparison.Ordinal)).Select(pair => pair.Value).DefaultIfEmpty(-1).Max() ?? -1;
+        // The source's own daily figure where it gives one (Xiaomi Weather), else the day's worst hour.
+        var air = day.Aqi ?? s.Air?.HourAqi.Where(pair => pair.Key.StartsWith(day.Date, StringComparison.Ordinal)).Select(pair => pair.Value).DefaultIfEmpty(-1).Max() ?? -1;
         if (air >= 0) parts.Add(Loc.T("空气 ", "Air ") + WeatherText.AirLevel(air));
         return string.Join(" · ", parts);
     }

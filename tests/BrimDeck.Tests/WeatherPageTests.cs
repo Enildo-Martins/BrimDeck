@@ -70,6 +70,13 @@ static class WeatherPageTests
             !WeatherSummary.Sentence(small, Now, TemperatureUnit.Celsius).Contains("昨天", StringComparison.Ordinal));
         var fahrenheit = WeatherSummary.Sentence(plain, Now, TemperatureUnit.Fahrenheit);
         check("Weather summary: Fahrenheit converts the low and the difference", fahrenheit.Contains("45°F", StringComparison.Ordinal) && fahrenheit.Contains("低 5°F", StringComparison.Ordinal));
+        var own = Snapshot();
+        own.Summary = "今天多云，最高 15 度";
+        check("Weather summary: the source's own sentence stands for the rules, the difference from yesterday after it",
+            WeatherSummary.Sentence(own, Now, TemperatureUnit.Celsius) == "今天多云，最高 15 度。比昨天低 3°C。");
+        own.Minutes = Minutes(i => i >= 5 && i < 17 ? .2 : 0);
+        check("Weather summary: rain within two hours still comes before the source's sentence",
+            WeatherSummary.Sentence(own, Now, TemperatureUnit.Celsius) is var rainy && rainy.Contains("分钟后开始下雨", StringComparison.Ordinal) && rainy.Contains("夜间降到", StringComparison.Ordinal) && !rainy.Contains("最高 15 度", StringComparison.Ordinal));
     }
 
     private static void Rain(Action<string, bool> check)
@@ -131,6 +138,9 @@ static class WeatherPageTests
     private static void English(Action<string, bool> check)
     {
         check("English summary", WeatherSummary.Sentence(Snapshot(yesterdayHigh: 11), Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
+        var chinese = Snapshot(yesterdayHigh: 11);
+        chinese.Summary = "今天多云";
+        check("English summary: the source's Chinese sentence is left out", WeatherSummary.Sentence(chinese, Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
         check("English range", WeatherText.Range(7.2, 16, TemperatureUnit.Fahrenheit) == "45–61°F");
         check("English hours and clock", WeatherText.Hour(17) == "5 PM" && WeatherText.Hour(0) == "12 AM" && WeatherText.Clock(new DateTime(2026, 1, 1, 7, 2, 0)) == "7:02 AM");
         check("English warning count", WeatherText.WarningCount(3) == " +2");

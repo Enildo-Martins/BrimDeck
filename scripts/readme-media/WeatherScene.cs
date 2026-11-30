@@ -517,7 +517,8 @@ internal sealed partial class Renderer
             Current = new CurrentPart { ObservedAt = WeatherNow.AddMinutes(-20), Temperature = temperature, FeelsLike = temperature - 1, Humidity = 58, WindKmh = 14, WindDirDeg = 45, WindScale = 3,
                 PressureHpa = 1021, Uv = 2, Code = code, IsDay = true }
         };
-        snapshot.Sources["Current"] = Loc.T("和风天气", "QWeather"); snapshot.Sources["Daily"] = Loc.T("和风天气", "QWeather");
+        // As Xiaomi Weather joins them: the footer names the daily forecast's source alone.
+        snapshot.Sources["Current"] = Loc.T("中国天气网 + 小米天气", "QWeather"); snapshot.Sources["Daily"] = Loc.T("小米天气", "QWeather");
         return snapshot;
     }
 
