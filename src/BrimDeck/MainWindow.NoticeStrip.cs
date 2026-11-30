@@ -14,7 +14,8 @@ namespace BrimDeck;
 // came from, stacked from left to right with the newest at the right on top (at most NoticeStripApps, however many applications
 // there are; NoticeStripIcons off, a bell in a round plate), and one number, every unread notice. An unread call takes its
 // application's place as a phone in the call's color. Nothing shows while every notice has been seen. A notice counts as seen
-// once the notices page has shown it (NoticesPageShown), as the page switch's dot does; a pointer on the count opens that page.
+// once the notices page has shown it in the focus (MarkReadOnPage), as the page switch's dot does; a pointer on the count opens
+// that page.
 public partial class MainWindow
 {
     // At most this many applications' icons; the number counts every unread notice.

@@ -356,6 +356,15 @@ public sealed class NoticeHub
         if (Find(id) is not { Viewed: false } notice) return;
         notice.Viewed = true; Recount(); Changed?.Invoke(); Persist?.Invoke(true);
     }
+    // Several at once (a conversation shown on the notices page): one Changed, one save.
+    public void MarkViewed(IEnumerable<string> ids)
+    {
+        bool changed = false;
+        foreach (string id in ids)
+            if (Find(id) is { Viewed: false } notice) { notice.Viewed = true; changed = true; }
+        if (!changed) return;
+        Recount(); Changed?.Invoke(); Persist?.Invoke(true);
+    }
     public void DismissAgenda(string id)
     {
         if (Find(id) is not { AgendaDismissed: false } notice) return;

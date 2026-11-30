@@ -75,6 +75,15 @@ internal static class NoticeCoreTests
         hub.MarkViewed(gone.Id);
         int unviewed = hub.UnviewedCount;
         check("Marking viewed lowers the count", gone.Viewed && unviewed == hub.Notices.Count(n => !n.Viewed));
+        var two = hub.Notices.Where(n => !n.Viewed).Take(2).ToList();
+        int marks = 0;
+        void Count() => marks++;
+        hub.Changed += Count;
+        hub.MarkViewed(two.Select(n => n.Id));
+        hub.MarkViewed(two.Select(n => n.Id));
+        hub.Changed -= Count;
+        check("Marking several viewed marks only those, with one change", two.Count == 2 && two.All(n => n.Viewed) && marks == 1
+            && hub.UnviewedCount == unviewed - 2 && hub.UnviewedCount == hub.Notices.Count(n => !n.Viewed));
         hub.MarkAllViewed();
         check("Marking all viewed clears the count", hub.UnviewedCount == 0);
         int persisted = 0;

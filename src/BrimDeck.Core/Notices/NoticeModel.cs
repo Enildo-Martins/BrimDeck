@@ -141,8 +141,8 @@ public sealed class Notice
     public NoticeCapabilities Capabilities { get; set; }
     // Whether the notice still exists at its source (still in the notification center, not closed by the application).
     public bool SourcePresent { get; set; } = true;
-    // Seen in BrimDeck: its details were opened or it was listed on the recent notices page. Says nothing about the source
-    // application's own read state.
+    // Seen in BrimDeck: the recent notices page showed it in its focus (or another of its conversation there), or one of its
+    // buttons was used. Says nothing about the source application's own read state.
     public bool Viewed { get; set; }
     // The strip offering to add the notice to the planner (or showing what it added) was closed: the page no longer offers it,
     // in the focus or in the list. A plain flag, as Call is, so that an older BrimDeck still reads the saved notices.

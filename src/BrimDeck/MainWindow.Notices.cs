@@ -20,12 +20,16 @@ public partial class MainWindow
     private static readonly TimeSpan TrackNoticeTime = TimeSpan.FromSeconds(4);
     private IslandNotice? _noticeWindow;
     private bool _noticesSubscribed, _noticesRenderQueued, _keepPageOnOpen;
-    // Notices not seen before the page opened; each keeps its dot until it is shown in the focus (_readOnPage).
+    // Notices unread when the page came into view, and those that arrived unread while it shows; each keeps its dot until it is
+    // shown in the focus (_readOnPage).
     private HashSet<string> _freshNotices = [];
-    // Those of _freshNotices shown in the focus since the page opened: their dot is gone. The unread list keeps them until it is
-    // chosen again, so that a row does not vanish from under the pointer as it is clicked.
-    private readonly HashSet<string> _readOnPage = new(StringComparer.Ordinal);
-    private bool Fresh(Notice notice) => _freshNotices.Contains(notice.Id) && !_readOnPage.Contains(notice.Id);
+    // Those of _freshNotices shown in the focus, with the time each had then: their dot is gone, and on screen they are read for
+    // good (Notice.Viewed, MarkReadOnPage). The unread list keeps them until it is chosen again, so that a row does not vanish
+    // from under the pointer as it is clicked. A notice that came back unread (an update, a reminder) has a later time and its
+    // dot again.
+    private readonly Dictionary<string, DateTimeOffset> _readOnPage = new(StringComparer.Ordinal);
+    private bool ReadOnPage(Notice notice) => _readOnPage.TryGetValue(notice.Id, out var at) && at == notice.ReceivedAt;
+    private bool Fresh(Notice notice) => _freshNotices.Contains(notice.Id) && !ReadOnPage(notice);
     // The rows the page lists, with the revision each was built from, and what else the page was built from (see UpdateNoticeRows).
     private readonly List<(Notice Notice, int Revision, string Key, FrameworkElement Row, Action<bool> Select)> _pageRows = [];
     private string _pageKey = "";
@@ -319,14 +323,44 @@ public partial class MainWindow
 
     private void NoticesPage_Click(object sender, RoutedEventArgs e) => SelectPage(DeckPage.Notices);
 
-    // The page is on screen: everything listed counts as seen; what was new keeps its dot until it is shown in the focus.
+    // The page is on screen: a notice is read once it has been shown in the focus, with the rest of its conversation; the others
+    // stay unread, with their dots, on the collapsed count and on the page switch, until then.
     private void NoticesPageShown()
     {
         AgentHookPresence.Refresh(Settings.AgentHarnessesFound, Dispatcher);
         TakeFreshNotices();
         _noticeEarlier = false;
         SettleNoticeFocus();
-        _app.Notices.Hub.MarkAllViewed();
+        if (_preview) return;
+        var center = _app.Notices;
+        // Marked before the page is built (SelectPage, SetExpanded): the change arrives while another page still shows, or within
+        // the opening, which draws the page once.
+        MarkReadOnPage(center, FocusedNotice(center), onScreen: true);
+        // A page built while the panel was closed marked the notice it put in front without reading it; one in front now has been
+        // read just above, any other was never shown.
+        foreach (var id in _readOnPage.Where(r => center.Hub.Find(r.Key) is { Viewed: false } n && n.ReceivedAt == r.Value).Select(r => r.Key).ToList())
+            _readOnPage.Remove(id);
+        KeepSessionNoticesRead(center);
+    }
+
+    // A coding agent's notices are not listed while their session is: its row stands for them, without a dot, so they cannot be
+    // shown in the focus one by one. The page on screen counts them as read.
+    private void KeepSessionNoticesRead(NoticeCenter center)
+    {
+        if (center.Hub.UnviewedCount == 0) return;
+        var sessions = PageSessions();
+        if (sessions.Count == 0) return;
+        var ids = center.Hub.Notices.Where(n => !n.Viewed && SessionOfHook(n, sessions) is not null).Select(n => n.Id).ToList();
+        if (ids.Count > 0) center.Hub.MarkViewed(ids);
+    }
+
+    // Notices that arrived, or came back unread, while the page shows: unread on it too, with a dot until shown in the focus.
+    private void TakeArrivals(NoticeCenter center)
+    {
+        if (center.Hub.UnviewedCount == 0) return;
+        foreach (var notice in center.Hub.Notices)
+            if (!notice.Viewed) _freshNotices.Add(notice.Id);
+        KeepSessionNoticesRead(center);
     }
 
     // The notices not seen yet. While they are the same notices the set stays the same, with what of it was read on the page, so
@@ -417,9 +451,9 @@ public partial class MainWindow
         _noticesRenderQueued = true;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
         {
-            // Marked viewed while the render is still queued: the change that raises is not drawn a second time (perf-8).
+            // Taken while the render is still queued: a change that raises (KeepSessionNoticesRead) is not drawn a second time (perf-8).
             bool showing = _expanded && CurrentPage == DeckPage.Notices;
-            if (showing) _app.Notices.Hub.MarkAllViewed();
+            if (showing && !_preview) TakeArrivals(_app.Notices);
             _noticesRenderQueued = false;
             if (showing && !UpdateNoticeRows()) RenderNotices();
         });
@@ -772,18 +806,32 @@ public partial class MainWindow
     }
 
     // The notice in the focus has been read, with the rest of its conversation, which the focus shows under it: their dots go.
-    private void MarkReadOnPage(NoticeCenter center, Notice? focus)
+    // On screen (onScreen: about to be, NoticesPageShown) they are read for good, which takes them off the collapsed count and the
+    // page switch's dot; a page built while the panel is closed only draws them so.
+    private void MarkReadOnPage(NoticeCenter center, Notice? focus, bool onScreen = false)
     {
-        if (focus is null || _freshNotices.Count == 0) return;
+        if (focus is null || _freshNotices.Count == 0 && center.Hub.UnviewedCount == 0) return;
+        onScreen |= _expanded && !_preview && CurrentPage == DeckPage.Notices;
         string conversation = Conversation(focus);
+        List<string>? read = null;
         foreach (var notice in center.Hub.Notices)
-            if (_freshNotices.Contains(notice.Id) && Conversation(notice) == conversation) _readOnPage.Add(notice.Id);
+        {
+            if (Conversation(notice) != conversation) continue;
+            if (_freshNotices.Contains(notice.Id)) _readOnPage[notice.Id] = notice.ReceivedAt;
+            if (onScreen && !notice.Viewed) (read ??= []).Add(notice.Id);
+        }
+        if (read is not null) center.Hub.MarkViewed(read);
     }
 
     // The unread list from now on leaves out what was read on the page; a new set, so that the page key changes.
     private void ShowUnreadOnly()
     {
-        if (_readOnPage.Count > 0) { _freshNotices = _freshNotices.Where(id => !_readOnPage.Contains(id)).ToHashSet(); _readOnPage.Clear(); }
+        if (_readOnPage.Count > 0)
+        {
+            var read = _app.Notices.Hub.Notices.Where(ReadOnPage).Select(n => n.Id).ToHashSet(StringComparer.Ordinal);
+            _freshNotices = _freshNotices.Where(id => !read.Contains(id)).ToHashSet();
+            _readOnPage.Clear();
+        }
         _noticeUnread = true;
         RenderNotices();
     }

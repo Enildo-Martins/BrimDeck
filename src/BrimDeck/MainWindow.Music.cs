@@ -168,14 +168,14 @@ public partial class MainWindow
         var from = PageContent(before);
         var picture = animate ? PageHandover.Capture(from) : null;
         var place = PageHandover.Place(from);
-        // The recent notices count as seen before the page is built (ShowPage builds it): marked after, the new fresh set and
-        // the viewed marks changed what the page shows, and the whole page was built a second time at background priority in
-        // the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
+        // The notice the page puts in front counts as read before the page is built (ShowPage builds it): marked after, the new
+        // fresh set and the viewed marks changed what the page shows, and the whole page was built a second time at background
+        // priority in the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
         if (page == DeckPage.Notices && changed && _expanded) NoticesPageShown();
         ShowPage(page, animatePage: changed && _expanded && !_preview);
         bool back = Settings.PageOrder.IndexOf(page) < Settings.PageOrder.IndexOf(before);
         _handover.Send(picture, place, PageContent(page), back ? Handover.Back : Handover.Forward);
-        // Chosen again while it shows (the notices hotkey on an open panel): what arrived since counts as seen too.
+        // Chosen again while it shows (the notices hotkey on an open panel): the page starts again from what is unread now.
         if (page == DeckPage.Notices && !changed && _expanded) NoticesPageShown();
     }
     // The page chosen on another display's panel (App.PageChosen).

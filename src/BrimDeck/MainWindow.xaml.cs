@@ -1013,11 +1013,11 @@ public partial class MainWindow : Window
         ContentCanvas.Width = _pageWidth;
         ContentCanvas.Height = pageHeight;
         // The recent notices page is built while the panel is closed a while after what it shows changed (PrebuildNotices); what
-        // arrived since is not on it yet: it is built again before the panel opens, and what it lists counts as seen as on a page
-        // switch, the notices hotkey's opening too.
+        // arrived since is not on it yet: it is built again before the panel opens, and the notice it puts in front counts as read
+        // as on a page switch, the notices hotkey's opening too.
         if (expanded && !wasExpanded && !_preview && CurrentPage == DeckPage.Notices && _app.Notices is not null)
         {
-            // Marking the list seen raises Changed; the page is drawn here once, not again at background priority mid-opening.
+            // Marking it read raises Changed; the page is drawn here once, not again at background priority mid-opening.
             bool queued = _noticesRenderQueued;
             _noticesRenderQueued = true;
             try { ShowNoticesOnOpening(); }
