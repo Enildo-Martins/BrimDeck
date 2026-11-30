@@ -20,13 +20,24 @@ internal sealed class WeatherInks
     public WeatherInks(PanelLook look)
     {
         string primary = look.Primary, sun = look.Hex("caution"), accent = look.Accent, secondary = look.Secondary;
-        string Solid(string color) { var c = (Color)ColorConverter.ConvertFromString(color); return Color.FromRgb(c.R, c.G, c.B).ToString(); }
+        // A see-through theme color (the dark theme's secondary text is #9EEBEBF5) as it shows on the surface: mixing it as it is
+        // would drop its transparency and take the bright color under it.
+        string Solid(string color) => Flat(look, color);
         string[] colors = look.HighContrast ? [primary, primary, primary, primary, primary, primary, primary]
             : [primary, sun, look.Readable(Moon), accent, AgendaDraw.Mix(accent, primary, .5), Solid(secondary), AgendaDraw.Mix(sun, Solid(secondary), .5)];
         _colors = colors;
         _brushes = [.. colors.Select(color => (Brush)UI.Brush(color))];
     }
     public Brush this[WeatherInk ink] => _brushes[(int)ink];
+    // A theme color as it shows on the theme's surface, without transparency.
+    internal static string Flat(PanelLook look, string color)
+    {
+        var c = (Color)ColorConverter.ConvertFromString(color);
+        var s = (Color)ColorConverter.ConvertFromString(look.Hex("surface"));
+        double a = c.A / 255.0;
+        byte Part(byte over, byte under) => (byte)Math.Round(under + (over - under) * a);
+        return Color.FromRgb(Part(c.R, s.R), Part(c.G, s.G), Part(c.B, s.B)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
     public string Hex(WeatherInk ink) => _colors[(int)ink];
     // The moon's own color: neither a theme color nor yellow, a night blue clearly apart from the rain's accent.
     private const string Moon = "#9B9DF4";

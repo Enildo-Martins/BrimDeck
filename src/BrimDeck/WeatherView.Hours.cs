@@ -164,15 +164,22 @@ internal sealed partial class WeatherView
             ToolTipService.SetVerticalOffset(button, -4);
             tools.Children.Add(button);
         }
-        var words = Text(Loc.T("现在", "Now"), 12, Look.Primary);
+        // As the switch's segments that are not chosen: the words in the second color, the first under the pointer, over the
+        // switch's own see-through fill; the chosen segment's fill while pressed. At the default place it is faded and still.
+        bool away = shift != home;
+        var words = Text(Loc.T("现在", "Now"), 12, Look.Secondary);
         words.HorizontalAlignment = HorizontalAlignment.Center;
         var face = new Border { Height = 24, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(10, 0, 10, 0), Background = UI.Brush(Look.Hex("switchFill")), Child = words };
-        var back = AgendaDraw.Bare(face, Loc.T("回到现在", "Back to now"), () => _moveHours?.Invoke(home),
-            (over, down) => face.Background = UI.Brush(down ? Look.FillSelected : over ? AgendaDraw.Mix(Look.Hex("switchFill"), Look.FillSelected, .5) : Look.Hex("switchFill")));
+        var back = AgendaDraw.Bare(face, Loc.T("回到现在", "Back to now"), () => { if (away) _moveHours?.Invoke(home); }, (over, down) =>
+        {
+            if (!away) return;
+            face.Background = UI.Brush(down ? Look.FillSelected : Look.Hex("switchFill"));
+            words.Text.Foreground = UI.Brush(over || down ? Look.Primary : Look.Secondary);
+        });
         back.Margin = new Thickness(6, 0, 0, 0);
         back.VerticalAlignment = VerticalAlignment.Center;
-        back.IsEnabled = shift != home;
-        if (!back.IsEnabled) back.Opacity = .4;
+        back.IsEnabled = away;
+        if (!away) back.Opacity = .4;
         tools.Children.Add(back);
         return tools;
     }

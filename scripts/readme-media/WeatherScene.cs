@@ -130,6 +130,17 @@ internal sealed partial class Renderer
             use.Invoke(null, [_settings, false, false]); Refresh();
             await Shot("theme-" + theme.Id, Rain(), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
             await Shot("theme-" + theme.Id + "-warning", Extreme());
+            // The "现在" button away from now, under the pointer and pressed, in the dark and the light theme.
+            if (theme.Id is "dark" or "light")
+                foreach (var (state, events) in new[] { ("hover", new[] { System.Windows.Input.Mouse.MouseEnterEvent }), ("pressed", new[] { System.Windows.Input.Mouse.MouseEnterEvent, (RoutedEvent)UIElement.PreviewMouseLeftButtonDownEvent }) })
+                    await Shot($"theme-{theme.Id}-now-{state}", Main(), before: view => Set(view, "_hourShift", -14), after: view =>
+                    {
+                        var back = FindNamed((FrameworkElement)view, "回到现在", "Back to now");
+                        foreach (var routed in events)
+                            back?.RaiseEvent(routed == System.Windows.Input.Mouse.MouseEnterEvent
+                                ? new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = routed }
+                                : new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = routed });
+                    });
         }
         HighContrast(true);
         await Shot("theme-high-contrast", Rain(), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
@@ -234,6 +245,18 @@ internal sealed partial class Renderer
         Console.WriteLine("weather-w6-cities-menu");
         await Align("weather-w6-cities-menu", host, host);
         host.Child = null;
+    }
+
+    // An element of the page by its accessible name.
+    private static FrameworkElement? FindNamed(DependencyObject parent, params string[] names)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            if (VisualTreeHelper.GetChild(parent, i) is not FrameworkElement child) continue;
+            if (names.Contains(System.Windows.Automation.AutomationProperties.GetName(child))) return child;
+            if (FindNamed(child, names) is { } found) return found;
+        }
+        return null;
     }
 
     // Where the left column's parts lie, in DIPs from the panel's left edge (the page lies 16 in): the warning's box, the column's

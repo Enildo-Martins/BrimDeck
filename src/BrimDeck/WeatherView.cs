@@ -396,7 +396,7 @@ internal sealed partial class WeatherView : Grid
         string color = WeatherText.Snow(code) ? Look.Primary
             : WeatherText.Precipitation(code) ? Look.Accent
             : code is 0 or 1 && s.IsDay ? Look.Hex("caution")
-            : AgendaDraw.Mix(Look.Secondary, Look.Accent, .35);
+            : AgendaDraw.Mix(WeatherInks.Flat(Look, Look.Secondary), Look.Accent, .35);
         var c = (Color)ColorConverter.ConvertFromString(color);
         c = Color.FromRgb(c.R, c.G, c.B);
         byte center = NoticeGlow.Center(new ThemeColor(255, c.R, c.G, c.B), Look.Current);
