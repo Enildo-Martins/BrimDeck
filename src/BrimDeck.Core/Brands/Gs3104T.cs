@@ -14,10 +14,10 @@ namespace BrimDeck.Core;
 // channel. Nothing is answered while the keyboard is asleep (a timed-out read means that, never 0 %), which is why a level
 // of 0 is taken as the asleep marker and left out (vigil-watt's rule for the same family), and why the read is spaced.
 //
-// Sources: ksanjeev284/acer-popgo-companion docs/PROTOCOL_MAP.md (the OnMicro 32C2:0066 command table: 0x01 level, 0x20
-// identity, 0x04 status, 0x02 bank dump; the descriptor fingerprint; the asleep behaviour), evren-oct/vigil-watt's pct=0
-// rule (facts only), and this machine's own measurements: kb-battery-bridge/tools/experiment-log-r4.md (2026-11-29: the
-// identity, status, level and bank-dump answers byte for byte, on 05AC:024F dongle firmware "USB Dongle", level 0x38=56).
+// Sources: ksanjeev284/acer-popgo-companion docs/PROTOCOL_MAP.md (MIT; the OnMicro 32C2:0066 command table: 0x01 level,
+// 0x20 identity, 0x04 status, 0x02 bank dump; the descriptor fingerprint; the asleep behaviour), evren-oct/vigil-watt's
+// pct=0 rule (MIT; facts only). Checked on a GS3104T's receiver (product string "USB Dongle"): the level answer
+// B5 01 01 38 43 07 00 10, 56 %.
 [BrandFamilies]
 public static class Gs3104T
 {
@@ -25,15 +25,11 @@ public static class Gs3104T
     public const int Page = 0xFFB5;
 
     // The level query: the output report, report id first, echoed back with the level in byte 3.
-    public static byte[] Request() => new byte[] { 0xB5, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 };
+    public static byte[] Request() => BrandFamilies.Frame(8, 0xB5, 0x01);
 
     // The answer: [0xB5, 0x01, flags, percent, ...]. Percent 0 is the asleep marker (the level the firmware caches while
     // the keyboard sleeps), over 100 does not happen; both go back as "no answer", never as a level. No charge bit.
-    public static BatteryRead? Battery(byte[] report)
-    {
-        if (report.Length < 8 || report[0] != 0xB5 || report[1] != 0x01) return null;
-        return report[3] is > 0 and <= 100 ? new BatteryRead(report[3]) : null;
-    }
+    public static BatteryRead? Battery(byte[] r) => r.Length >= 8 && r[0] == 0xB5 && r[1] == 0x01 && r[3] is > 0 and <= 100 ? new(r[3]) : null;
 
     // The OnMicro dongle's own collection: Apple's borrowed ids, but the vendor page, the usage and the two 8-byte report
     // lengths are the receiver's fingerprint, shared with no other 05AC:024F device this code reads. The interface is not
@@ -42,29 +38,12 @@ public static class Gs3104T
         => shape.Vendor == Vendor && shape.Product == Product && UsagePages.Is(shape.UsagePage, Page)
             && shape.Usage == 0x0001 && shape.InputLength == 8 && shape.OutputLength == 8;
 
-    // Explicit arrays and named methods instead of collection expressions and lambdas: a collection expression
-    // targeting IEnumerable<T> emits a private helper type (<>z__ReadOnlySingleElementList`1) and a lambda emits a
-    // display class (<>c) with compiler-generated methods, all inside this assembly — any tool that copies the type
-    // into another assembly would leave them behind and the copied type would fail at runtime. Named static methods
-    // and plain arrays carry everything with the type itself.
-    private static BrandWay Way() => new BrandWay("gs3104t.battery", WayTransport.Output, Request(), Battery)
-    {
-        TimeoutMs = 1000,
-        // One query per read, no immediate second one: the receiver answers only while the keyboard is awake, and
-        // when it is asleep the request simply times out — a retry inside the same pass would send the frame twice
-        // within one MinIntervalMs window (CodeRabbit's note on PR #421).
-        Attempts = 1,
-        // The keyboard is asked at most once in half a minute; between, the last level stands (the link is a 2.4 GHz
-        // one and the firmware caches the level anyway, so asking more often buys nothing).
-        MinIntervalMs = 30_000,
-    };
-
-    private static BrandFamily Family() => new BrandFamily("GANSS GS3104T", Takes, WaysOf)
-    { Kind = KindOf, Prefix = "gs3104t", DisplayName = DisplayNameOf };
-
-    private static BrandWay[] WaysOf(HidShape _) => new BrandWay[] { Way() };
-    private static DeviceKind? KindOf(HidShape _) => DeviceKind.Keyboard;
-    private static string? DisplayNameOf(HidShape _) => "GS3104T (2.4G)";
-
-    public static IEnumerable<BrandFamily> Families => new BrandFamily[] { Family() };
+    // One query per read (Attempts 1): an asleep keyboard leaves it unanswered, and a second try would only send the frame
+    // again. At most one read in half a minute: the firmware caches the level, so asking more often gives nothing new.
+    public static IEnumerable<BrandFamily> Families =>
+    [
+        new("GANSS GS3104T", Takes,
+            _ => [new BrandWay("gs3104t.battery", WayTransport.Output, Request(), Battery) { TimeoutMs = 1000, Attempts = 1, MinIntervalMs = 30_000 }])
+        { Kind = _ => DeviceKind.Keyboard, Prefix = "gs3104t", DisplayName = _ => "GS3104T (2.4G)" },
+    ];
 }
