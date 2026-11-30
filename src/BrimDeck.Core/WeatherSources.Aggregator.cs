@@ -27,10 +27,34 @@ public static class WeatherAggregator
         if (progress is not null && owners.Any(owner => owner.Value is not null && IsDeferred(owner.Key)))
             progress(Merge(city, sourceId, owners, parts));
         var supplement = LoadDailySupplementAsync();
+        var earlierHours = LoadEarlierHoursAsync();
         await FetchRoundAsync(city, settings, owners, parts, deferred: true, token: token);
         var dailySupplement = await supplement;
+        var earlier = await earlierHours;
         token.ThrowIfCancellationRequested();
-        return Merge(city, sourceId, owners, parts, dailySupplement, recordHours: true);
+        return Merge(city, sourceId, owners, parts, dailySupplement, recordHours: true, earlier: earlier);
+
+        // 和风的逐小时预报从下一小时开始，时光机不含今天：今天已过去的小时本机没有记全时，用 Open-Meteo 的逐小时
+        // （请求带过去 24 小时）补上，只取今天 0 时到当前整点之前、本机缺的那些小时。补到的随这次刷新记进本机历史，
+        // 之后的刷新不再请求。
+        async Task<List<HourPoint>?> LoadEarlierHoursAsync()
+        {
+            if (sourceId != HeFengSource.Id || owners.GetValueOrDefault(WeatherDomain.Hourly) is null) return null;
+            string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
+            var instant = DateTimeOffset.UtcNow;
+            var local = instant.ToOffset(ClockOffset(zone, city, instant));
+            var known = WeatherHourHistory.Read(WeatherHourHistory.Key(city, sourceId));
+            var missing = Enumerable.Range(0, local.Hour).Select(hour => HourKey(new DateTimeOffset(local.Year, local.Month, local.Day, hour, 0, 0, local.Offset)))
+                .Where(key => !known.TryGetValue(key, out var point) || !point.HasData()).ToHashSet(StringComparer.Ordinal);
+            if (missing.Count == 0) return null;
+            try
+            {
+                var part = await new OpenMeteoSource().FetchAsync(city, settings, [WeatherDomain.Hourly], token);
+                return part?.Hours?.Where(hour => missing.Contains(hour.Time) && hour.HasData()).ToList();
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch { return null; }
+        }
 
         async Task<DailySupplement?> LoadDailySupplementAsync()
         {
@@ -121,7 +145,7 @@ public static class WeatherAggregator
     }
 
     // 合并：先建立以今天为中心的 24 天日期轴（历史 10 + 今天 + 未来 13），再按域把负责来源的数据叠上去。
-    private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false)
+    private static WeatherSnapshot Merge(City city, string sourceId, IReadOnlyDictionary<WeatherDomain, IWeatherSource?> owners, Dictionary<string, WeatherPart> parts, DailySupplement? supplement = null, bool recordHours = false, List<HourPoint>? earlier = null)
     {
         // 以城市当地日期为中心：查询国外城市时，“今天”不能按用户所在时区算。
         string? zone = city.TimeZoneId ?? parts.Values.Select(part => part.TimeZone).FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
@@ -221,10 +245,9 @@ public static class WeatherAggregator
             }
         }
 
-        // 逐时窗口以「当前整点」为起点：当前 + 未来 23 小时，来源给到更远时最多 48 条。
-        // 过去的小时不展示（各预报源都拿不到，不联网补、不冒充预报）。当前小时和风要到下一整点才给，
-        // 优先用本地历史兜底：每次成功刷新都把当时的整点数据存进 weather/hour-history，
-        // 同一小时内的后续刷新就能用上实测；本地也没有就留空（null），界面隐藏数值。
+        // 逐时窗口以「当前整点」为起点：当前 + 未来 23 小时，来源给到更远时最多 48 条；今天已过去的小时另列在 Earlier。
+        // Open-Meteo 的逐小时带过去 24 小时；和风要到下一整点才给，先用本地历史兜底（每次成功刷新都把当时的整点数据存进
+        // weather/hour-history），本地也没有的今天的小时由 Open-Meteo 补上；都没有就留空（null），界面不画。
         if (supplement is not null)
         {
             bool contributed = false;
@@ -243,6 +266,15 @@ public static class WeatherAggregator
         if (local.Count == 0) local = WeatherHourHistory.Read(cityKey); // History saved by earlier versions.
         foreach (var (time, point) in local)
             if (!hours.TryGetValue(time, out var fresh) || !fresh.HasData()) hours[time] = point;
+        // 今天已过去、本机也没有的小时：Open-Meteo 补上的（LoadEarlierHoursAsync）。
+        bool filled = false;
+        foreach (var point in earlier ?? [])
+            if (!hours.TryGetValue(point.Time, out var fresh) || !fresh.HasData()) { hours[point.Time] = point; filled = true; }
+        if (filled)
+        {
+            if (!used.TryGetValue(WeatherDomain.Hourly, out var names)) used[WeatherDomain.Hourly] = names = [];
+            names.Add(OpenMeteoDailySupplement.Name);
+        }
         // 字典合并后顺序不保证有序（本地历史与预报源交错插入），先按整点键排好序再找锚点，窗口切片才可靠。
         var anchor = DateTimeOffset.UtcNow;
         if (air is not null && air.HourAqi.Count > 0)
@@ -261,7 +293,7 @@ public static class WeatherAggregator
         // 今天已经过去的小时：当地 0 时起、当前整点之前，有数据的才列出。
         var localStart = anchor.ToOffset(ClockOffset(zone, city, anchor));
         string midnight = new DateTimeOffset(localStart.Year, localStart.Month, localStart.Day, 0, 0, 0, localStart.Offset).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
-        var earlier = hours.Values.Where(hour => string.CompareOrdinal(hour.Time, midnight) >= 0 && string.CompareOrdinal(hour.Time, hourList[0].Time) < 0 && hour.HasData())
+        var pastHours = hours.Values.Where(hour => string.CompareOrdinal(hour.Time, midnight) >= 0 && string.CompareOrdinal(hour.Time, hourList[0].Time) < 0 && hour.HasData())
             .OrderBy(hour => hour.Time, StringComparer.Ordinal).ToArray();
         // 没有夜间分段的来源（Open-Meteo 等）从逐时窗口当晚 18–23 点补一个夜间天气码，
         foreach (var (date, point) in dayMap)
@@ -293,7 +325,7 @@ public static class WeatherAggregator
             Current = current,
             Air = air,
             Hours = [.. hourList],
-            Earlier = earlier,
+            Earlier = pastHours,
             Days = dates.Select(date => dayMap[WeatherClock.DateKey(date)]).ToArray(),
             Minutes = minutes.OrderBy(m => m.Time, StringComparer.Ordinal).ToArray(),
             MinuteSummary = minuteSummary ?? "",

@@ -13,14 +13,22 @@ namespace BrimDeck;
 internal sealed class WeatherInkText : FrameworkElement
 {
     public TextBlock Text { get; }
-    private (string Key, double Top, double Bottom)? _ink;
+    private (string Key, double Top, double Bottom, double Baseline)? _ink;
     // Where the ink's top goes below the element's top, in place of centring it: the large temperature's unit, level with the top
     // of the digits.
     public double? InkTopAt { get; set; }
+    // Words that share a line with words of another size or another shape stand on one baseline (dev-docs: weather-page.md, 10.3):
+    // BaselineWith puts this text's baseline where the other's is (both in rows of one height), and InkOf centres the text by the
+    // outline of other words in its font and size (a switch's words, by all of them together), not by its own.
+    public WeatherInkText? BaselineWith { get; set; }
+    public string? InkOf { get; set; }
 
     public WeatherInkText(TextBlock text)
     {
         Text = text;
+        // Placed where its ink or its baseline says, not moved to a whole pixel by the layout's rounding, which moves each text by
+        // its own fraction and would part two baselines meant to be one.
+        text.UseLayoutRounding = false;
         AddVisualChild(text);
         AddLogicalChild(text);
         VerticalAlignment = VerticalAlignment.Stretch;
@@ -38,27 +46,36 @@ internal sealed class WeatherInkText : FrameworkElement
 
     protected override Size ArrangeOverride(Size size)
     {
-        var (top, bottom) = Ink();
-        double height = Text.DesiredSize.Height;
-        double y = !double.IsFinite(top) ? (size.Height - height) / 2 : InkTopAt is { } at ? at - top : (size.Height - top - bottom) / 2;
-        Text.Arrange(new Rect(0, y, size.Width, height));
+        Text.Arrange(new Rect(0, Top(size.Height), size.Width, Text.DesiredSize.Height));
         return size;
     }
 
-    // Where the glyphs' outline starts and ends below the top of the text's line.
-    public (double Top, double Bottom) Ink()
+    // Where the text's line starts below the top of a row this high.
+    private double Top(double height)
     {
-        string content = Text.Text;
+        if (BaselineWith is { } other && !ReferenceEquals(other, this))
+            return other.Top(height) + other.Measures().Baseline - Measures().Baseline;
+        var (top, bottom, _) = Measures();
+        if (!double.IsFinite(top)) return (height - Text.DesiredSize.Height) / 2;
+        return InkTopAt is { } at ? at - top : (height - top - bottom) / 2;
+    }
+
+    // Where the glyphs' outline starts and ends below the top of the text's line.
+    public (double Top, double Bottom) Ink() { var (top, bottom, _) = Measures(); return (top, bottom); }
+
+    // The outline's top and bottom (of InkOf's words where given) and the baseline, below the top of the text's line.
+    private (double Top, double Bottom, double Baseline) Measures()
+    {
+        string content = InkOf ?? Text.Text;
         string key = string.Join('|', content, Text.FontFamily.Source, Text.FontSize, Text.FontWeight, Text.FontStyle);
-        if (_ink is { } known && known.Key == key) return (known.Top, known.Bottom);
-        if (content.Trim().Length == 0) { _ink = (key, double.NaN, double.NaN); return (double.NaN, double.NaN); }
-        var formatted = new FormattedText(content, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+        if (_ink is { } known && known.Key == key) return (known.Top, known.Bottom, known.Baseline);
+        var formatted = new FormattedText(content.Trim().Length == 0 ? "0" : content, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
             new Typeface(Text.FontFamily, Text.FontStyle, Text.FontWeight, FontStretches.Normal), Text.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         // The text's line keeps the font's own height (no LineHeight is set on these words), as FormattedText's does.
         var bounds = formatted.BuildGeometry(new Point()).Bounds;
-        var ink = bounds.IsEmpty ? (double.NaN, double.NaN) : (bounds.Top, bounds.Bottom);
-        _ink = (key, ink.Item1, ink.Item2);
-        return ink;
+        var ink = content.Trim().Length == 0 || bounds.IsEmpty ? (double.NaN, double.NaN) : (bounds.Top, bounds.Bottom);
+        _ink = (key, ink.Item1, ink.Item2, formatted.Baseline);
+        return (ink.Item1, ink.Item2, formatted.Baseline);
     }
 
     // A word of the weather page: the panel font at a size, color and weight.

@@ -97,7 +97,9 @@ internal sealed partial class WeatherView
         row.Children.Add(nameText);
         if (parent.Length > 0 && left - nameWidth >= 28)
         {
+            // The level above, smaller, on the name's baseline.
             var parentText = Text(parent, 12, Look.Secondary);
+            parentText.BaselineWith = nameText;
             parentText.Margin = new Thickness(5, 0, 0, 0);
             parentText.MaxWidth = Math.Max(0, left - nameWidth - 5);
             row.Children.Add(parentText);

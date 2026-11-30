@@ -51,7 +51,7 @@ internal sealed partial class Renderer
         {
             var view = View()!;
             Program.SetProperty(view, "Clock", (Func<DateTimeOffset>)(() => snapshot?.TimeZoneId == "America/Los_Angeles" ? new DateTimeOffset(2026, 11, 25, 14, 20, 0, TimeSpan.FromHours(-8)) : WeatherNow));
-            Set(view, "_hourShift", 0); Set(view, "_warning", null);
+            Set(view, "_hourShift", -3); Set(view, "_warning", null);
             before?.Invoke(view);
             Program.Call(view, "Present", [typeof(WeatherSnapshot), typeof(bool), typeof(bool), typeof(string)], snapshot, failed, fetching, reason);
         }
@@ -81,7 +81,7 @@ internal sealed partial class Renderer
         await Align("weather-page-switch", (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(System.Windows.Media.VisualTreeHelper.GetParent(usage)));
         var rain = Rain();
         await Shot("w2-rain", rain, after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
-        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", 0); });
+        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", -3); });
         await Shot("w15-earlier", Main(), before: view => Set(view, "_hourShift", -14));
         await Shot("w15-earlier-hover", Main(), before: view => Set(view, "_hourShift", -14), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(10));
         await Shot("w15-later", Main(), before: view => Set(view, "_hourShift", 12));
@@ -386,6 +386,35 @@ internal sealed partial class Renderer
         root.UpdateLayout();
         // The page's own rows, not the window's list of pages.
         await Align("weather-settings", (FrameworkElement)Program.Field(window, "_content")!, root);
+        // The line under "使用当前位置" as the maintainer saw it, made by the page's own text helper, at 150 % and 400 %: whether
+        // its characters keep one face, one size and one baseline (dev-docs: weather-page.md, 10.3).
+        foreach (var mode in new[] { TextFormattingMode.Ideal, TextFormattingMode.Display })
+            foreach (var scale in new[] { 1.5, 4.0 })
+            {
+                var block = (TextBlock)Program.Call(window, "TextLine", [typeof(string), typeof(double), typeof(string), typeof(FontWeight?)],
+                    Loc.T("温州市 新北 · 按网络地址估计", "Wenzhou Xinbei · Estimated from the network address"), 11.5, "#A1A1AA", null)!;
+                var host = new Border { Background = new SolidColorBrush(Color.FromRgb(0x16, 0x16, 0x18)), Padding = new Thickness(6), Child = block };
+                TextOptions.SetTextFormattingMode(host, mode);
+                host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
+                var bitmap = new RenderTargetBitmap((int)Math.Ceiling(host.ActualWidth * scale), (int)Math.Ceiling(host.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                bitmap.Render(host); bitmap.Freeze();
+                string name = $"weather-settings-located-{mode.ToString().ToLowerInvariant()}-{scale * 100:0}";
+                Write(bitmap, Path.Combine(output, name + ".png"));
+                // Which face each character is drawn in, from the text's own glyph runs.
+                if (mode == TextFormattingMode.Ideal && scale == 4.0)
+                {
+                    var faces = new StringBuilder();
+                    void Runs(Drawing? drawing)
+                    {
+                        if (drawing is DrawingGroup group) foreach (var child in group.Children) Runs(child);
+                        else if (drawing is GlyphRunDrawing run)
+                            faces.AppendLine(CultureInfo.InvariantCulture, $"'{new string([.. run.GlyphRun.Characters])}'  {run.GlyphRun.GlyphTypeface.FamilyNames.Values.FirstOrDefault()} {run.GlyphRun.FontRenderingEmSize * 72 / 96:0.##}pt  baseline y {run.GlyphRun.BaselineOrigin.Y:0.##}");
+                    }
+                    Runs(VisualTreeHelper.GetDrawing(block));
+                    File.WriteAllText(Path.Combine(output, "weather-settings-located-runs.txt"), faces.ToString());
+                }
+                Console.WriteLine(name);
+            }
         try { window.Close(); } catch (ArgumentOutOfRangeException) { }
     }
 
@@ -410,6 +439,9 @@ internal sealed partial class Renderer
             TextOptions.SetTextFormattingMode(host, TextFormattingMode.Ideal);
             host.Measure(new Size(width, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize));
             await Settle();
+            // The pointer on the second result: its rounded fill and its "添加".
+            var rows = body.Children.OfType<ScrollViewer>().First().Content as StackPanel;
+            rows?.Children[1].RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
             host.Measure(new Size(width, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize)); host.UpdateLayout();
             var bitmap = new RenderTargetBitmap((int)(width * scale), (int)Math.Ceiling(host.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
             bitmap.Render(host); bitmap.Freeze();

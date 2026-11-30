@@ -14,6 +14,7 @@ static class WeatherPageTests
             Summary(check);
             Rain(check);
             Text(check);
+            Places(check);
             Loc.Use(Loc.English);
             English(check);
         }
@@ -91,6 +92,27 @@ static class WeatherPageTests
         var now = Snapshot();
         now.Minutes = Minutes(i => i < 3 ? 1 : 0);
         check("Rain outlook: rain under way stops within the window", WeatherSummary.Outlook(now, Now) is { Raining: true, StopsIn: 15 });
+    }
+
+    // The geocoder's results for "深圳": the city first; the villages of the same name (6,700 people in Taoyuan, none known in
+    // Quanzhou) left out; the city's own name not repeated above it; one spelling of "臺灣省 or 台灣省".
+    private static void Places(Action<string, bool> check)
+    {
+        var found = new[]
+        {
+            new GeoPlace("深圳", "臺灣省 or 台灣省", "桃園市", "台湾", "PPL", 6700, 24.96, 121.01),
+            new GeoPlace("深圳", "福建省", "泉州市", "中国", "PPL", null, 24.8, 118.44),
+            new GeoPlace("深圳", "广东", "深圳", "中国", "PPLA2", 17494398, 22.55, 114.07),
+        };
+        var tidy = GeoNames.Tidy(found);
+        check("Places: a city comes first and same-named villages are left out", tidy.Count == 1 && tidy[0].Feature == "PPLA2");
+        check("Places: the city's name is not repeated above it", GeoNames.FullName(tidy[0]) == "深圳 · 广东 · 中国");
+        check("Places: a name given as two spellings gives one", GeoNames.FullName(found[0]) == "深圳 · 桃園市 · 台灣省 · 台湾");
+        var villages = GeoNames.Tidy([found[1], found[0]]);
+        check("Places: without a city, the villages stay, the larger first", villages.Count == 2 && villages[0].Population == 6700);
+        check("Places: a place of the same name far from the network address is another place",
+            !GeoNames.Near(new GeoPlace("新北", "浙江", "温州市", "中国", "PPL", null, 27.57, 119.71), 25.01, 121.46)
+            && GeoNames.Near(new GeoPlace("新北", null, null, "台湾", "PPLA", 3974911, 25.01, 121.46), 25.0, 121.5));
     }
 
     private static void Text(Action<string, bool> check)

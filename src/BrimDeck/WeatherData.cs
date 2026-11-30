@@ -141,13 +141,14 @@ internal static class WeatherData
             return [];
         }
         using var doc = JsonDocument.Parse(await Http.GetStringAsync("https://geocoding-api.open-meteo.com/v1/search?count=10&language=" + (Loc.IsEnglish ? "en" : "zh") + "&name=" + Uri.EscapeDataString(raw), token));
-        var cities = new List<City>();
+        // The results in order, villages that share a city's name left out, the names tidied (GeoNames).
+        var places = new List<GeoPlace>();
         if (doc.RootElement.TryGetProperty("results", out var list))
             foreach (var c in list.EnumerateArray())
-                cities.Add(new City(
-                    City.Compose(Json.Text(c, "name"), Json.Text(c, "admin2"), Json.Text(c, "admin1"), Json.Text(c, "country")),
-                    c.GetProperty("latitude").GetDouble(), c.GetProperty("longitude").GetDouble()) { TimeZoneId = Json.Text(c, "timezone"), CountryCode = Json.Text(c, "country_code") });
-        return cities;
+                places.Add(new GeoPlace(Json.Text(c, "name") ?? "", Json.Text(c, "admin1"), Json.Text(c, "admin2"), Json.Text(c, "country"), Json.Text(c, "feature_code"),
+                    c.TryGetProperty("population", out var population) && population.ValueKind == JsonValueKind.Number && population.TryGetInt64(out long people) ? people : null,
+                    c.GetProperty("latitude").GetDouble(), c.GetProperty("longitude").GetDouble(), Json.Text(c, "timezone"), Json.Text(c, "country_code")));
+        return [.. GeoNames.Tidy(places).Select(place => new City(GeoNames.FullName(place), place.Latitude, place.Longitude) { TimeZoneId = place.TimeZone, CountryCode = place.CountryCode })];
     }
     // 和风 GeoAPI v2 city/lookup：按地名或「经度,纬度」坐标反查最多 10 个，结构化解析省/市/国家/城市 id。
     // 和风明确禁止缓存 GeoAPI 数据，因此这里不做任何落盘/内存缓存：防抖后的每一次查询都直接请求。
@@ -295,7 +296,10 @@ internal static class WeatherData
                         // IP 或搜索带来的国家码可能属于代理出口，不附加到系统坐标上。
                         return best with { Latitude = at.Latitude, Longitude = at.Longitude, TimeZoneId = null, CountryCode = null };
                     }
-                    return best;
+                    // Without Windows' position the network address alone places us: a place of the same name farther than 100 km
+                    // from it is another place (an address that says "新北" found villages of that name across the mainland, and the
+                    // nearest, in 温州市, was taken), so its name is not used; the address's own city, region and country are.
+                    if (Geo.DistanceKm(lat, lon, best.Latitude, best.Longitude) <= 100) return best;
                 }
             }
             var parts=new List<string>();

@@ -69,12 +69,14 @@ public sealed partial class SettingsWindow
                 var levels = City.SplitLevels(city.Name);
                 // The name and the levels above it, centred in the row by their ink.
                 var words = new StackPanel { Orientation = Orientation.Horizontal };
-                words.Children.Add(new WeatherInkText(TextLine(levels.FirstOrDefault() ?? city.Name, 13, TextPrimary, FontWeights.SemiBold)));
+                var named = new WeatherInkText(TextLine(levels.FirstOrDefault() ?? city.Name, 13, TextPrimary, FontWeights.SemiBold));
+                words.Children.Add(named);
                 string above = string.Join(" · ", levels.Skip(1).Take(Math.Max(0, levels.Length - 2)));
                 if (above.Length > 0)
                 {
+                    // The levels above, smaller, on the name's baseline.
                     var parent = TextLine(above, 12, TextSecondary); parent.TextTrimming = TextTrimming.CharacterEllipsis;
-                    words.Children.Add(new WeatherInkText(parent) { Margin = new Thickness(12, 0, 0, 0) });
+                    words.Children.Add(new WeatherInkText(parent) { Margin = new Thickness(12, 0, 0, 0), BaselineWith = named });
                 }
                 Grid.SetColumn(words, 1); row.Children.Add(words);
                 var remove = new Button { Style = (Style)FindResource("SettingsGlyphButton"), ToolTip = Loc.T("删除城市", "Remove city"), Width = 28, Height = 28, Padding = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
@@ -264,8 +266,10 @@ public sealed partial class SettingsWindow
             IsHitTestVisible = false, Visibility = Visibility.Collapsed, RenderTransformOrigin = new Point(.5, .5), RenderTransform = turn };
         var field = new Grid { Children = { box, glass, spinner } };
         body.Children.Add(field);
-        var list = new StackPanel { Margin = new Thickness(-8, 10, -8, 0) };
-        var results = new ScrollViewer { Style = (Style)FindResource("SettingsScrollViewer"), Content = list, Height = 5 * 50, Focusable = false,
+        // The rows reach 8 past the field on each side, their words 8 in from their rounded fill: the list itself is wider, not its
+        // rows, which the list's viewport would cut at its edges.
+        var list = new StackPanel();
+        var results = new ScrollViewer { Style = (Style)FindResource("SettingsScrollViewer"), Content = list, Height = 5 * 50, Focusable = false, Margin = new Thickness(-8, 10, -8, 0),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         body.Children.Add(results);
         var foot = TextLine(Loc.T("没有找到时，请输入完整的名称，例如“五常街道”。", "If a place is not found, enter its full name."), 11.5, TextSecondary);
@@ -302,8 +306,17 @@ public sealed partial class SettingsWindow
             string above = string.Join(" · ", levels.Skip(1).Take(Math.Max(0, levels.Length - 2)));
             if (above.Length > 0) { var line = TextLine(above, 12, TextSecondary); line.TextTrimming = TextTrimming.CharacterEllipsis; words.Children.Add(line); }
             grid.Children.Add(words);
-            var action = TextLine(saved ? Loc.T("已添加", "Added") : Loc.T("添加", "Add"), 12, saved ? TextTertiary : TextPrimary, saved ? null : FontWeights.SemiBold);
-            action.VerticalAlignment = VerticalAlignment.Center; action.Visibility = saved ? Visibility.Visible : Visibility.Hidden;
+            // "已添加" in the third color; else a small outlined "添加", shown while the pointer is on the row.
+            FrameworkElement action;
+            if (saved) action = TextLine(Loc.T("已添加", "Added"), 12, TextTertiary);
+            else
+            {
+                var button = ActionButton(Loc.T("添加", "Add"), () => Add());
+                button.Style = (Style)FindResource("SettingsOutlineButton");
+                button.FontSize = 12; button.Height = 26; button.Padding = new Thickness(12, 0, 12, 0); button.Visibility = Visibility.Hidden;
+                action = button;
+            }
+            action.VerticalAlignment = VerticalAlignment.Center;
             Grid.SetColumn(action, 1); grid.Children.Add(action);
             var row = new Border { Child = grid, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Background = Brushes.Transparent };
             AutomationProperties.SetName(row, (saved ? Loc.T("已添加 ", "Added ") : Loc.T("添加 ", "Add ")) + city.Name);
@@ -317,7 +330,10 @@ public sealed partial class SettingsWindow
             row.Cursor = Cursors.Hand;
             row.MouseEnter += (_, _) => { row.Background = (Brush)FindResource("SettingsFillHover"); action.Visibility = Visibility.Visible; };
             row.MouseLeave += (_, _) => { row.Background = Brushes.Transparent; action.Visibility = Visibility.Hidden; };
-            row.MouseLeftButtonUp += (_, _) =>
+            row.MouseLeftButtonUp += (_, _) => Add();
+            return row;
+
+            void Add()
             {
                 if (state.Cities.Contains(city) || state.Cities.Count >= DeckSettings.MaxWeatherCities) return;
                 state.Cities.Add(city);
@@ -325,8 +341,7 @@ public sealed partial class SettingsWindow
                 foreach (var deck in _app.Decks) deck.WeatherSelectionChanged();
                 _fillWeatherCities?.Invoke();
                 close();
-            };
-            return row;
+            }
         }
         if (found is not null) { box.Text = query; Show(found); return box; }
         box.TextChanged += async (_, _) =>

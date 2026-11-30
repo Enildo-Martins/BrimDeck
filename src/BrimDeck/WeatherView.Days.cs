@@ -65,16 +65,19 @@ internal sealed partial class WeatherView
         foreach (var size in new double[] { 36, 8, 34, 8, 20, 8, 0, 8, 32, 8, TemperatureColumn, 8, roomy ? BarWidth : Math.Max(40, width - 310), 8, TemperatureColumn }) Column(size);
         void Put(FrameworkElement element, int column) { if (element is not WeatherInkText) element.VerticalAlignment = VerticalAlignment.Center; Grid.SetColumn(element, column); grid.Children.Add(element); }
         WeatherInkText Right(WeatherInkText text) { text.HorizontalAlignment = HorizontalAlignment.Right; return text; }
-        Put(Text(isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek), 12.5, Look.Primary, FontWeights.SemiBold), 0);
-        Put(Text(date.ToString("M/d", CultureInfo.InvariantCulture), 11, Look.Tertiary), 2);
+        // The row's words in their sizes on one baseline, the weekday's, centred in the row.
+        var weekday = Text(isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek), 12.5, Look.Primary, FontWeights.SemiBold);
+        WeatherInkText OnLine(WeatherInkText text) { text.BaselineWith = weekday; return text; }
+        Put(weekday, 0);
+        Put(OnLine(Text(date.ToString("M/d", CultureInfo.InvariantCulture), 11, Look.Tertiary)), 2);
         int? code = day.Code ?? day.NightCode;
         if (code is not null) Put(new WeatherIcon(WeatherIcons.For(code, true), Inks, 20), 4);
-        Put(Text(WeatherText.DayCondition(day), 12, Look.Secondary), 6);
-        if (day.RainProb is { } chance && chance >= 30) Put(Right(Text(WeatherText.Percent(chance), 11.5, Look.Accent)), 8);
-        Put(Right(Text(Degree(day.LowC), 12.5, Look.Secondary)), 10);
+        Put(OnLine(Text(WeatherText.DayCondition(day), 12, Look.Secondary)), 6);
+        if (day.RainProb is { } chance && chance >= 30) Put(Right(OnLine(Text(WeatherText.Percent(chance), 11.5, Look.Accent))), 8);
+        Put(Right(OnLine(Text(Degree(day.LowC), 12.5, Look.Secondary))), 10);
         double barWidth = roomy ? BarWidth : Math.Max(40, width - 310);
         Put(RangeBar(day, isToday ? s.Temperature : null, min, max, barWidth), 12);
-        Put(Right(Text(Degree(day.HighC), 12.5, Look.Primary, FontWeights.SemiBold)), 14);
+        Put(Right(OnLine(Text(Degree(day.HighC), 12.5, Look.Primary, FontWeights.SemiBold))), 14);
         var face = new Border { Height = DayRow, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(8, 0, 8, 0), Child = grid, Background = Brushes.Transparent };
         string note = (isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek)) + "  " + DayNote(day);
         void Light() { face.Background = UI.Brush(AgendaDraw.Tint(Look.Primary, .06)); SetNote(note); }

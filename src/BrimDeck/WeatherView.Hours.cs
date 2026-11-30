@@ -1,37 +1,49 @@
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using BrimDeck.Core;
 
 namespace BrimDeck;
 
-// The hours: one chart of the temperature and the chance of precipitation, 24 hours, one column an hour. The icons every three
-// hours at the top; the temperature as a smooth line with a soft fill under it, a dot and its figure every three hours; the
-// chance of precipitation as a bar an hour on the base line, the highest one with its figure; the daytime a little lighter; the
-// sunset, the sunrise and the day after midnight marked under the hours. The pointer on an hour shows that hour's readings. With
-// more than 24 hours from the source, the wheel moves on to the 48th. Under 220 high: eight cells, one every three hours.
+// The hours: one chart of the temperature and the chance of precipitation, 24 hours on screen, one column an hour, from three hours
+// before the current one. The icons every three hours at the top; the temperature as a smooth line with a soft fill under it, a dot
+// and its figure every three hours; the chance of precipitation as a bar an hour on the base line, the highest one on screen with
+// its figure; the daytime a little lighter; a line at now, the hours before it faded; the sunset, the sunrise (each with its icon)
+// and the day after midnight marked under the hours. The whole timeline, from today's first hour with data to the source's last,
+// is drawn once on a strip that slides behind the chart's window: the arrows move it 12 hours with an easing, the wheel 3, a drag
+// follows the pointer. The pointer on an hour shows that hour's readings. Under 220 high: eight cells, one every three hours.
 internal sealed partial class WeatherView
 {
     private const int Shown = 24;
+    // The window's default start: three hours before the current one.
+    private const int HourDefault = -3;
+    // The least height the chart is drawn in.
+    private const double ChartLeast = 120;
+    private static readonly Duration Slide = TimeSpan.FromMilliseconds(250);
+    private const string SunsetIcon = "M12 10V2M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M16 6l-4 4-4-4M16 18a4 4 0 0 0-8 0",
+        SunriseIcon = "M12 2v8M4.93 10.93l1.41 1.41M2 18h2M20 18h2M19.07 10.93l-1.41 1.41M22 22H2M8 6l4-4 4 4M16 18a4 4 0 0 0-8 0";
     // The hour under the pointer: its line, its ring and its tip, laid over the chart.
     private Canvas? _hover;
-    // Shows an hour's readings as the pointer does (the README renderer's).
+    // Shows an hour of the window's readings as the pointer does (the README renderer's).
     internal Action<int>? HoverHour { get; private set; }
 
-    // The window: hours from its start, relative to the default start (the current hour); negative is earlier today.
-    private int _hourShift;
-    // What the right column's head shows for the hours: its title, the note after it, and the arrows and "回到现在".
+    // The window: its start in hours from the current hour; negative is earlier today.
+    private int _hourShift = HourDefault;
+    // What the right column's head shows for the hours: its title, the note after it, and the arrows.
     private string _hoursTitle = "", _hoursNote = "";
     private FrameworkElement? _hoursTools;
-    // A drag of the chart: where it began, and the window's shift then.
-    private (double X, int Shift, double Slot, int Min, int Max)? _drag;
+    // A drag of the chart: where the pointer went down, and what follows it and ends it.
+    private (double X, Action<double> Follow, Action End)? _drag;
+    private Action<int>? _moveHours;
 
-    // The hours from today's first one with data (the earlier ones recorded on this PC, WeatherHourHistory) to the source's last,
-    // one an hour; an hour without data inside the span stays empty and is not drawn. With outdated data, from the current hour.
+    // The hours from today's first one with data (the source's own, or recorded on this PC, WeatherHourHistory) to the source's
+    // last, one an hour; an hour without data inside the span stays empty and is not drawn. With outdated data, from the current hour.
     private List<(HourPoint Hour, DateTime Time)> Timeline(WeatherSnapshot s, DateTimeOffset now)
     {
         var hourStart = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
@@ -53,62 +65,87 @@ internal sealed partial class WeatherView
         var line = Timeline(s, now);
         var hourStart = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
         int current = Math.Max(0, line.FindIndex(item => item.Time == hourStart));
-        int min = -current, max = Math.Max(0, line.Count - Shown - current);
+        int min = -current, max = Math.Max(min, line.Count - Shown - current);
         int shift = _hourShift = Math.Clamp(_hourShift, min, max);
-        int start = current + shift;
-        var hours = line.Skip(start).Take(Shown).ToList();
-        count = Math.Max(1, Math.Min(Shown, line.Count - current));
-        _hoursTitle = Loc.T($"未来 {count} 小时", $"Next {count} hours"); _hoursNote = ""; _hoursTools = null;
-        if (hours.Count == 0) return Words(Loc.T("来源没有逐小时预报。", "The source gives no hourly forecast."), 12, 18, Look.Tertiary);
-        // Away from now the title is the day the window starts on.
-        if (shift != 0)
-        {
-            var day = hours[0].Time.Date;
-            _hoursTitle = day == now.Date ? Loc.T("今天", "Today") : day == now.Date.AddDays(1) ? Loc.T("明天", "Tomorrow") : WeatherText.Weekday(day.DayOfWeek);
-            _hoursNote = Loc.IsEnglish ? day.ToString("ddd, MMM d", CultureInfo.InvariantCulture) : $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}";
-        }
+        int start = Math.Max(0, current + shift);
+        count = Math.Max(1, Math.Min(Shown, line.Count - start));
+        // The title: the day the window starts on, and its date.
+        var day = start < line.Count ? line[start].Time.Date : now.Date;
+        bool named = day == now.Date || day == now.Date.AddDays(1);
+        _hoursTitle = day == now.Date ? Loc.T("今天", "Today") : day == now.Date.AddDays(1) ? Loc.T("明天", "Tomorrow") : WeatherText.Weekday(day.DayOfWeek);
+        _hoursNote = Loc.IsEnglish ? day.ToString(named ? "ddd, MMM d" : "MMM d", CultureInfo.InvariantCulture)
+            : named ? $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}" : $"{day.Month}月{day.Day}日";
+        _hoursTools = null;
+        if (start >= line.Count) return Words(Loc.T("来源没有逐小时预报。", "The source gives no hourly forecast."), 12, 18, Look.Tertiary);
         if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max);
         // The current hour's temperature is the left column's, so the two agree.
-        var temperatures = hours.Select(item => item.Hour.Temperature).ToArray();
-        int nowAt = current - start;
-        if (nowAt >= 0 && nowAt < hours.Count && s.Temperature is { } temperature) temperatures[nowAt] = temperature;
-        if (Short) return Cells(s, hours, temperatures, shift == 0, height >= CellsHeight(true));
-        var chart = Chart(s, hours, temperatures, shift == 0, nowAt, now, width, height);
-        void Move(int to) { to = Math.Clamp(to, min, max); if (to == _hourShift) return; _hourShift = to; Show(force: true); }
+        var temperatures = line.Select(item => item.Hour.Temperature).ToArray();
+        if (s.Temperature is { } temperature && current < line.Count) temperatures[current] = temperature;
+        // Too low for the chart (a narrow page with a warning above it): the eight cells.
+        if (Short || height < ChartLeast)
+        {
+            var window = line.Skip(start).Take(Shown).ToList();
+            return Cells(s, window, temperatures.Skip(start).Take(Shown).ToArray(), current - start, height >= CellsHeight(true), height >= CellsHeight(false));
+        }
+        var (chart, slideTo, offset) = Chart(s, line, temperatures, current, start, now, width, height, min < 0 || max > 0);
+        // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
+        // the title, the arrows and the figures that belong to the window.
+        int target = shift;
+        void Settle(int to) { _hourShift = to; Show(force: true); }
+        void Move(int to)
+        {
+            to = Math.Clamp(to, min, max);
+            if (to == target) return;
+            target = to;
+            slideTo(current + to, true, () => Settle(to));
+        }
+        _moveHours = Move;
         if (min < 0 || max > 0)
         {
-            chart.MouseWheel += (_, e) => { e.Handled = true; Move(_hourShift + (e.Delta < 0 ? 3 : -3)); };
+            chart.MouseWheel += (_, e) => { e.Handled = true; Move(target + (e.Delta < 0 ? 3 : -3)); };
             chart.MouseLeftButtonDown += (_, e) =>
             {
-                _drag = (e.GetPosition(this).X, _hourShift, width / Shown, min, max);
+                double from = offset(), slot = width / Shown;
+                _drag = (e.GetPosition(this).X,
+                    x => slideTo(Math.Clamp(from - x / slot, current + min, current + max), false, null),
+                    () =>
+                    {
+                        int to = Math.Clamp((int)Math.Round(offset()) - current, min, max);
+                        target = to;
+                        slideTo(current + to, true, () => Settle(to));
+                    });
                 CaptureMouse(); e.Handled = true;
             };
         }
-        _moveHours = Move;
         return chart;
     }
-    private Action<int>? _moveHours;
 
-    // A drag moves the window by the hours the pointer passed.
+    // A drag moves the strip with the pointer; at its end the window eases to the nearest hour.
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
         if (_drag is not { } drag || !IsMouseCaptured) return;
-        int to = Math.Clamp(drag.Shift + (int)Math.Round((drag.X - e.GetPosition(this).X) / drag.Slot), drag.Min, drag.Max);
-        if (to != _hourShift) { _hourShift = to; Show(force: true); }
+        drag.Follow(e.GetPosition(this).X - drag.X);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (_drag is null) return;
+        if (_drag is not { } drag) return;
         _drag = null;
         if (IsMouseCaptured) ReleaseMouseCapture();
+        drag.End();
     }
 
-    protected override void OnLostMouseCapture(MouseEventArgs e) { base.OnLostMouseCapture(e); _drag = null; }
+    protected override void OnLostMouseCapture(MouseEventArgs e)
+    {
+        base.OnLostMouseCapture(e);
+        if (_drag is not { } drag) return;
+        _drag = null;
+        drag.End();
+    }
 
-    // The arrows after the title, 12 hours a step, the one at its end faded; "回到现在" while away from now.
+    // The arrows after the title, 12 hours a step, the one at its end faded. Their tips open above them, off the icons below.
     private FrameworkElement HourTools(int shift, int min, int max)
     {
         var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
@@ -116,13 +153,11 @@ internal sealed partial class WeatherView
         earlier.IsEnabled = shift > min;
         var later = IconButton(NextIcon, Loc.T("向后 12 小时", "12 hours later"), () => _moveHours?.Invoke(_hourShift + 12));
         later.IsEnabled = shift < max;
-        tools.Children.Add(earlier); tools.Children.Add(later);
-        if (shift != 0)
+        foreach (var button in new[] { earlier, later })
         {
-            var label = Text(Loc.T("回到现在", "Back to now"), 12, Look.Primary);
-            var back = AgendaDraw.Face(Look, label, Loc.T("回到现在", "Back to now"), () => _moveHours?.Invoke(0), 24, 6, new Thickness(8, 0, 8, 0), Look.Fill);
-            back.Margin = new Thickness(8, 0, 0, 0);
-            tools.Children.Add(back);
+            ToolTipService.SetPlacement(button, PlacementMode.Top);
+            ToolTipService.SetVerticalOffset(button, -4);
+            tools.Children.Add(button);
         }
         return tools;
     }
@@ -132,26 +167,28 @@ internal sealed partial class WeatherView
     // The cells' height with and without the line of the chance of precipitation.
     private static double CellsHeight(bool chances) => 14 + 26 + 18 + (chances ? 14 : 0);
 
-    private FrameworkElement Cells(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours, double?[] temperatures, bool fromNow, bool chances = true)
+    // Lower than the cells with their icons: the hour and the temperature only.
+    private FrameworkElement Cells(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours, double?[] temperatures, int nowAt, bool chances = true, bool icons = true)
     {
-        var grid = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1, Columns = 8, VerticalAlignment = VerticalAlignment.Top };
+        var grid = new UniformGrid { Rows = 1, Columns = 8, VerticalAlignment = VerticalAlignment.Top };
         for (int i = 0; i < hours.Count && grid.Children.Count < 8; i += 3)
         {
             var (hour, time) = hours[i];
-            bool now = fromNow && i == 0;
+            bool now = i == nowAt, past = i < nowAt;
             var cell = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
-            var label = Words(now ? Loc.T("现在", "Now") : WeatherText.Hour(time.Hour), 10.5, 14, now ? Look.Primary : Look.Secondary, now ? FontWeights.SemiBold : null);
+            var label = Words(now ? Loc.T("现在", "Now") : WeatherText.Hour(time.Hour), 10.5, 14, now ? Look.Primary : past ? Look.Tertiary : Look.Secondary, now ? FontWeights.SemiBold : null);
             label.TextAlignment = TextAlignment.Center;
             cell.Children.Add(label);
-            if (hour.Code is { } code)
-                cell.Children.Add(new WeatherIcon(WeatherIcons.For(code, Daytime(s, time)), Inks, 20) { Margin = new Thickness(0, 4, 0, 2), HorizontalAlignment = HorizontalAlignment.Center });
-            var figure = Words(Degree(temperatures[i]), 13, 18, Look.Primary, FontWeights.SemiBold);
+            if (icons && hour.Code is { } code)
+                cell.Children.Add(new WeatherIcon(WeatherIcons.For(code, Daytime(s, time)), Inks, 20) { Margin = new Thickness(0, 4, 0, 2), HorizontalAlignment = HorizontalAlignment.Center, Opacity = past ? .5 : 1 });
+            else if (!icons) cell.Children.Add(new Border { Height = 2 });
+            var figure = Words(Degree(temperatures[i]), 13, 18, past ? Look.Secondary : Look.Primary, FontWeights.SemiBold);
             figure.TextAlignment = TextAlignment.Center;
             cell.Children.Add(figure);
             if (chances)
             {
                 var chance = Words(hour.RainProb >= 30 ? WeatherText.Percent(hour.RainProb.Value) : "", 10.5, 14, Look.Accent);
-                chance.TextAlignment = TextAlignment.Center;
+                chance.TextAlignment = TextAlignment.Center; chance.Opacity = past ? .5 : 1;
                 cell.Children.Add(chance);
             }
             grid.Children.Add(cell);
@@ -169,50 +206,61 @@ internal sealed partial class WeatherView
 
     // ---- The chart ----
 
-    private FrameworkElement Chart(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours, double?[] temperatures, bool fromNow, int nowAt, DateTimeOffset now, double width, double height)
+    // The chart's window over the strip of the whole timeline; what moves the strip (to a start in hours of the timeline, eased or
+    // not, then what follows), and where it starts now.
+    private (FrameworkElement Chart, Action<double, bool, Action?> SlideTo, Func<double> Offset) Chart(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours,
+        double?[] temperatures, int nowAt, int start, DateTimeOffset now, double width, double height, bool moves)
     {
-        var canvas = new Canvas { Width = width, Height = height, Background = Brushes.Transparent, ClipToBounds = false, VerticalAlignment = VerticalAlignment.Top };
-        double slot = width / Shown;
+        double slot = width / Shown, length = slot * hours.Count;
+        var window = new Canvas { Width = width, Height = height, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
+        // The hours outside the window are cut at its edges; above and below, nothing is.
+        window.Clip = new RectangleGeometry(new Rect(0, -40, width, height + 80));
+        var shift = new TranslateTransform(-start * slot, 0);
+        var canvas = new Canvas { Width = length, Height = height, RenderTransform = shift, IsHitTestVisible = false };
+        window.Children.Add(canvas);
         double X(double index) => (index + .5) * slot;
         bool small = height < 170;
         double icon = small ? 18 : 20;
         double bandTop = icon + (small ? 8 : 20), baseline = height - (small ? 36 : 40);
         double band = Math.Max(0, baseline - bandTop);
-        var start = hours[0].Time;
-        double At(DateTime time) => X((time - start).TotalHours);
+        var first = hours[0].Time;
+        double At(DateTime time) => X((time - first).TotalHours);
         // The hours before now are faded: their curve, dots, figures, icons and bars.
         bool Past(int i) => i < nowAt;
         const double faded = .45;
+        // The marks every three hours fall on the current hour, whichever hour the window starts on.
+        bool Tick(int i) => ((i - nowAt) % 3 + 3) % 3 == 0;
+        bool InWindow(int i) => i >= start && i < start + Shown;
 
         // The daytime, a little lighter: from each sunrise to its sunset.
         var light = UI.Brush(AgendaDraw.Tint(Look.Primary, .045));
-        var end = start.AddHours(hours.Count);
-        for (var date = start.Date.AddDays(-1); date <= end.Date; date = date.AddDays(1))
+        var end = first.AddHours(hours.Count);
+        for (var date = first.Date.AddDays(-1); date <= end.Date; date = date.AddDays(1))
         {
             var (rise, set) = Sun(s, date);
             if (rise is not { } r || set is not { } t) continue;
-            double left = Math.Max(0, r <= start ? 0 : At(r)), right = Math.Min(width, t >= end ? width : At(t));
+            double left = Math.Max(0, r <= first ? 0 : At(r)), right = Math.Min(length, t >= end ? length : At(t));
             if (right <= left) continue;
             Add(canvas, new Rectangle { Width = right - left, Height = band, Fill = light }, left, bandTop);
         }
         // The day changes at midnight: a faint line from the top of the band.
-        var lines = new List<(double X, string Text, bool Day)>();
+        var marks = new List<(double X, string? Icon, string Words, string Time)>();
         for (int i = 1; i < hours.Count; i++)
             if (hours[i].Time.Hour == 0)
             {
                 double x = i * slot;
                 Add(canvas, new Rectangle { Width = 1, Height = band, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .12)) }, x - .5, bandTop);
-                lines.Add((x, WeatherText.Weekday(hours[i].Time.DayOfWeek), true));
+                marks.Add((x, null, WeatherText.Weekday(hours[i].Time.DayOfWeek), ""));
             }
-        for (var date = start.Date; date <= end.Date; date = date.AddDays(1))
+        for (var date = first.Date; date <= end.Date; date = date.AddDays(1))
         {
             var (rise, set) = Sun(s, date);
-            if (set is { } t && t > start && t < end) lines.Add((At(t), Loc.T("日落 ", "Sunset ") + WeatherText.Clock(t), false));
-            if (rise is { } r && r > start && r < end) lines.Add((At(r), Loc.T("日出 ", "Sunrise ") + WeatherText.Clock(r), false));
+            if (set is { } t && t > first && t < end) marks.Add((At(t), SunsetIcon, Loc.T("日落", "Sunset"), WeatherText.Clock(t)));
+            if (rise is { } r && r > first && r < end) marks.Add((At(r), SunriseIcon, Loc.T("日出", "Sunrise"), WeatherText.Clock(r)));
         }
-        Add(canvas, new Rectangle { Width = width, Height = 1, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .16)) }, 0, baseline - .5);
+        Add(canvas, new Rectangle { Width = length, Height = 1, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .16)) }, 0, baseline - .5);
 
-        // The chance of precipitation: one bar an hour, the highest with its figure.
+        // The chance of precipitation: one bar an hour, the highest in the window with its figure.
         double barMax = Math.Min(36, band * .25);
         var chances = hours.Select(item => item.Hour.RainProb).ToArray();
         int best = -1;
@@ -222,7 +270,7 @@ internal sealed partial class WeatherView
             double h = Math.Max(2, Math.Round(barMax * Math.Min(100, p) / 100));
             var bar = new Border { Width = Math.Max(2, slot - 8), Height = h, Background = UI.Brush(Look.Accent), CornerRadius = new CornerRadius(1.5, 1.5, 0, 0), Opacity = Past(i) ? faded : 1 };
             Add(canvas, bar, X(i) - bar.Width / 2, baseline - h);
-            if (best < 0 || p > chances[best]) best = i;
+            if (InWindow(i) && (best < 0 || p > chances[best])) best = i;
         }
         // The temperature's band: above the bars and the figure of the highest one.
         // Without the chance of precipitation from the source, the temperature takes the room the bars would have.
@@ -232,19 +280,17 @@ internal sealed partial class WeatherView
         {
             double h = Math.Max(2, Math.Round(barMax * Math.Min(100, chances[best]!.Value) / 100));
             var figure = Words(WeatherText.Percent(chances[best]!.Value), 10.5, 14, Look.Accent);
-            figure.Width = 40; figure.TextAlignment = TextAlignment.Center;
-            Add(canvas, figure, Math.Clamp(X(best) - 20, 0, width - 40), baseline - h - 16);
+            Add(canvas, figure, Inside(figure, X(best)), baseline - h - 16);
         }
-        else if (chances.Any(chance => chance is not null) && reserve >= 40 && !hours.Any(item => WeatherSummary.Wet(item.Hour)))
+        else if (chances.Any(chance => chance is not null) && reserve >= 40 && !hours.Skip(start).Take(Shown).Any(item => WeatherSummary.Wet(item.Hour)))
         {
-            string words = fromNow && hours.Count >= 24 ? Loc.T("24 小时内无降水", "No rain in the next 24 hours")
-                : !fromNow && start == now.Date && hours.Count >= 24 ? Loc.T("今天没有降水", "No rain today") : Loc.T("这段时间内无降水", "No rain in this time");
-            var none = Words(words, 11, 14, Look.Tertiary);
-            none.Width = width; none.TextAlignment = TextAlignment.Center;
-            Add(canvas, none, 0, baseline - 26);
+            var none = Words(Loc.T("这段时间内无降水", "No rain in this time"), 11, 14, Look.Tertiary);
+            none.Width = width; none.TextAlignment = TextAlignment.Center; none.IsHitTestVisible = false;
+            Add(window, none, 0, baseline - 26);
         }
 
-        // The temperature: smoothed first where the source gives whole degrees only.
+        // The temperature: smoothed first where the source gives whole degrees only; one scale for the whole timeline, so the strip
+        // slides without the curve changing its shape.
         var points = Smooth(temperatures);
         var known = points.Where(value => value is not null).Select(value => value!.Value).ToArray();
         double high = known.Length > 0 ? known.Max() : 0, low = known.Length > 0 ? known.Min() : 0;
@@ -255,71 +301,96 @@ internal sealed partial class WeatherView
         List<Point> Curve(Func<int, bool> take) { var list = new List<Point>(); for (int i = 0; i < points.Length; i++) if (take(i) && points[i] is { } value) list.Add(new Point(X(i), Y(value))); return list; }
         var before = Curve(i => i <= nowAt);
         if (before.Count >= 2)
-            canvas.Children.Add(new Path { Data = SmoothPath(before), Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, Opacity = .4, IsHitTestVisible = false });
+            canvas.Children.Add(new Path { Data = SmoothPath(before), Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, Opacity = .4 });
         var curve = Curve(i => i >= nowAt);
         if (curve.Count >= 2)
         {
-            var line = SmoothPath(curve);
-            var area = line.Clone();
+            var path = SmoothPath(curve);
+            var area = path.Clone();
             var figure = area.Figures[0];
             figure.Segments.Add(new LineSegment(new Point(curve[^1].X, bottom + 18), false));
             figure.Segments.Add(new LineSegment(new Point(curve[0].X, bottom + 18), false));
             figure.IsClosed = true;
             var fill = new LinearGradientBrush(Color.FromArgb((byte)(primary.A * .16), primary.R, primary.G, primary.B), Color.FromArgb(0, primary.R, primary.G, primary.B), 90);
             fill.MappingMode = BrushMappingMode.RelativeToBoundingBox;
-            canvas.Children.Add(new Path { Data = area, Fill = fill, IsHitTestVisible = false });
-            canvas.Children.Add(new Path { Data = line, Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, IsHitTestVisible = false });
+            canvas.Children.Add(new Path { Data = area, Fill = fill });
+            canvas.Children.Add(new Path { Data = path, Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round });
         }
-        // Away from now, a line at now with "现在" over it.
-        if (!fromNow && nowAt >= 0 && nowAt < hours.Count)
-        {
-            double x = At(now.DateTime);
-            Add(canvas, new Rectangle { Width = 1, Height = band, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .5)) }, x - .5, bandTop);
-            var label = Words(Loc.T("现在", "Now"), 11.5, 16, Look.Primary, FontWeights.SemiBold);
-            label.Width = 60; label.TextAlignment = TextAlignment.Center;
-            Add(canvas, label, Math.Clamp(x - 30, -12, width - 48), bandTop - 18);
-        }
+        // A line at now; the axis writes "现在" under the current hour.
+        if (nowAt >= 0 && nowAt < hours.Count)
+            Add(canvas, new Rectangle { Width = 1, Height = band, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .5)) }, At(now.DateTime) - .5, bandTop);
         var surface = UI.Brush(Look.Hex("surface"));
-        for (int i = 0; i < hours.Count; i += 3)
+        for (int i = 0; i < hours.Count; i++)
         {
+            // Only the hours in the window where it rests: one outside would show a cut piece at its edge.
+            if (!Tick(i) || !InWindow(i)) continue;
             if (temperatures[i] is { } value && !double.IsNaN(ringY(i)))
             {
                 double y = ringY(i);
                 var dot = new Ellipse { Width = small ? 6 : 6.5, Height = small ? 6 : 6.5, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
                 Add(canvas, dot, X(i) - dot.Width / 2, y - dot.Height / 2);
                 var degree = Words(Degree(value), small ? 11.5 : 12, 16, Past(i) ? Look.Tertiary : Look.Primary);
-                degree.Width = 48; degree.TextAlignment = TextAlignment.Center;
-                Add(canvas, degree, Math.Clamp(X(i) - 24, -10, width - 38), y - 23);
+                Add(canvas, degree, Inside(degree, X(i)), y - 23);
             }
             if (hours[i].Hour.Code is { } code)
-                Add(canvas, new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? faded : 1 }, X(i) - icon / 2, 0);
-            bool atNow = fromNow && i == 0;
-            var label = Words(atNow ? Loc.T("现在", "Now") : WeatherText.Hour(hours[i].Time.Hour), 10.5, 14, atNow ? Look.Primary : Look.Secondary, atNow ? FontWeights.SemiBold : null);
-            label.Width = 44; label.TextAlignment = TextAlignment.Center;
-            Add(canvas, label, Math.Clamp(X(i) - 22, -12, width - 32), baseline + (small ? 4 : 6));
+                Add(canvas, new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? .5 : 1 }, X(i) - icon / 2, 0);
+            bool atNow = i == nowAt;
+            var label = Words(atNow ? Loc.T("现在", "Now") : WeatherText.Hour(hours[i].Time.Hour), 10.5, 14, atNow ? Look.Primary : Past(i) ? Look.Tertiary : Look.Secondary, atNow ? FontWeights.SemiBold : null);
+            Add(canvas, label, Inside(label, X(i)), baseline + (small ? 4 : 6));
         }
-        // The marks under the hours: the sunset and sunrise in the third color, the day in the second, each after a short line.
-        double markTop = baseline + (small ? 20 : 24);
-        var tick = UI.Brush(AgendaDraw.Tint(Look.Primary, .4));
-        foreach (var (x, text, day) in lines.OrderBy(line => line.X))
+        // Words centred on an hour, kept inside the window's edges.
+        double Inside(FrameworkElement words, double x)
         {
-            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(Look.Tertiary) }, x - .5, baseline);
-            var mark = new Border { BorderBrush = tick, BorderThickness = new Thickness(1, 0, 0, 0), Height = 14, Padding = new Thickness(5, 0, 0, 0),
-                Child = Words(text, 10.5, 14, day ? Look.Secondary : Look.Tertiary) };
-            Add(canvas, mark, x - .5, markTop);
+            words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double w = words.DesiredSize.Width, left = start * slot;
+            return Math.Clamp(x - w / 2, left, Math.Max(left, left + width - w));
+        }
+        // The marks under the hours: the sunset and sunrise with their icon in the sun's color, their words in the second color and
+        // the time in the first, after a line in the sun's color; the day in the second color after a gray line. A mark that would
+        // run past the window's right edge where it rests is written before its line.
+        double markTop = baseline + (small ? 20 : 24);
+        string sun = Inks.Hex(WeatherInk.Sun);
+        var sunLine = UI.Brush(AgendaDraw.Tint(sun, .7));
+        var dayLine = UI.Brush(AgendaDraw.Tint(Look.Primary, .4));
+        // Only the marks whose line lies in the window where it rests: one outside would show a cut piece of its words.
+        foreach (var (x, glyph, words, time) in marks.Where(mark => mark.X - start * slot >= 0 && mark.X - start * slot <= width).OrderBy(mark => mark.X))
+        {
+            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : sun) }, x - .5, baseline);
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 14 };
+            if (glyph is not null)
+            {
+                var mark = Line(glyph, 12, sun, 1.9);
+                mark.Margin = new Thickness(0, 0, 4, 0);
+                row.Children.Add(mark);
+                row.Children.Add(Text(words, 11, Look.Secondary));
+                var clock = Text(time, 11, Look.Primary);
+                clock.Margin = new Thickness(4, 0, 0, 0);
+                row.Children.Add(clock);
+            }
+            else row.Children.Add(Text(words, 10.5, Look.Secondary));
+            var label = new Border { Height = 14, Child = row };
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double room = label.DesiredSize.Width + 6;
+            bool leftOf = x - start * slot + room > width;
+            label.BorderBrush = glyph is null ? dayLine : sunLine;
+            label.BorderThickness = leftOf ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
+            label.Padding = leftOf ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);
+            Add(canvas, label, leftOf ? x + .5 - room : x - .5, markTop);
         }
 
-        // The hour under the pointer.
+        // The hour under the pointer, over the window: its line, its ring on the curve and its tip under the icons, within the
+        // chart's width.
         var hover = _hover = new Canvas { IsHitTestVisible = false, Width = width, Height = height };
-        canvas.Children.Add(hover);
-        canvas.MouseMove += (_, e) => Point(Math.Clamp((int)(e.GetPosition(canvas).X / slot), 0, hours.Count - 1));
-        HoverHour = Point;
+        window.Children.Add(hover);
+        int last = Math.Min(hours.Count, start + Shown) - 1;
+        window.MouseMove += (_, e) => { if (_drag is null) Point(Math.Clamp((int)Math.Floor((e.GetPosition(window).X - shift.X) / slot), start, last)); };
+        HoverHour = index => Point(Math.Clamp(start + index, start, last));
         void Point(int i)
         {
             if (hover.Tag is int shown && shown == i) return;
             hover.Tag = i;
             hover.Children.Clear();
-            double x = X(i);
+            double x = X(i) + shift.X;
             Add(hover, new Rectangle { Width = 1, Height = Math.Max(0, baseline - bandTop - 8), Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .4)) }, x - .5, bandTop + 8);
             if (!double.IsNaN(ringY(i)))
             {
@@ -328,11 +399,42 @@ internal sealed partial class WeatherView
             }
             var tip = HourTip(s, hours[i].Hour, hours[i].Time, temperatures[i], width);
             tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            Add(hover, tip, Math.Clamp(x + 8.5, 0, Math.Max(0, width - tip.DesiredSize.Width)), icon + 6);
+            double w = tip.DesiredSize.Width;
+            // To the right of the line, or to its left where it would run past the right edge; never past either edge.
+            double left = x + 8.5 + w <= width ? x + 8.5 : x - 8.5 - w;
+            Add(hover, tip, Math.Clamp(left, 0, Math.Max(0, width - w)), icon + 6);
         }
-        canvas.MouseLeave += (_, _) => { hover.Children.Clear(); hover.Tag = null; };
-        System.Windows.Automation.AutomationProperties.SetName(canvas, Loc.T("未来 24 小时的气温与降水概率", "Temperature and chance of precipitation in the next 24 hours"));
-        return canvas;
+        window.MouseLeave += (_, _) => { hover.Children.Clear(); hover.Tag = null; };
+        System.Windows.Automation.AutomationProperties.SetName(window, Loc.T("逐小时的气温与降水概率", "Hourly temperature and chance of precipitation"));
+
+        // Moving the strip: eased over a quarter of a second to a whole hour, or straight to where a drag has it.
+        AnimationClock? running = null;
+        void SlideTo(double to, bool eased, Action? then)
+        {
+            hover.Children.Clear(); hover.Tag = null;
+            double x = -to * slot;
+            if (!eased || !_app.Settings.Animations)
+            {
+                shift.BeginAnimation(TranslateTransform.XProperty, null);
+                shift.X = x;
+                then?.Invoke();
+                return;
+            }
+            var animation = new DoubleAnimation(x, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            var clock = animation.CreateClock();
+            running = clock;
+            clock.Completed += (_, _) =>
+            {
+                if (!ReferenceEquals(running, clock)) return;
+                running = null;
+                shift.ApplyAnimationClock(TranslateTransform.XProperty, null);
+                shift.X = x;
+                then?.Invoke();
+            };
+            shift.ApplyAnimationClock(TranslateTransform.XProperty, clock, HandoffBehavior.SnapshotAndReplace);
+        }
+        if (moves) window.Cursor = Cursors.SizeWE;
+        return (window, SlideTo, () => -shift.X / slot);
     }
 
     private static void Add(Canvas canvas, UIElement element, double x, double y)
@@ -387,11 +489,11 @@ internal sealed partial class WeatherView
     {
         var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 17, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
         Typography.SetNumeralAlignment(line, FontNumeralAlignment.Tabular);
-        line.Inlines.Add(new System.Windows.Documents.Run(WeatherText.Hour(time.Hour)) { FontWeight = FontWeights.SemiBold });
+        line.Inlines.Add(new Run(WeatherText.Hour(time.Hour)) { FontWeight = FontWeights.SemiBold });
         var main = new List<string>();
         if (hour.Code is { } code) main.Add(WeatherText.Condition(code, Daytime(s, time)));
         if (temperature is not null) main.Add(Degree(temperature));
-        if (main.Count > 0) line.Inlines.Add(new System.Windows.Documents.Run("　" + string.Join(" ", main)));
+        if (main.Count > 0) line.Inlines.Add(new Run("　" + string.Join(" ", main)));
         var rest = new List<string>();
         if (hour.RainProb is { } chance) rest.Add(Loc.T("降水 ", "Precipitation ") + WeatherText.Percent(chance));
         if (WeatherText.Wind(hour.WindKmh, null, hour.WindDirDeg, null, Prefs.Wind, wind: true) is { } wind) rest.Add(wind);
@@ -400,11 +502,11 @@ internal sealed partial class WeatherView
         if (hour.PrecipMm is { } amount && amount > 0) rest.Add(amount.ToString("0.#", CultureInfo.InvariantCulture) + " mm");
         // Readings that would not fit in the chart's width are left out from the end.
         var tip = new Border { Background = UI.Brush(Look.Hex("tooltip")), BorderBrush = UI.Brush(Look.Hex("tooltipBorder")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Look.Corner(6)), Padding = new Thickness(8, 3, 8, 3), Child = line };
-        System.Windows.Documents.Run? extra = null;
+        Run? extra = null;
         while (true)
         {
             if (extra is not null) line.Inlines.Remove(extra);
-            extra = rest.Count > 0 ? new System.Windows.Documents.Run("　" + string.Join("　", rest)) { Foreground = UI.Brush(Look.Secondary) } : null;
+            extra = rest.Count > 0 ? new Run("　" + string.Join("　", rest)) { Foreground = UI.Brush(Look.Secondary) } : null;
             if (extra is not null) line.Inlines.Add(extra);
             tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             if (tip.DesiredSize.Width <= room || rest.Count == 0) break;

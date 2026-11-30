@@ -66,9 +66,12 @@ internal sealed partial class WeatherView
         head.ColumnDefinitions.Add(new ColumnDefinition());
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var words = new StackPanel { Orientation = Orientation.Horizontal };
-        words.Children.Add(Text(title, 15, Look.Primary, FontWeights.SemiBold));
+        var titled = Text(title, 15, Look.Primary, FontWeights.SemiBold);
+        words.Children.Add(titled);
         _restNote = note;
+        // The note, smaller, on the title's baseline: it stays there whatever a hovered day writes in it.
         var noted = Text(note, 11.5, Look.Tertiary);
+        noted.BaselineWith = titled;
         _note = noted.Text;
         noted.Margin = new Thickness(8, 0, tools is null ? 8 : 0, 0);
         words.Children.Add(noted);
@@ -90,6 +93,7 @@ internal sealed partial class WeatherView
         foreach (var (pane, name) in panes)
         {
             bool on = pane == Prefs.Pane;
+            // Each word centred in its button by its own outline (each button is a row of its own, 10.1).
             var words = Text(name, 12, on ? Look.Primary : Look.Secondary);
             var chosen = pane;
             var button = AgendaDraw.Segment(Look, words, name, on, () => SetPane(chosen), bright => words.Text.Foreground = UI.Brush(bright ? Look.Primary : Look.Secondary),

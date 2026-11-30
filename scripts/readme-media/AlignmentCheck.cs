@@ -29,6 +29,12 @@ internal sealed partial class Renderer
         (double Top, double Bottom, double Left)? Ink(Rect r) => picture.Ink(r);
 
         Rect Bounds(FrameworkElement element) => element.TransformToAncestor(stage).TransformBounds(new Rect(element.RenderSize));
+        // A word's baseline on the stage: its text block's top plus the block's own baseline.
+        double Baseline(FrameworkElement element)
+        {
+            var text = element as TextBlock ?? (VisualTreeHelper.GetChildrenCount(element) > 0 ? VisualTreeHelper.GetChild(element, 0) as TextBlock : null);
+            return text is null ? double.NaN : text.TransformToAncestor(stage).Transform(new Point(0, text.BaselineOffset)).Y;
+        }
         static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon";
         static string Label(DependencyObject child) => child switch
         {
@@ -58,6 +64,21 @@ internal sealed partial class Renderer
             for (int i = 0; i < VisualTreeHelper.GetChildrenCount(panel); i++)
                 if (VisualTreeHelper.GetChild(panel, i) is FrameworkElement kid && kid.Visibility == Visibility.Visible && kid.ActualWidth > 0 && kid.ActualHeight > 0) kids.Add(kid);
             bool row = panel is StackPanel { Orientation: Orientation.Horizontal } || panel is Grid { RowDefinitions.Count: <= 1, ColumnDefinitions.Count: >= 2 } || panel is UniformGrid { Rows: 1 };
+            // A word alone in a box of its own height (a switch's button, a pill): the word against the box's middle.
+            bool single = panel is Border { Child: FrameworkElement only } && Local(panel) && only.GetType().Name == "WeatherInkText";
+            if (single)
+            {
+                var box1 = Bounds(panel);
+                double middle = box1.Top + box1.Height / 2;
+                var word = (FrameworkElement)((Border)panel).Child;
+                if (Ink(Bounds(word)) is { } inkOne)
+                {
+                    double c = (inkOne.Top + inkOne.Bottom) / 2, off = c - middle;
+                    report.AppendLine(CultureInfo.InvariantCulture, $"[box #{++index}] {Label(word)} box {box1.Top:0.00}..{box1.Bottom:0.00} ink {inkOne.Top:0.00}..{inkOne.Bottom:0.00} centre {c:0.00}  off {(off >= 0 ? "+" : "")}{off:0.00}{(Math.Abs(off) > .5 ? "  !" : "")}  baseline {Baseline(word):0.00}");
+                    _alignment.Add((name, $"box #{index}", Math.Abs(off)));
+                }
+                return;
+            }
             if (panel is StackPanel { Orientation: Orientation.Vertical } && kids.Count == 2 && panel.Parent is Grid { ColumnDefinitions.Count: >= 3 })
             {
                 // A reading: its name over its value, left edges together.
@@ -80,6 +101,14 @@ internal sealed partial class Renderer
             double worst = 0;
             foreach (var kid in kids)
             {
+                // Words set on another's baseline (two sizes on one line, 10.3): their baseline against that one's.
+                if (kid.GetType().Name == "WeatherInkText" && kid.GetType().GetProperty("BaselineWith")!.GetValue(kid) is FrameworkElement reference)
+                {
+                    double gap = Baseline(kid) - Baseline(reference);
+                    worst = Math.Max(worst, Math.Abs(gap));
+                    report.AppendLine(CultureInfo.InvariantCulture, $"   {Label(kid),-16} baseline {Baseline(kid):0.00} on {Label(reference)}'s {Baseline(reference):0.00}  off {(gap >= 0 ? "+" : "")}{gap:0.00}{(Math.Abs(gap) > .5 ? "  !" : "")}");
+                    continue;
+                }
                 if (Ink(Bounds(kid)) is not { } ink) { report.AppendLine($"   {Label(kid),-16} no ink"); continue; }
                 double c = (ink.Top + ink.Bottom) / 2, off = c - centre;
                 worst = Math.Max(worst, Math.Abs(off));

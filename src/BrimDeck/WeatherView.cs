@@ -65,6 +65,8 @@ internal sealed partial class WeatherView : Grid
         IsVisibleChanged += async (_, _) =>
         {
             if (!IsVisible) { Pause(); return; }
+            // Opened again: the hours start where they do by default.
+            _hourShift = HourDefault;
             if (!IsLoaded) return;
             state = WeatherData.Load(() => _app.Settings);
             await ResumeAsync();
@@ -130,7 +132,7 @@ internal sealed partial class WeatherView : Grid
         CloseMenu();
         if (state.Selected == index) return;
         state.Selected = index; _app.QueueSave();
-        _warning = null; _hourShift = 0;
+        _warning = null; _hourShift = HourDefault;
         foreach (var deck in _app.Decks) deck.WeatherSelectionChanged(this);
         await Refresh();
     }
@@ -140,7 +142,7 @@ internal sealed partial class WeatherView : Grid
     {
         if (key.Length > 0 && state.TrySnapshot(key, out var cached)) { _snapshot = cached; _shownKey = key; }
         else { _snapshot = null; _shownKey = key; }
-        _warning = null; _hourShift = 0;
+        _warning = null; _hourShift = HourDefault;
     }
 
     // ---- Fetching ----
@@ -290,15 +292,18 @@ internal sealed partial class WeatherView : Grid
         }
     }
 
-    // No data: "正在获取天气…" while the first fetch runs, else "无法获取天气" with the reason and two buttons.
+    // No data: a faded cloud over "正在获取天气…" while the first fetch runs, else a struck-out cloud over "无法获取天气", the reason
+    // and two buttons. Like the clipboard's empty page, the picture goes first when the page is too low for it and the words.
     private FrameworkElement Empty()
     {
         var stack = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if (_fetching || !_tried && HasPlace)
         {
+            stack.Children.Add(StateIcon(CloudDim));
             stack.Children.Add(Centered(Words(Loc.T("正在获取天气…", "Getting the weather…"), 12.5, 19, Look.Secondary)));
-            return stack;
+            return Fitting(stack);
         }
+        stack.Children.Add(StateIcon(CloudOff));
         stack.Children.Add(Centered(Words(Loc.T("无法获取天气", "Weather unavailable"), 15, 22, Look.Primary, FontWeights.SemiBold)));
         var reason = Words(_reason ?? Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck tries again shortly."), 12.5, 19, Look.Secondary, wrap: true);
         reason.MaxWidth = 420; reason.TextAlignment = TextAlignment.Center; reason.Margin = new Thickness(0, 6, 0, 0);
@@ -309,7 +314,29 @@ internal sealed partial class WeatherView : Grid
         settings.Margin = new Thickness(8, 0, 0, 0);
         buttons.Children.Add(retry); buttons.Children.Add(settings);
         stack.Children.Add(buttons);
-        return stack;
+        return Fitting(stack);
+    }
+
+    // Material Symbols Rounded, filled: cloud_off, and the cloud of "阴" for the faded one (960 units, the top at -960).
+    private const string CloudOff = "M248-171q-88 0-148-59T40-377q0-80 50.5-134T217-577q2-14 6.5-31.5T236-640L91-785q-9-9-9-21t9-21q9-9 21-9t21 9l707 707q9 9 9 21t-9 21q-9 9-21.5 9T797-78l-94-93H248Zm606-31L316-733q36-29 77.5-42.5T478-789q111 0 190.5 79T748-520v21q72-1 122 45t50 117q0 35-16.5 73.5T854-202Z",
+        CloudDim = "M251-160q-88 0-149.5-61.5T40-371q0-78 50-137t127-71q20-97 94-158.5T482-799q112 0 189 81.5T748-522v24q72-2 122 46.5T920-329q0 69-50 119t-119 50H251Z";
+
+    // A page's state picture: 40 in the secondary color, drawn in the symbol's own square, 10 over the words.
+    private FrameworkElement StateIcon(string data)
+    {
+        var path = new System.Windows.Shapes.Path { Data = Geometry.Parse(data), Fill = UI.Brush(Look.Secondary), RenderTransform = new TranslateTransform(0, 960) };
+        return new Viewbox { Width = 40, Height = 40, Child = new Canvas { Width = 960, Height = 960, Children = { path } }, Margin = new Thickness(0, 0, 0, 10), HorizontalAlignment = HorizontalAlignment.Center, Tag = "state" };
+    }
+
+    // The state's words in the middle of the page; its picture left out while the page is lower than all of it.
+    private static FrameworkElement Fitting(StackPanel stack)
+    {
+        var host = new Grid { Children = { stack } };
+        stack.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double needed = stack.DesiredSize.Height;
+        var icon = (FrameworkElement)stack.Children[0];
+        host.SizeChanged += (_, e) => icon.Visibility = e.NewSize.Height >= needed ? Visibility.Visible : Visibility.Collapsed;
+        return host;
     }
 
     private static FrameworkElement Centered(FrameworkElement element) { element.HorizontalAlignment = HorizontalAlignment.Center; return element; }
@@ -405,14 +432,14 @@ internal sealed partial class WeatherView : Grid
 
     // A 24 unit stroked icon, as the panel's line icons are drawn, moved so that its ink lies at the middle of its box: an arrow or
     // a triangle drawn off centre in its 24 units still meets the middle line of the row it sits in.
-    private Viewbox Line(string data, double size, string color)
+    private Viewbox Line(string data, double size, string color, double stroke = 1.65)
     {
         var geometry = Geometry.Parse(data);
-        var pen = new Pen(Brushes.Black, 1.65) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+        var pen = new Pen(Brushes.Black, stroke) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
         var ink = geometry.GetRenderBounds(pen);
         var path = new System.Windows.Shapes.Path
         {
-            Data = geometry, Stroke = UI.Brush(color), StrokeThickness = 1.65, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            Data = geometry, Stroke = UI.Brush(color), StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             RenderTransform = new TranslateTransform(12 - (ink.Left + ink.Right) / 2, 12 - (ink.Top + ink.Bottom) / 2)
         };
         var canvas = new Canvas { Width = 24, Height = 24, Children = { path } };

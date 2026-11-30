@@ -160,9 +160,10 @@ internal static class CompactWeatherBadge
             if (badge.Children.Count > 0) child.Margin = new Thickness(before, 0, 0, 0);
             badge.Children.Add(child);
         }
+        // One baseline for the place and the temperature, the temperature's: two sizes on one line share it.
         FrameworkElement OnLine(TextBlock text)
         {
-            CompactLine.Place(text, CompactLine.Baseline(height, text.FontSize, dpi));
+            CompactLine.Place(text, CompactLine.Baseline(height, 12.5 * scale, dpi));
             var line = new Grid { Height = height };
             line.Children.Add(text);
             return line;
