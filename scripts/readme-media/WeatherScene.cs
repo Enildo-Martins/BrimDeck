@@ -83,7 +83,9 @@ internal sealed partial class Renderer
         var rain = Rain();
         await Shot("w2-rain", rain, after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
         await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", -3); }, after: view => LayoutReport((FrameworkElement)view, "w3-warning"));
-        await Shot("w15-earlier", Main(), before: view => Set(view, "_hourShift", -14));
+        await Shot("w15-earlier", Main(), before: view => Set(view, "_hourShift", -14), after: view => LayoutReport((FrameworkElement)view, "w15-earlier"));
+        await Shot("w15-yesterday", Main(), before: view => Set(view, "_hourShift", -38));
+        await Shot("w15-last", Main(), before: view => Set(view, "_hourShift", 100));
         await Shot("w15-earlier-hover", Main(), before: view => Set(view, "_hourShift", -14), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(10));
         await Shot("w15-later", Main(), before: view => Set(view, "_hourShift", 12));
         await Shot("w4-days", Main(), WeatherPane.Days, after: view => ((Action<int>)Program.GetProperty(view, "HoverDay")!)(5));
@@ -266,6 +268,11 @@ internal sealed partial class Renderer
         if (warning is not null) text.Append(CultureInfo.InvariantCulture, $"; warning box {At(warning).Left:0.##}..{At(warning).Right:0.##}");
         if (rain is not null && readings is not null) text.Append(CultureInfo.InvariantCulture, $"; rain bars end {At(rain).Bottom:0.##}, readings' line {At(readings).Top:0.##}: {At(readings).Top - At(rain).Bottom:0.##} apart");
         if (chart is not null) text.Append(CultureInfo.InvariantCulture, $"; chart {chart.ActualWidth:0.##} x {chart.ActualHeight:0.##}");
+        // "现在" against the switch: their tops and bottoms.
+        var back = Find(view, element => element is Button && Name(element) is "回到现在" or "Back to now");
+        var switches = Find(view, element => element is Border { Child: Grid grid } && grid.Children.OfType<System.Windows.Controls.Primitives.UniformGrid>().Any());
+        if (back is not null && switches is not null)
+            text.Append(CultureInfo.InvariantCulture, $"; 现在 {At(back).Top:0.##}..{At(back).Bottom:0.##} ({(back.IsEnabled ? "on" : "faded")}), switch {At(switches).Top:0.##}..{At(switches).Bottom:0.##}");
         _layout.AppendLine(text.ToString());
     }
 
@@ -575,13 +582,17 @@ internal sealed partial class Renderer
     private static WeatherSnapshot Main()
     {
         var s = Base(Loc.T("五常街道 · 余杭区 · 杭州市 · 浙江省 · 中国", "Wuchang · Yuhang · Hangzhou · Zhejiang · China"), 13, 2);
-        s.Hours = Hours([13, 12, 12, 11, 10, 10, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 8, 9, 10, 12, 13, 14], i => i >= 4 ? 0 : 2);
+        // 72 hours ahead, the source's last.
+        s.Hours = Hours([13, 12, 12, 11, 10, 10, 9, 9, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 8, 9, 10, 12, 13, 14,
+            14, 13, 12, 11, 10, 9, 9, 8, 8, 7, 7, 6, 6, 6, 6, 6, 7, 8, 10, 12, 13, 14, 15, 15,
+            15, 14, 13, 12, 11, 10, 9, 9, 8, 8, 8, 7, 7, 7, 7, 7, 8, 9, 11, 13, 14, 15, 16, 16], i => i >= 4 ? 0 : 2);
         s.Days = Days();
         s.Air = Air(45);
         s.Indices = Indices();
-        // Today's hours before now, as this PC recorded them.
-        int[] earlier = [8, 8, 8, 7, 7, 7, 7, 7, 8, 10, 11, 12, 13, 13];
-        var midnight = new DateTime(2026, 11, 25);
+        // Yesterday's hours and today's before now, as the source or this PC gave them.
+        int[] earlier = [9, 9, 8, 8, 8, 7, 7, 7, 8, 10, 12, 14, 15, 16, 16, 15, 14, 13, 12, 11, 10, 10, 9, 9,
+            8, 8, 8, 7, 7, 7, 7, 7, 8, 10, 11, 12, 13, 13];
+        var midnight = new DateTime(2026, 11, 24);
         s.Earlier = [.. earlier.Select((value, i) => new HourPoint { Time = Hour(midnight.AddHours(i)), Temperature = value, Code = i < 7 ? 2 : i < 9 ? 3 : 2, RainProb = 0, Humidity = 70 })];
         return s;
     }

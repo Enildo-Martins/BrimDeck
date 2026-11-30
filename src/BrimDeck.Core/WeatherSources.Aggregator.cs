@@ -122,7 +122,10 @@ public static class WeatherAggregator
         target.TimeZone ??= extra.TimeZone;
         target.Current ??= extra.Current;
         target.Air ??= extra.Air;
-        target.Hours ??= extra.Hours;
+        // Hours from two rounds (the forecast, then yesterday's from the history) are joined, the first round's kept.
+        if (target.Hours is { Count: > 0 } first && extra.Hours is { Count: > 0 } more)
+            target.Hours = [.. first.Concat(more.Where(hour => !first.Any(k => k.Time == hour.Time)))];
+        else target.Hours ??= extra.Hours;
         target.Minutes ??= extra.Minutes;
         target.MinuteSummary ??= extra.MinuteSummary;
         target.Warnings ??= extra.Warnings;
@@ -245,8 +248,8 @@ public static class WeatherAggregator
             }
         }
 
-        // 逐时窗口以「当前整点」为起点：当前 + 未来 23 小时，来源给到更远时最多 48 条；今天已过去的小时另列在 Earlier。
-        // Open-Meteo 的逐小时带过去 24 小时；和风要到下一整点才给，先用本地历史兜底（每次成功刷新都把当时的整点数据存进
+        // 逐时窗口以「当前整点」为起点：当前 + 未来 23 小时，来源给到更远时最多 72 条；昨天 0 时以来已过去的小时另列在 Earlier。
+        // Open-Meteo 的逐小时从昨天 0 时起（past_days=1）；和风昨天的小时来自时光机（一天请求一次）；和风要到下一整点才给，先用本地历史兜底（每次成功刷新都把当时的整点数据存进
         // weather/hour-history），本地也没有的今天的小时由 Open-Meteo 补上；都没有就留空（null），界面不画。
         if (supplement is not null)
         {
@@ -282,17 +285,17 @@ public static class WeatherAggregator
                 if (air.HourAqi.TryGetValue(hour.Time, out var aqi)) hour.Aqi = aqi;
         if (recordHours && used.ContainsKey(WeatherDomain.Hourly))
             WeatherHourHistory.Record(historyKey, hours.Values);
-        // 至少 24 条（当前 + 23 小时）；来源给到更远时延长到 48 条，末尾没有数据的小时不留。
-        var hourList = Enumerable.Range(0, 48).Select(offset =>
+        // 至少 24 条（当前 + 23 小时）；来源给到更远时延长到 72 条，末尾没有数据的小时不留。
+        var hourList = Enumerable.Range(0, 72).Select(offset =>
         {
             var instant = anchor.AddHours(offset);
             string time = HourKey(instant.ToOffset(ClockOffset(zone, city, instant)));
             return hours.GetValueOrDefault(time) ?? new HourPoint { Time = time };
         }).ToList();
         while (hourList.Count > 24 && !hourList[^1].HasData()) hourList.RemoveAt(hourList.Count - 1);
-        // 今天已经过去的小时：当地 0 时起、当前整点之前，有数据的才列出。
+        // 已经过去的小时：当地昨天 0 时起、当前整点之前，有数据的才列出。
         var localStart = anchor.ToOffset(ClockOffset(zone, city, anchor));
-        string midnight = new DateTimeOffset(localStart.Year, localStart.Month, localStart.Day, 0, 0, 0, localStart.Offset).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
+        string midnight = new DateTimeOffset(localStart.Year, localStart.Month, localStart.Day, 0, 0, 0, localStart.Offset).AddDays(-1).ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
         var pastHours = hours.Values.Where(hour => string.CompareOrdinal(hour.Time, midnight) >= 0 && string.CompareOrdinal(hour.Time, hourList[0].Time) < 0 && hour.HasData())
             .OrderBy(hour => hour.Time, StringComparer.Ordinal).ToArray();
         // 没有夜间分段的来源（Open-Meteo 等）从逐时窗口当晚 18–23 点补一个夜间天气码，

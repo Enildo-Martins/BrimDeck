@@ -42,15 +42,17 @@ internal sealed partial class WeatherView
     private (double X, Action<double> Follow, Action End)? _drag;
     private Action<int>? _moveHours;
 
-    // The hours from today's first one with data (the source's own, or recorded on this PC, WeatherHourHistory) to the source's
-    // last, one an hour; an hour without data inside the span stays empty and is not drawn. With outdated data, from the current hour.
+    // The hours from yesterday's first one with data (the source's own, or recorded on this PC, WeatherHourHistory) to the source's
+    // last, 72 hours ahead at most, one an hour; an hour without data inside the span stays empty and is not drawn. With outdated
+    // data, from the current hour.
     private List<(HourPoint Hour, DateTime Time)> Timeline(WeatherSnapshot s, DateTimeOffset now)
     {
         var hourStart = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
-        var from = Outdated(s) ? hourStart : now.Date;
+        var from = Outdated(s) ? hourStart : now.Date.AddDays(-1);
+        var until = hourStart.AddHours(72);
         var known = new SortedDictionary<DateTime, HourPoint>();
         foreach (var hour in s.Hours.Concat(s.Earlier))
-            if (WeatherText.Local(hour.Time) is { } time && time >= from && hour.HasData() && !known.ContainsKey(time)) known[time] = hour;
+            if (WeatherText.Local(hour.Time) is { } time && time >= from && time <= until && hour.HasData() && !known.ContainsKey(time)) known[time] = hour;
         var line = new List<(HourPoint Hour, DateTime Time)>();
         if (known.Count == 0) return line;
         var first = known.Keys.First();
@@ -77,7 +79,7 @@ internal sealed partial class WeatherView
             : named ? $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}" : $"{day.Month}月{day.Day}日";
         _hoursTools = null;
         if (start >= line.Count) return Words(Loc.T("来源没有逐小时预报。", "The source gives no hourly forecast."), 12, 18, Look.Tertiary);
-        if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max);
+        if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max, Math.Clamp(HourDefault, min, max));
         // The current hour's temperature is the left column's, so the two agree.
         var temperatures = line.Select(item => item.Hour.Temperature).ToArray();
         if (s.Temperature is { } temperature && current < line.Count) temperatures[current] = temperature;
@@ -145,8 +147,9 @@ internal sealed partial class WeatherView
         drag.End();
     }
 
-    // The arrows after the title, 12 hours a step, the one at its end faded. Their tips open above them, off the icons below.
-    private FrameworkElement HourTools(int shift, int min, int max)
+    // The arrows after the title, 12 hours a step, the one at its end faded, and "现在", which slides back to the default place and
+    // is faded there: 24 high, in the switch's fill and corners, level with it. The arrows' tips open above them, off the icons.
+    private FrameworkElement HourTools(int shift, int min, int max, int home)
     {
         var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
         var earlier = IconButton(BackIcon, Loc.T("向前 12 小时", "12 hours earlier"), () => _moveHours?.Invoke(_hourShift - 12));
@@ -159,6 +162,16 @@ internal sealed partial class WeatherView
             ToolTipService.SetVerticalOffset(button, -4);
             tools.Children.Add(button);
         }
+        var words = Text(Loc.T("现在", "Now"), 12, Look.Primary);
+        words.HorizontalAlignment = HorizontalAlignment.Center;
+        var face = new Border { Height = 24, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(10, 0, 10, 0), Background = UI.Brush(Look.Hex("switchFill")), Child = words };
+        var back = AgendaDraw.Bare(face, Loc.T("回到现在", "Back to now"), () => _moveHours?.Invoke(home),
+            (over, down) => face.Background = UI.Brush(down ? Look.FillSelected : over ? AgendaDraw.Mix(Look.Hex("switchFill"), Look.FillSelected, .5) : Look.Hex("switchFill")));
+        back.Margin = new Thickness(6, 0, 0, 0);
+        back.VerticalAlignment = VerticalAlignment.Center;
+        back.IsEnabled = shift != home;
+        if (!back.IsEnabled) back.Opacity = .4;
+        tools.Children.Add(back);
         return tools;
     }
 

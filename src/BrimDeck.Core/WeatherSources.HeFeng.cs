@@ -64,12 +64,15 @@ public sealed class HeFengSource : IWeatherSource
         // 延后轮次可能把历史与预警/指数等一起送来，这里按需拆分，互不干扰。
         bool wantHistory = need.Contains(WeatherDomain.History);
         var part = wantHistory ? await FetchV1(context, need.Where(d => d != WeatherDomain.History).ToArray(), token) : await FetchV1(context, need, token);
-        if (wantHistory && await FetchHistory(context, token) is { Count: > 0 } past)
+        if (wantHistory && await FetchHistory(context, token) is ({ Count: > 0 } past, var pastHours))
         {
             part ??= new WeatherPart();
             part.Days = part.Days is { Count: > 0 } existing
                 ? [.. existing.Concat(past.Where(p => !existing.Any(e => e.Date == p.Date)))]
                 : past;
+            // Yesterday's hours, for the hours chart to look back to yesterday's midnight.
+            if (pastHours.Count > 0)
+                part.Hours = part.Hours is { Count: > 0 } hours ? [.. hours.Concat(pastHours.Where(p => !hours.Any(h => h.Time == p.Time)))] : pastHours;
         }
         // v7 扩展域：分钟/预警/指数，按本轮真正缺的域请求，逐域并入同一份 part。
         var extraNeed = need.Where(d => d is WeatherDomain.Minutely or WeatherDomain.Warning or WeatherDomain.Indices).ToArray();
@@ -167,15 +170,16 @@ public sealed class HeFengSource : IWeatherSource
 
     // ---- 时光机：/v7/historical/weather 只认 LocationID、单日一次请求、最多回溯 10 天（不含今天）----
 
-    private static async Task<List<DayPoint>?> FetchHistory(Context context, CancellationToken token)
+    private static async Task<(List<DayPoint>? Days, List<HourPoint> Hours)> FetchHistory(Context context, CancellationToken token)
     {
+        var hours = new List<HourPoint>();
         // 手动刷新（Fresh）只该强制实况/预报；历史是定稿数据，重拉 10 天纯属浪费配额。
         using var cached = WeatherCache.Cached();
         // 优先用城市自带的 LocationID：搜索/定位时 GeoAPI 已经返回并存在 City.LocationId 里，
         // 不必再靠坐标反查——反查受限流冷却/网络影响，一次失败就会让整段历史为空。
         // 只有城市没带 id 时才回退到坐标反查。
         string? id = context.City.LocationId is { Length: > 0 } known ? known : await LookupLocationIdAsync(context, token);
-        if (id is null) return null;
+        if (id is null) return (null, hours);
         // 按城市当地日期回溯：跨时区时用本机日期会整体错一天。
         var today = DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(Geo.UtcOffsetHours(context.City))).Date;
         // 并发上限仍为 4 路。
@@ -191,14 +195,14 @@ public sealed class HeFengSource : IWeatherSource
             try
             {
                 var body = await FetchBodyAsync(context, $"history|{id}|{context.Lang}|{stamp}", ttl, $"{context.Host}/v7/historical/weather?location={id}&date={stamp.Replace("-", "")}&lang={context.Lang}", token);
-                return ParseHistory(body, stamp);
+                return ParseHistory(body, stamp, context.City, hours);
             }
             // 单日失败只丢这一天：历史是一天一条请求，不能因为某天超时/被限流就把整段 10 天清空。
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch { return null; }
             finally { gate.Release(); }
         }));
-        return [.. days.Where(day => day is not null).Select(day => day!).OrderBy(day => day.Date, StringComparer.Ordinal)];
+        return ([.. days.Where(day => day is not null).Select(day => day!).OrderBy(day => day.Date, StringComparer.Ordinal)], hours);
     }
 
     // 时光机只接受 LocationID，用与本城相同的坐标反查一次并落盘 30 天；失败就整个历史域跳过，不影响其它数据。
@@ -217,7 +221,7 @@ public sealed class HeFengSource : IWeatherSource
     // 时光机返回 weatherDaily（高低温、降水、气压、日月相）+ weatherHourly（没有日级天气现象）。
     // 全球坐标都支持；lang 决定 hourly 的天气文本语言，不传会固定返回英文。
     // 天气现象与风取当地 12 点那一小时，风速取全天最大值，和每日预报的口径保持一致。
-    private static DayPoint? ParseHistory(string? body, string date)
+    private static DayPoint? ParseHistory(string? body, string date, City city, List<HourPoint> hours)
     {
         if (body is null) return null;
         try
@@ -252,6 +256,13 @@ public sealed class HeFengSource : IWeatherSource
                     string? time = Json.Text(item, "time");
                     if (time is null) continue;
                     if (noon is null && time.Length >= 13 && time[11..13] == "12") noon = item;
+                    if (Stamp(time, city) is { } at)
+                        lock (hours) hours.Add(new HourPoint
+                        {
+                            Time = at.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture), Temperature = Json.Number(item, "temp"), Code = WeatherCodes.FromHeFeng(Json.Text(item, "icon")),
+                            Humidity = Json.Integer(item, "humidity"), PrecipMm = Json.Number(item, "precip"), PressureHpa = Json.Number(item, "pressure"),
+                            WindKmh = Json.Number(item, "windSpeed"), WindDirDeg = Json.Number(item, "wind360")
+                        });
                     if (Json.Number(item, "windSpeed") is { } speed) maxWind = maxWind is null ? speed : Math.Max(maxWind.Value, speed);
                 }
                 var pick = noon ?? hourly.EnumerateArray().FirstOrDefault();
