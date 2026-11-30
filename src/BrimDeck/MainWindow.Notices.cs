@@ -323,8 +323,9 @@ public partial class MainWindow
 
     private void NoticesPage_Click(object sender, RoutedEventArgs e) => SelectPage(DeckPage.Notices);
 
-    // The page is on screen: a notice is read once it has been shown in the focus, with the rest of its conversation; the others
-    // stay unread, with their dots, on the collapsed count and on the page switch, until then.
+    // The page is on screen: a notice is read once it has been shown in the focus, with the rest of its conversation (a coding
+    // agent's notices with their session); the others stay unread, with their dots, on the collapsed count and on the page switch,
+    // until then.
     private void NoticesPageShown()
     {
         AgentHookPresence.Refresh(Settings.AgentHarnessesFound, Dispatcher);
@@ -340,18 +341,6 @@ public partial class MainWindow
         // read just above, any other was never shown.
         foreach (var id in _readOnPage.Where(r => center.Hub.Find(r.Key) is { Viewed: false } n && n.ReceivedAt == r.Value).Select(r => r.Key).ToList())
             _readOnPage.Remove(id);
-        KeepSessionNoticesRead(center);
-    }
-
-    // A coding agent's notices are not listed while their session is: its row stands for them, without a dot, so they cannot be
-    // shown in the focus one by one. The page on screen counts them as read.
-    private void KeepSessionNoticesRead(NoticeCenter center)
-    {
-        if (center.Hub.UnviewedCount == 0) return;
-        var sessions = PageSessions();
-        if (sessions.Count == 0) return;
-        var ids = center.Hub.Notices.Where(n => !n.Viewed && SessionOfHook(n, sessions) is not null).Select(n => n.Id).ToList();
-        if (ids.Count > 0) center.Hub.MarkViewed(ids);
     }
 
     // Notices that arrived, or came back unread, while the page shows: unread on it too, with a dot until shown in the focus.
@@ -360,7 +349,23 @@ public partial class MainWindow
         if (center.Hub.UnviewedCount == 0) return;
         foreach (var notice in center.Hub.Notices)
             if (!notice.Viewed) _freshNotices.Add(notice.Id);
-        KeepSessionNoticesRead(center);
+    }
+
+    // The unread notices as the page and the collapsed row count them: each notice, but a coding agent's notices once for their
+    // session, which the page lists in their place (MainWindow.NoticeSessions.cs).
+    private int UnreadCount(NoticeHub hub)
+    {
+        if (hub.UnviewedCount == 0) return 0;
+        var sessions = PageSessions();
+        if (sessions.Count == 0) return hub.UnviewedCount;
+        int count = 0;
+        HashSet<string>? counted = null;
+        foreach (var notice in hub.Notices)
+        {
+            if (notice.Viewed) continue;
+            if (SessionOfHook(notice, sessions) is not { } session || (counted ??= new(StringComparer.Ordinal)).Add(SessionNoticeKey(session))) count++;
+        }
+        return count;
     }
 
     // The notices not seen yet. While they are the same notices the set stays the same, with what of it was read on the page, so
@@ -451,7 +456,7 @@ public partial class MainWindow
         _noticesRenderQueued = true;
         Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
         {
-            // Taken while the render is still queued: a change that raises (KeepSessionNoticesRead) is not drawn a second time (perf-8).
+            // What arrived is unread on the page too (TakeArrivals).
             bool showing = _expanded && CurrentPage == DeckPage.Notices;
             if (showing && !_preview) TakeArrivals(_app.Notices);
             _noticesRenderQueued = false;
@@ -659,7 +664,7 @@ public partial class MainWindow
     private void UpdateNoticeBadge()
     {
         if (_app.Notices is null) return;
-        int count = _app.Notices.Hub.UnviewedCount;
+        int count = UnreadCount(_app.Notices.Hub);
         bool unseen = count > 0 && Settings.NoticesEnabled;
         NoticesBadge.Visibility = unseen ? Visibility.Visible : Visibility.Collapsed;
         NoticesBell.Clip = unseen ? NoticeBellCut : null;
@@ -708,12 +713,20 @@ public partial class MainWindow
         _searchTerms = terms;
         var today = DateTime.Today;
         var sessions = PageSessions();
-        // A coding agent's notices are not listed while their session is: its row stands for them (MainWindow.NoticeSessions.cs).
-        var notices = center.Hub.Notices.Where(n => SessionOfHook(n, sessions) is null && NoticePageFocus.Listed(n, filter, today, _freshNotices, terms));
-        _conversations.Clear();
+        _conversations.Clear(); _sessionsUnread.Clear();
         var heads = new List<Notice>();
-        foreach (var notice in notices)
+        foreach (var notice in center.Hub.Notices)
         {
+            // A coding agent's notices are not listed while their session is: its row stands for them, unread while one of them is
+            // (MainWindow.NoticeSessions.cs).
+            if (SessionOfHook(notice, sessions) is { } session)
+            {
+                string sessionKey = SessionNoticeKey(session);
+                var was = _sessionsUnread.GetValueOrDefault(sessionKey);
+                _sessionsUnread[sessionKey] = (was.Listed || _freshNotices.Contains(notice.Id), was.Fresh || Fresh(notice));
+                continue;
+            }
+            if (!NoticePageFocus.Listed(notice, filter, today, _freshNotices, terms)) continue;
             string key = Conversation(notice);
             bool fresh = Fresh(notice);
             if (_conversations.TryGetValue(key, out var seen)) { _conversations[key] = (seen.Count + 1, seen.Fresh || fresh); continue; }
@@ -723,7 +736,14 @@ public partial class MainWindow
         return WithSessions(heads, filter, terms, sessions);
     }
 
-    private (int Count, bool Fresh) ConversationOf(Notice notice) => _conversations.TryGetValue(Conversation(notice), out var found) ? found : (1, Fresh(notice));
+    // A session's row: one row, unread while one of its notices is.
+    private (int Count, bool Fresh) ConversationOf(Notice notice)
+        => IsSession(notice) ? (1, _sessionsUnread.GetValueOrDefault(notice.Id).Fresh)
+            : _conversations.TryGetValue(Conversation(notice), out var found) ? found : (1, Fresh(notice));
+
+    // Each session's notices as of the last Listed: whether one of them was unread as the page came into view or arrived since
+    // (the unread list keeps the session's row while so), and whether one of them is unread still (the row's dot).
+    private readonly Dictionary<string, (bool Listed, bool Fresh)> _sessionsUnread = new(StringComparer.Ordinal);
 
     private Notice? FocusedNotice(NoticeCenter center)
     {
@@ -814,10 +834,14 @@ public partial class MainWindow
         if (focus is null || _freshNotices.Count == 0 && center.Hub.UnviewedCount == 0) return;
         onScreen |= _expanded && !_preview && CurrentPage == DeckPage.Notices;
         string conversation = Conversation(focus);
+        // A session in front: its agent's notices, every turn's, and no other session's.
+        var sessions = IsSession(focus) ? PageSessions() : null;
+        bool Member(Notice notice) => sessions is null ? Conversation(notice) == conversation
+            : SessionOfHook(notice, sessions) is { } session && SessionNoticeKey(session) == focus.Id;
         List<string>? read = null;
         foreach (var notice in center.Hub.Notices)
         {
-            if (Conversation(notice) != conversation) continue;
+            if (!Member(notice)) continue;
             if (_freshNotices.Contains(notice.Id)) _readOnPage[notice.Id] = notice.ReceivedAt;
             if (onScreen && !notice.Viewed) (read ??= []).Add(notice.Id);
         }
