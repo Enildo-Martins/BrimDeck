@@ -215,13 +215,13 @@ internal static class CompactStacks
         double size = Diameter(s), pad = RingPad(s), whole = size + 2 * pad, stroke = Math.Max(1, Math.Round(1.25 * s * 2) / 2);
         var grid = new Grid { Width = whole, Height = whole, IsHitTestVisible = false };
         bool waits = state is AgentState.Approval or AgentState.Question;
-        var color = look.ColorOf(waits ? "caution" : state == AgentState.Working ? "accent" : "success");
+        var color = look.ColorOf(waits ? "caution" : state == AgentState.Working ? "working" : "success");
         var brush = new SolidColorBrush(color);
         var ring = new Ellipse { Width = whole, Height = whole, StrokeThickness = stroke };
         Storyboarded? motion = null;
         if (state == AgentState.Working)
         {
-            // A quarter and a little more of the ring in the accent, over the whole ring faint, turning once a second.
+            // A quarter and a little more of the ring in the working color, over the whole ring faint, turning once a second.
             ring.Stroke = new SolidColorBrush(Color.FromArgb(56, color.R, color.G, color.B));
             grid.Children.Add(ring);
             double r = (whole - stroke) / 2, c = whole / 2;

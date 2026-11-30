@@ -675,10 +675,11 @@ public partial class MainWindow
     // shows it as the page comes into view (NoticePageFocus), else the newest.
     // Without any notice, one empty state takes both columns.
 
-    // Status colors of the design: an incoming call (and a success), a warning, an error (danger); unread dots. All from the theme,
-    // which keeps each readable on its surface (PanelThemes.Tokens).
+    // Status colors of the design: an incoming call (and a success), a warning, an error (danger), a coding agent at work; unread
+    // dots. All from the theme, which keeps each readable on its surface (PanelThemes.Tokens).
     private static string CallColor => PanelTheme.Hex("success");
     private static string WaitColor => PanelTheme.Hex("caution");
+    private static string WorkColor => PanelTheme.Hex("working");
     private static string UnreadColor => UI.Accent;
     // A call stays in front for this long after it arrived.
     private static readonly TimeSpan CallFocus = TimeSpan.FromMinutes(2);

@@ -132,7 +132,7 @@ public partial class MainWindow
     private static (string Text, string Color) SessionWord(AgentState state) => (AgentStateName(state), state switch
     {
         AgentState.Approval or AgentState.Question => WaitColor,
-        AgentState.Working => UI.Accent,
+        AgentState.Working => WorkColor,
         AgentState.Done => CallColor,
         _ => UI.Tertiary
     });
@@ -350,7 +350,7 @@ public partial class MainWindow
         (string Text, string Color, int Count)[] groups =
         [
             (Loc.T("待处理", "waiting"), WaitColor, all.Count(s => SessionRank(s) == 0)),
-            (AgentStateName(AgentState.Working), UI.Accent, all.Count(s => SessionRank(s) == 1)),
+            (AgentStateName(AgentState.Working), WorkColor, all.Count(s => SessionRank(s) == 1)),
             (AgentStateName(AgentState.Done), CallColor, all.Count(s => SessionRank(s) == 2)),
             (AgentStateName(AgentState.Idle), UI.Tertiary, all.Count(s => SessionRank(s) == 3))
         ];
