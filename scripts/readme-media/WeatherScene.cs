@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using BrimDeck;
@@ -196,12 +197,29 @@ internal sealed partial class Renderer
         // A context menu is drawn only in its own pop-up: its rows are laid in a frame of the pop-up's colors instead.
         var items = menu.Items.OfType<FrameworkElement>().ToList();
         menu.Items.Clear();
+        // The pointer on the first saved city: its fill must stay apart from the chosen row above and the row below.
+        var highlight = (DependencyPropertyKey)typeof(MenuItem).GetField("IsHighlightedPropertyKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
+        items.OfType<MenuItem>().Skip(1).FirstOrDefault()?.SetValue(highlight, true);
         var rows = new StackPanel { Width = 240 };
         foreach (var item in items) rows.Children.Add(item);
         var look = Program.GetProperty(_deck, "Look")!;
         Brush Brush(string key) => new SolidColorBrush((Color)ColorConverter.ConvertFromString((string)Program.Call(look, "Hex", [typeof(string)], key)!));
-        var frame = new Border { Child = rows, Background = Brush("popup"), BorderBrush = Brush("popupBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = new Thickness(4) };
-        var host = new Border { Child = frame, Background = Brush("surface"), Padding = new Thickness(12) };
+        // The menu's own padding (MediaSourceMenu).
+        var frame = new Border { Child = rows, Background = Brush("popup"), BorderBrush = Brush("popupBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = (Thickness)new ContextMenu { Style = (Style)_deck.FindResource("MediaSourceMenu") }.Padding };
+        // The music source menu shares the rows' style: two sources, the second under the pointer, a line, an action.
+        var music = new StackPanel { Width = 240 };
+        MenuItem Source(string text, bool chosen, string tag) => new() { Style = (Style)_deck.FindResource("MediaSourceMenuItem"), Header = new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center }, IsCheckable = tag != "action", IsChecked = chosen, Tag = tag };
+        music.Children.Add(Source(Loc.T("网易云音乐", "NetEase Cloud Music"), true, "pinned"));
+        var second = Source("QQ 音乐", false, ""); second.SetValue(highlight, true); music.Children.Add(second);
+        music.Children.Add(Source("Spotify", false, ""));
+        music.Children.Add(new Separator { Style = (Style)_deck.FindResource("MediaSourceMenuSeparator") });
+        music.Children.Add(Source(Loc.T("重新启动网易云音乐", "Restart NetEase Cloud Music"), false, "action"));
+        var musicFrame = new Border { Child = music, Background = Brush("popup"), BorderBrush = Brush("popupBorder"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), Padding = frame.Padding, Margin = new Thickness(16, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top,
+            };
+        TextElement.SetForeground(musicFrame, new SolidColorBrush((Color)ColorConverter.ConvertFromString((string)Program.GetProperty(look, "Primary")!)));
+        TextElement.SetFontFamily(musicFrame, (FontFamily)_deck.FindResource("FontPanel"));
+        var both = new StackPanel { Orientation = Orientation.Horizontal, Children = { frame, musicFrame } };
+        var host = new Border { Child = both, Background = Brush("surface"), Padding = new Thickness(12) };
         host.Resources.MergedDictionaries.Add(_deck.Resources);
         host.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); host.Arrange(new Rect(host.DesiredSize));
         await Settle();
