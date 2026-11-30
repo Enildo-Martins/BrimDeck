@@ -278,15 +278,18 @@ internal sealed partial class WeatherView
         return button;
     }
 
-    // The next two hours' precipitation: 24 bars of five minutes in the accent, on a line, with "现在", "1 小时", "2 小时" under it.
+    // The next two hours' precipitation: a bar a span of the minutes (24 of five, 8 of fifteen) in the accent, on a line, with
+    // "现在", "1 小时", "2 小时" under it.
     private FrameworkElement RainBars(RainOutlook rain, double width)
     {
         var stack = new StackPanel { Margin = new Thickness(0, 9, 0, 0) };
         const double height = 26, gap = 2;
         var canvas = new Canvas { Width = width, Height = height };
-        double bar = (width - gap * (WeatherSummary.Bars - 1)) / WeatherSummary.Bars;
+        // A bar for each span of the source's minutes: 24 of five minutes, 8 of fifteen.
+        int count = rain.Bars.Length;
+        double bar = (width - gap * (count - 1)) / count;
         var fill = UI.Brush(Look.Accent);
-        for (int i = 0; i < WeatherSummary.Bars; i++)
+        for (int i = 0; i < count; i++)
         {
             // Dry, or not covered by the source's minutes: no bar.
             double value = rain.Bars[i];

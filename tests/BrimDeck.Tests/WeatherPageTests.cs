@@ -85,6 +85,11 @@ static class WeatherPageTests
         rain.MinuteSummary = "未来两小时有小雨";
         check("Weather summary: QWeather's own words for its minutes are used as they are",
             WeatherSummary.Sentence(rain, Now, TemperatureUnit.Celsius).StartsWith("未来两小时有小雨。", StringComparison.Ordinal));
+        var quarters = Snapshot();
+        quarters.Minutes = Minutes(i => i >= 2 ? .5 : 0, 15);
+        var fifteen = WeatherSummary.Outlook(quarters, Now);
+        check("Rain outlook: Open-Meteo's fifteen-minute values make 8 bars, and the alert counts whole spans",
+            fifteen is { Bars.Length: 8, StartsIn: 30, BarMinutes: 15 } && WeatherSummary.RainAlert(fifteen) == "30 分钟后有雨");
         var dry = Snapshot();
         dry.Minutes = Minutes(_ => 0, 15);
         check("Rain outlook: dry minutes give no precipitation", WeatherSummary.Outlook(dry, Now) is { Any: false });

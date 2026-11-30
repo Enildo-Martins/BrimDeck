@@ -1,9 +1,10 @@
 namespace BrimDeck.Core;
 
-// What the next two hours of precipitation look like: 24 bars of five minutes each, in millimetres per hour (0 where dry, NaN where
-// the source's minutes do not reach), and when it starts and stops, in minutes from now. Snow: the precipitation at its start is
+// What the next two hours of precipitation look like: a bar for each span of the source's minutes, 24 of five minutes or 8 of
+// fifteen, in millimetres per hour (0 where dry, NaN where the source's minutes do not reach), and when it starts and stops, in
+// minutes from now (whole spans). Snow: the precipitation at its start is
 // snow. A bar the minutes do not cover says nothing: it is neither rain nor dry.
-public sealed record RainOutlook(double[] Bars, int? StartsIn, int? StopsIn, bool Snow)
+public sealed record RainOutlook(double[] Bars, int? StartsIn, int? StopsIn, bool Snow, int BarMinutes = WeatherSummary.BarMinutes)
 {
     public bool Raining => StartsIn == 0;
     public bool Any => StartsIn is not null;
@@ -29,30 +30,32 @@ public static class WeatherSummary
             .Select(point => (At: point.At!.Value, point.Span, Precip: point.Precip!.Value))
             .OrderBy(point => point.At).ToList();
         if (points.Count == 0) return null;
-        var bars = Enumerable.Repeat(double.NaN, Bars).ToArray();
-        for (int i = 0; i < Bars; i++)
+        // The bars are as long as the source's spans: 24 of five minutes (QWeather), 8 of fifteen (Open-Meteo's regional models).
+        int span = Math.Clamp(points.Max(point => point.Span), BarMinutes, 60), count = 120 / span;
+        var bars = Enumerable.Repeat(double.NaN, count).ToArray();
+        for (int i = 0; i < count; i++)
         {
-            var at = now.AddMinutes(i * BarMinutes + BarMinutes / 2.0);
-            foreach (var (from, span, precip) in points)
+            var at = now.AddMinutes(i * span + span / 2.0);
+            foreach (var (from, length, precip) in points)
             {
-                if (at < from || at >= from.AddMinutes(span)) continue;
-                bars[i] = Math.Max(0, precip) * 60 / span;
+                if (at < from || at >= from.AddMinutes(length)) continue;
+                bars[i] = Math.Max(0, precip) * 60 / length;
                 break;
             }
         }
         // Minutes that end before now, or start later, say nothing about now.
         if (double.IsNaN(bars[0])) return null;
         int start = Array.FindIndex(bars, bar => bar > 0);
-        int? startsIn = start < 0 ? null : start == 0 ? 0 : start * BarMinutes;
+        int? startsIn = start < 0 ? null : start == 0 ? 0 : start * span;
         int? stopsIn = null;
         if (start >= 0)
         {
             // The first dry bar after the start; a bar without data before it leaves the end unknown.
             int stop = Array.FindIndex(bars, start, bar => !(bar > 0));
-            if (stop > 0 && !double.IsNaN(bars[stop])) stopsIn = stop * BarMinutes;
+            if (stop > 0 && !double.IsNaN(bars[stop])) stopsIn = stop * span;
         }
-        bool snow = start >= 0 && (HourAt(s, now.AddMinutes(start * BarMinutes)) is { } hour ? WeatherText.Snow(hour.Code) : s.PrecipType == "snow");
-        return new RainOutlook(bars, startsIn, stopsIn, snow);
+        bool snow = start >= 0 && (HourAt(s, now.AddMinutes(start * span)) is { } hour ? WeatherText.Snow(hour.Code) : s.PrecipType == "snow");
+        return new RainOutlook(bars, startsIn, stopsIn, snow, span);
     }
 
     // The hour of the hours list that holds a time, by the city's clock.
