@@ -88,6 +88,11 @@ internal sealed partial class Renderer
         await Shot("w15-last", Main(), before: view => Set(view, "_hourShift", 100));
         await Shot("w15-earlier-hover", Main(), before: view => Set(view, "_hourShift", -14), after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(10));
         await Shot("w15-later", Main(), before: view => Set(view, "_hourShift", 12));
+        // Cached hours that all lie before now: no hour is marked as now and no line is drawn at now.
+        var past = Main();
+        past.Hours = [.. past.Hours.Select(hour => { hour.Time = Hour(DateTime.Parse(hour.Time, CultureInfo.InvariantCulture).AddHours(-38)); return hour; }).Where(hour => string.CompareOrdinal(hour.Time, "2026-11-25T14:00") < 0)];
+        past.Earlier = [];
+        await Shot("w15-past-hours", past);
         await Shot("w4-days", Main(), WeatherPane.Days, after: view => ((Action<int>)Program.GetProperty(view, "HoverDay")!)(5));
         await Shot("w5-detail", Main(), WeatherPane.Details);
         await Shot("w6-cities", Main(), WeatherPane.Days);
@@ -214,7 +219,8 @@ internal sealed partial class Renderer
         // The pointer on the first saved city: its fill must stay apart from the chosen row above and the row below.
         var highlight = (DependencyPropertyKey)typeof(MenuItem).GetField("IsHighlightedPropertyKey", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.GetValue(null)!;
         items.OfType<MenuItem>().Skip(1).FirstOrDefault()?.SetValue(highlight, true);
-        var rows = new StackPanel { Width = 240 };
+        // As wide as the rows, at least the menu's least width less its border and padding (5 a side).
+        var rows = new StackPanel { MinWidth = menu.MinWidth - 10, MaxWidth = menu.MaxWidth - 10, HorizontalAlignment = HorizontalAlignment.Left };
         foreach (var item in items) rows.Children.Add(item);
         var look = Program.GetProperty(_deck, "Look")!;
         Brush Brush(string key) => new SolidColorBrush((Color)ColorConverter.ConvertFromString((string)Program.Call(look, "Hex", [typeof(string)], key)!));
@@ -518,7 +524,7 @@ internal sealed partial class Renderer
                 PressureHpa = 1021, Uv = 2, Code = code, IsDay = true }
         };
         // As Xiaomi Weather joins them: the footer names the daily forecast's source alone.
-        snapshot.Sources["Current"] = Loc.T("中国天气网 + 小米天气", "QWeather"); snapshot.Sources["Daily"] = Loc.T("小米天气", "QWeather");
+        snapshot.Sources["Current"] = Loc.T("中国天气网 + 小米天气", "China Weather + Xiaomi Weather"); snapshot.Sources["Daily"] = Loc.T("小米天气", "Xiaomi Weather");
         return snapshot;
     }
 

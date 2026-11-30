@@ -70,7 +70,10 @@ internal sealed partial class WeatherView
     {
         var line = Timeline(s, now);
         var hourStart = new DateTime(now.Year, now.Month, now.Day, now.Hour, 0, 0);
-        int current = Math.Max(0, line.FindIndex(item => item.Time == hourStart));
+        // Cached hours that all lie before the current one: none is now, nothing is marked as now (no line, no "现在"), all are
+        // past, and the window rests on the last of them as it would three hours before now.
+        int found = line.FindIndex(item => item.Time == hourStart);
+        int current = found >= 0 ? found : Math.Max(0, line.Count - Shown - HourDefault), nowAt = found >= 0 ? found : line.Count;
         int min = -current, max = Math.Max(min, line.Count - Shown - current);
         int shift = _hourShift = Math.Clamp(_hourShift, min, max);
         int start = Math.Max(0, current + shift);
@@ -90,14 +93,14 @@ internal sealed partial class WeatherView
         if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max, Math.Clamp(HourDefault, min, max));
         // The current hour's temperature is the left column's, so the two agree.
         var temperatures = line.Select(item => item.Hour.Temperature).ToArray();
-        if (s.Temperature is { } temperature && current < line.Count) temperatures[current] = temperature;
+        if (s.Temperature is { } temperature && found >= 0) temperatures[found] = temperature;
         // Too low for the chart (a narrow page with a warning above it): the eight cells.
         if (Short || height < ChartLeast)
         {
             var window = line.Skip(start).Take(Shown).ToList();
-            return Cells(s, window, temperatures.Skip(start).Take(Shown).ToArray(), current - start, height >= CellsHeight(true), height >= CellsHeight(false));
+            return Cells(s, window, temperatures.Skip(start).Take(Shown).ToArray(), nowAt - start, height >= CellsHeight(true), height >= CellsHeight(false));
         }
-        var (chart, slideTo, offset) = Chart(s, line, temperatures, current, start, now, width, height, min < 0 || max > 0);
+        var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, now, width, height, min < 0 || max > 0);
         // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
         // the title, the arrows and the figures that belong to the window.
         int target = shift;
@@ -346,6 +349,7 @@ internal sealed partial class WeatherView
             canvas.Children.Add(new Path { Data = path, Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round });
         }
         // A line at now; the axis writes "现在" under the current hour.
+        MoveNow = null;
         if (nowAt >= 0 && nowAt < hours.Count)
         {
             // Moved with the clock within the hour (MoveNow), without drawing the chart again.
@@ -354,34 +358,42 @@ internal sealed partial class WeatherView
             MoveNow = () => Canvas.SetLeft(nowLine, At(Now(s).DateTime) - .5);
         }
         var surface = UI.Brush(Look.Hex("surface"));
+        // What lies outside the window where it rests is drawn hidden, and shown while the strip slides, so that it slides in with
+        // the curve: at rest one outside would show a cut piece at the window's edge.
+        var outside = new List<UIElement>();
+        void Put(UIElement element, double x, double y, bool shown)
+        {
+            if (!shown) { element.Visibility = Visibility.Hidden; outside.Add(element); }
+            Add(canvas, element, x, y);
+        }
         for (int i = 0; i < hours.Count; i++)
         {
-            // Only the hours in the window where it rests: one outside would show a cut piece at its edge.
-            if (!Tick(i) || !InWindow(i)) continue;
+            if (!Tick(i)) continue;
+            bool rest = InWindow(i);
             if (temperatures[i] is { } value && !double.IsNaN(ringY(i)))
             {
                 double y = ringY(i);
                 var dot = new Ellipse { Width = small ? 6 : 6.5, Height = small ? 6 : 6.5, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
-                Add(canvas, dot, X(i) - dot.Width / 2, y - dot.Height / 2);
+                Put(dot, X(i) - dot.Width / 2, y - dot.Height / 2, rest);
                 var degree = Words(Degree(value), small ? 11.5 : 12, 16, Past(i) ? Look.Tertiary : Look.Primary);
                 // Above the curve where the figure lies: the highest of this hour's point and its neighbours', which a figure
                 // with its unit reaches over.
                 double over = y;
                 foreach (int j in new[] { i - 1, i + 1 }) if (j >= 0 && j < points.Length && !double.IsNaN(ringY(j))) over = Math.Min(over, (y + ringY(j)) / 2);
-                Add(canvas, degree, Inside(degree, X(i)), Math.Min(y, over + 2) - 23);
+                Put(degree, Inside(degree, X(i), rest), Math.Min(y, over + 2) - 23, rest);
             }
             if (hours[i].Hour.Code is { } code)
-                Add(canvas, new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? .5 : 1 }, X(i) - icon / 2, 0);
+                Put(new WeatherIcon(WeatherIcons.For(code, Daytime(s, hours[i].Time)), Inks, icon) { Opacity = Past(i) ? .5 : 1 }, X(i) - icon / 2, 0, rest);
             bool atNow = i == nowAt;
             var label = Words(atNow ? Loc.T("现在", "Now") : WeatherText.Hour(hours[i].Time.Hour), 10.5, 14, atNow ? Look.Primary : Past(i) ? Look.Tertiary : Look.Secondary, atNow ? FontWeights.SemiBold : null);
-            Add(canvas, label, Inside(label, X(i)), baseline + (small ? 4 : 6));
+            Put(label, Inside(label, X(i), rest), baseline + (small ? 4 : 6), rest);
         }
-        // Words centred on an hour, kept inside the window's edges.
-        double Inside(FrameworkElement words, double x)
+        // Words centred on an hour, kept inside the window's edges where it rests (those outside it, centred).
+        double Inside(FrameworkElement words, double x, bool rest = true)
         {
             words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double w = words.DesiredSize.Width, left = start * slot;
-            return Math.Clamp(x - w / 2, left, Math.Max(left, left + width - w));
+            return rest ? Math.Clamp(x - w / 2, left, Math.Max(left, left + width - w)) : x - w / 2;
         }
         // The marks under the hours: the sunrise with its icon in the sun's color, the sunset with its own in the moon's, their words
         // in the second color and the time in the first, after a line in the icon's color; the day in the second color after a gray
@@ -389,10 +401,13 @@ internal sealed partial class WeatherView
         double markTop = baseline + (small ? 20 : 24);
         string sunInk = Inks.Hex(WeatherInk.Sun), moonInk = Inks.Hex(WeatherInk.Moon);
         var dayLine = UI.Brush(AgendaDraw.Tint(Look.Primary, .4));
-        // Only the marks whose line lies in the window where it rests: one outside would show a cut piece of its words.
-        // A mark that would run into the one before it is left out.
+        // The marks whose line lies in the window where it rests; then, hidden until the strip slides, those outside it, each
+        // written after its line. A mark that would run into one before it is left out.
+        bool Resting(double x) => x - start * slot >= 0 && x - start * slot <= width;
+        var spans = new List<(double From, double To)>();
         double taken = double.NegativeInfinity;
-        foreach (var (x, glyph, words, time) in marks.Where(mark => mark.X - start * slot >= 0 && mark.X - start * slot <= width).OrderBy(mark => mark.X))
+        foreach (var (x, glyph, words, time, rest) in marks.Where(mark => Resting(mark.X)).OrderBy(mark => mark.X).Select(mark => (mark.X, mark.Icon, mark.Words, mark.Time, true))
+            .Concat(marks.Where(mark => !Resting(mark.X)).OrderBy(mark => mark.X).Select(mark => (mark.X, mark.Icon, mark.Words, mark.Time, false))))
         {
             string ink = glyph == SunsetIcon ? moonInk : sunInk;
             var row = new StackPanel { Orientation = Orientation.Horizontal, Height = 14 };
@@ -412,15 +427,16 @@ internal sealed partial class WeatherView
             var label = new Border { Height = 14, Child = row };
             label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double room = label.DesiredSize.Width + 6;
-            bool leftOf = x - start * slot + room > width;
+            bool leftOf = rest && x - start * slot + room > width;
             double from = leftOf ? x - room : x, to = leftOf ? x : x + room;
-            if (from < taken + 6) continue;
-            taken = to;
-            Add(canvas, new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : ink) }, x - .5, baseline);
+            if (rest ? from < taken + 6 : spans.Any(span => from < span.To + 6 && to + 6 > span.From)) continue;
+            if (rest) taken = to;
+            spans.Add((from, to));
+            Put(new Rectangle { Width = 1, Height = 4, Fill = UI.Brush(glyph is null ? Look.Tertiary : ink) }, x - .5, baseline, rest);
             label.BorderBrush = glyph is null ? dayLine : UI.Brush(AgendaDraw.Tint(ink, .7));
             label.BorderThickness = leftOf ? new Thickness(0, 0, 1, 0) : new Thickness(1, 0, 0, 0);
             label.Padding = leftOf ? new Thickness(0, 0, 5, 0) : new Thickness(5, 0, 0, 0);
-            Add(canvas, label, leftOf ? x + .5 - room : x - .5, markTop);
+            Put(label, leftOf ? x + .5 - room : x - .5, markTop, rest);
         }
 
         // The hour under the pointer, over the window: its line, its ring on the curve and its tip under the icons, within the
@@ -457,6 +473,7 @@ internal sealed partial class WeatherView
         void SlideTo(double to, bool eased, Action? then)
         {
             hover.Children.Clear(); hover.Tag = null;
+            foreach (var element in outside) element.Visibility = Visibility.Visible;
             double x = -to * slot;
             if (!eased || !_app.Settings.Animations)
             {

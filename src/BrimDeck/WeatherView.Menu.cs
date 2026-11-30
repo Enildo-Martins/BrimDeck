@@ -26,7 +26,8 @@ internal sealed partial class WeatherView
     // The menu's rows; the README renderer draws it without opening it.
     internal ContextMenu BuildMenu(WeatherSnapshot shown)
     {
-        var menu = new ContextMenu { Style = (Style)_deck.FindResource("MediaSourceMenu"), Tag = "weather", MinWidth = 232 };
+        // As wide as its rows, 232 at least (the shared style's 280 is the music sources'); past 360 a parent's name is cut.
+        var menu = new ContextMenu { Style = (Style)_deck.FindResource("MediaSourceMenu"), Tag = "weather", Width = double.NaN, MinWidth = 232, MaxWidth = 360 };
         menu.SetValue(MainWindow.SuppressMusicToolTipsProperty, true);
         if (Prefs.UseLocation)
         {
@@ -52,23 +53,29 @@ internal sealed partial class WeatherView
         var (name, parent) = PlaceNames(full);
         if (name.Length == 0 || name == "当前位置") name = Loc.T("当前位置", "Current location");
         var row = new Grid { MinWidth = 196, Height = 30 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var words = new StackPanel { Orientation = Orientation.Horizontal };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // The pin, the name and, on the name's baseline, the parent's name, which is the one cut where the menu is at its widest.
+        var words = new Grid();
+        words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        words.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        words.ColumnDefinitions.Add(new ColumnDefinition());
         if (location)
         {
             var pin = Line(PinIcon, 11, Look.Secondary);
             pin.Margin = new Thickness(0, 0, 5, 0);
             words.Children.Add(pin);
         }
-        words.Children.Add(Text(name, 12.5, Look.Primary));
+        var named = Text(name, 12.5, Look.Primary);
+        Grid.SetColumn(named, 1); words.Children.Add(named);
         if (parent.Length > 0)
         {
             var above = Text(parent, 12, Look.Secondary);
+            above.BaselineWith = named;
             above.Margin = new Thickness(8, 0, 0, 0);
-            words.Children.Add(above);
+            Grid.SetColumn(above, 2); words.Children.Add(above);
         }
         row.Children.Add(words);
         if (key.Length > 0 && state.TrySnapshot(key, out var cached) && cached.Temperature is { } temperature && DateTimeOffset.Now - cached.FetchedAt < TimeSpan.FromHours(2))
