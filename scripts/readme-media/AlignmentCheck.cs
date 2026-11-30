@@ -35,7 +35,9 @@ internal sealed partial class Renderer
             var text = element as TextBlock ?? (VisualTreeHelper.GetChildrenCount(element) > 0 ? VisualTreeHelper.GetChild(element, 0) as TextBlock : null);
             return text is null ? double.NaN : text.TransformToAncestor(stage).Transform(new Point(0, text.BaselineOffset)).Y;
         }
-        static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon";
+        // A part of a row: words, an icon, a button, a drawn bar (Canvas, the days' range), a menu row's check or header
+        // (ContentPresenter).
+        static bool Leaf(DependencyObject child) => child is TextBlock or Viewbox or Shape or Image or Button or Border or ButtonBase or Control or Canvas or ContentPresenter or StackPanel { Orientation: Orientation.Horizontal } || child.GetType().Name is "InkCentredText" or "WeatherInkText" or "WeatherIcon";
         static string Label(DependencyObject child) => child switch
         {
             TextBlock text => "T:" + Cut(new System.Windows.Documents.TextRange(text.ContentStart, text.ContentEnd).Text),
