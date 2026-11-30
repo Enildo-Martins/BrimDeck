@@ -1,55 +1,167 @@
+using System.Net.Http;
 using BrimDeck.Core;
+using static PlaceRecorded;
 
-// The city search and the names of located places, from responses recorded on 2026-11-30 (shortened): Xiaomi's search for "杭州",
-// "余杭", "东莞" and "Tokyo", China Weather's for "余杭", "东莞" and "天荒坪", and BigDataCloud's place at Seattle. Nothing here reaches
-// the network.
+// The city search and the names of located places, from the services' answers recorded on 2026-11-30 (PlaceRecorded). Nothing
+// here reaches the network: the search's requests go to a stand-in that answers with those recordings and notes what was asked.
 static class PlaceSearchTests
 {
-    private const string XiaomiHangzhou = """[{"affiliation":"浙江, 中国","key":"weathercn:101210101","latitude":"30.319","locationKey":"weathercn:101210101","longitude":"120.165","name":"杭州市","status":0,"timeZoneShift":28800},{"affiliation":"杭州市, 浙江, 中国","key":"weathercn:101210103","latitude":"29.846","locationKey":"weathercn:101210103","longitude":"119.573","name":"桐庐县","status":0},{"affiliation":"杭州市, 浙江, 中国","key":"weathercn:101210115","latitude":"30.419","locationKey":"weathercn:101210115","longitude":"120.299","name":"临平区","status":0},{"affiliation":"杭州市, 浙江, 中国","key":"weathercn:101210116","latitude":"30.3","locationKey":"weathercn:101210116","longitude":"120.4","name":"钱塘区","status":0},{"affiliation":"杭州市, 浙江, 中国","key":"weathercn:101210110","latitude":"30.3","locationKey":"weathercn:101210110","longitude":"120.4","name":"江干区","status":0}]""";
-    private const string XiaomiYuhang = """[{"affiliation":"杭州市, 浙江, 中国","key":"weathercn:101210106","latitude":"30.274","locationKey":"weathercn:101210106","longitude":"119.979","name":"余杭区","status":0,"timeZoneShift":28800}]""";
-    private const string XiaomiDongguan = """[{"affiliation":"广东, 中国","key":"weathercn:101281601","latitude":"23.02","locationKey":"weathercn:101281601","longitude":"113.752","name":"东莞市","status":0,"timeZoneShift":28800}]""";
-    private const string XiaomiTokyo = """[{"affiliation":"Tokyo, Japan","key":"accu:226396","latitude":"35.683","locationKey":"accu:226396","longitude":"139.809","name":"Tokyo","status":0,"timeZoneShift":32400},{"affiliation":"Central, Papua New Guinea","key":"accu:847621","latitude":"-8.4","locationKey":"accu:847621","longitude":"147.15","name":"Tokyo","status":0}]""";
-    private const string WeatherCnYuhang = """([{"ref":"101210106~zhejiang~余杭~Yuhang~余杭~Yuhang~571~311100~YH~浙江"},{"ref":"101210106001~zhejiang~百丈镇~baizhangzhen~余杭~yuhang~0571~311100~zhejiang~浙江"},{"ref":"101210106002~zhejiang~仓前街道~cangqianjiedao~余杭~yuhang~0571~311100~zhejiang~浙江"},{"ref":"101210106015~zhejiang~五常街道~wuchangjiedao~余杭~yuhang~0571~311100~zhejiang~浙江"},{"ref":"101210106016~zhejiang~余杭街道~yuhangjiedao~余杭~yuhang~0571~311100~zhejiang~浙江"}])""";
-    private const string WeatherCnDongguan = """([{"ref":"101281601~guangdong~东莞~Dongguan~东莞~Dongguan~769~523000~DG~广东"},{"ref":"10128160102A~guangdong~东莞市景点科学技术博物馆~Dongguan Science & Technology Museum~东莞市景点科学技术博物馆~Dongguan Science & Technology Museum~null~523000~null~广东省景点"},{"ref":"101121503004~shandong~东莞镇~dongguanzhen~莒县~juxian~0633~276500~shandong~山东"},{"ref":"101280207003~guangdong~东莞大岭山（南雄）产业转移工业园~dongguandalingshan~南雄~nanxiong~0751~512400~guangdong~广东"},{"ref":"101281601001~guangdong~茶山镇~chashanzhen~东莞~dongguan~0769~523000~guangdong~广东"}])""";
-    private const string WeatherCnTianhuangping = """([{"ref":"101210203008~zhejiang~天荒坪镇~tianhuangpingzhen~安吉~anji~0572~313300~zhejiang~浙江"},{"ref":"10121020301B~zhejiang~江南天池滑雪场（安吉天荒坪滑雪场）~jiangnantianchihuaxuechang~江南天池滑雪场~x~572~313300~JNTCIXCAJTIPIXC~浙江"}])""";
-    private const string XiaomiAnji = """[{"affiliation":"湖州市, 浙江, 中国","key":"weathercn:101210203","latitude":"30.624","locationKey":"weathercn:101210203","longitude":"119.558","name":"安吉县","status":0}]""";
-    private const string BigDataCloudSeattle = """{"latitude":47.6062,"longitude":-122.3321,"countryName":"United States of America","countryCode":"US","principalSubdivision":"Washington","city":"Seattle","locality":"Seattle"}""";
+    private static string[] Names(IEnumerable<Place> places) => [.. places.Select(place => place.Name)];
 
-    public static void Run(Action<string, bool> check)
+    public static async Task Run(Action<string, bool> check)
     {
-        var hangzhou = PlaceSearch.Merge("杭州", PlaceSearch.ParseXiaomi(XiaomiHangzhou), []);
-        check("Place search: 杭州 finds 杭州市 first, a city of 浙江省", hangzhou.Places.FirstOrDefault() is { Name: "杭州市", Kind: PlaceKind.City } first && first.Above.SequenceEqual(["浙江省"]));
-        check("Place search: a city's districts lie below it, the districts before the counties", hangzhou.Below.Select(place => place.Name).SequenceEqual(["临平区", "钱塘区", "桐庐县"]));
-        check("Place search: of two places at the very same position the first stays (江干区 merged into 钱塘区)", !hangzhou.Below.Any(place => place.Name == "江干区"));
+        Results(check);
+        await Requests(check);
+        Located(check);
+    }
 
+    private static void Results(Action<string, bool> check)
+    {
+        // "杭州": the city alone up top, chosen from the start; its districts under the line, then its counties and county-level
+        // cities, each in Xiaomi's order (画板“设置 2”). 江干区 lies at 钱塘区's very position and goes; the streets of other places
+        // whose names only contain "杭州" (杭州道街道 in 天津) are not listed when a place of that name is.
+        var hangzhou = PlaceSearch.Merge("杭州", PlaceSearch.ParseXiaomi(XiaomiHangzhou), PlaceSearch.ParseWeatherCn(WeatherCnHangzhou));
+        check("Place search: 杭州 shows 杭州市 alone, a city of 浙江省", hangzhou.Places.Count == 1 && hangzhou.Places[0] is { Name: "杭州市", Kind: PlaceKind.City, AboveLine: "浙江省" });
+        check("Place search: a city's districts lie below it, the districts first, each kind in the source's order, 江干区 left out",
+            Names(hangzhou.Below).SequenceEqual(["临平区", "萧山区", "余杭区", "临安区", "富阳区", "上城区", "西湖区", "滨江区", "下城区", "钱塘区", "拱墅区", "桐庐县", "淳安县", "建德市"]));
+        check("Place search: a city keeps its number and is saved with its levels", hangzhou.Places[0].ToCity() is { Name: "杭州市 · 浙江省 · 中国", LocationId: "101210101", CountryCode: "CN", Latitude: 30.319 });
+
+        // "余杭": the county, then the street of that name; the county's other towns and streets below, at the county's position
+        // (画板“设置 3”). China Weather's own entry for the county (no position) is not listed.
         var towns = PlaceSearch.ParseWeatherCn(WeatherCnYuhang);
-        check("China Weather: only towns and streets, with their county's number", towns.Count == 4 && towns.All(town => town.CountyCode == "101210106") && towns[1].Kind == PlaceKind.Street && towns[0].Kind == PlaceKind.Town);
+        check("China Weather: only towns and streets, each with its county's number and name", towns.Count == 19 && towns.All(town => town.CountyCode == "101210106" && town.CountyName == "余杭")
+            && towns[0] is { Name: "百丈镇", Kind: PlaceKind.Town } && towns[1] is { Name: "仓前街道", Kind: PlaceKind.Street });
         var yuhang = PlaceSearch.Merge("余杭", PlaceSearch.ParseXiaomi(XiaomiYuhang), towns);
-        check("Place search: 余杭 finds 余杭区 and 余杭街道 up top", yuhang.Places.Select(place => place.Name).SequenceEqual(["余杭区", "余杭街道"]));
-        check("Place search: a county's towns and streets lie below it, at the county's position", yuhang.Below.Select(place => place.Name).SequenceEqual(["百丈镇", "仓前街道", "五常街道"]) && yuhang.Below.All(place => place.Latitude == 30.274));
-        var wuchang = yuhang.Below.First(place => place.Name == "五常街道");
-        check("Place search: a street's levels from the largest, and its city's name", wuchang.Above.SequenceEqual(["浙江省", "杭州市", "余杭区"]) && wuchang.ToCity().Name == "五常街道 · 余杭区 · 杭州市 · 浙江省 · 中国");
+        check("Place search: 余杭 finds 余杭区 and 余杭街道, the county first", Names(yuhang.Places).SequenceEqual(["余杭区", "余杭街道"])
+            && yuhang.Places[0].AboveLine == "浙江省 · 杭州市" && yuhang.Places[1].AboveLine == "浙江省 · 杭州市 · 余杭区");
+        check("Place search: a county's towns and streets lie below it, at the county's position",
+            Names(yuhang.Below).SequenceEqual(["百丈镇", "仓前街道", "崇贤街道", "东湖街道", "黄湖镇", "良渚街道", "临平街道", "鸬鸟镇", "南苑街道", "瓶窑镇", "乔司街道", "仁和街道", "塘栖镇", "五常街道", "闲林街道", "星桥街道", "运河街道", "中泰街道"])
+            && yuhang.Below.All(place => place.Latitude == 30.274 && place.Longitude == 119.979));
+        var wuchangStreet = yuhang.Below.First(place => place.Name == "五常街道");
+        check("Place search: a street is saved with its levels and its county's number", wuchangStreet.Kind == PlaceKind.Street
+            && wuchangStreet.ToCity() is { Name: "五常街道 · 余杭区 · 杭州市 · 浙江省 · 中国", LocationId: "101210106" });
 
-        var dongguanTowns = PlaceSearch.ParseWeatherCn(WeatherCnDongguan);
-        check("China Weather: no scenic spot, no industrial park, no county without its suffix", dongguanTowns.Select(town => town.Name).SequenceEqual(["东莞镇", "茶山镇"]));
-        var dongguan = PlaceSearch.Merge("东莞", PlaceSearch.ParseXiaomi(XiaomiDongguan), dongguanTowns);
-        check("Place search: 东莞 finds 东莞市 first; a town of another county without a known county is left out", dongguan.Places.FirstOrDefault()?.Name == "东莞市" && !dongguan.Places.Concat(dongguan.Below).Any(place => place.Name == "东莞镇"));
-        check("Place search: a city without counties lists its towns below it", dongguan.Below.Select(place => place.Name).SequenceEqual(["茶山镇"]));
+        // "东莞": 东莞市, then 山东's 东莞镇 with what China Weather says of it; 东莞市 has no counties, so its towns lie below. The
+        // museum, the industrial park and 东莞生态园 are not places to add.
+        var dongguan = PlaceSearch.Merge("东莞", PlaceSearch.ParseXiaomi(XiaomiDongguan), PlaceSearch.ParseWeatherCn(WeatherCnDongguan));
+        check("Place search: 东莞 finds 东莞市 first, then 东莞镇 of 莒县", Names(dongguan.Places).SequenceEqual(["东莞市", "东莞镇"])
+            && dongguan.Places[0] is { Kind: PlaceKind.City, AboveLine: "广东省" } && dongguan.Places[1] is { Kind: PlaceKind.Town, AboveLine: "山东省 · 莒县", Latitude: null });
+        check("Place search: a city without counties has its towns below; no museum, park or industrial park",
+            dongguan.Below.Count == 15 && dongguan.Below[0].Name == "茶山镇" && dongguan.Below.All(place => place.Name.EndsWith('镇') || place.Name.EndsWith("街道")));
+
+        // "五常": Xiaomi knows only 黑龙江's 五常市, and China Weather's twenty answers are its towns, 五常镇 among them.
+        var wuchang = PlaceSearch.Merge("五常", PlaceSearch.ParseXiaomi(XiaomiWuchang), PlaceSearch.ParseWeatherCn(WeatherCnWuchang));
+        check("Place search: 五常 finds 五常市 (a county-level city) and 五常镇; 山河屯林业局 is not a place",
+            Names(wuchang.Places).SequenceEqual(["五常市", "五常镇"]) && wuchang.Places[0].Kind == PlaceKind.County && wuchang.Below.Count == 17 && !wuchang.Below.Any(place => place.Name.Contains("林业局")));
+
+        // "伦敦": Xiaomi's names abroad, the state left out where it is the name, the country at the right.
+        var london = PlaceSearch.Merge("伦敦", PlaceSearch.ParseXiaomi(XiaomiLondon), []);
+        check("Place search abroad in Chinese: the Londons, the state where it is not the name; 伦敦科尔尼 only contains the words",
+            london.Places.Count == 4 && london.Places[0] is { Name: "伦敦", AboveLine: "", Country: "英国", Kind: PlaceKind.Abroad } && london.Places[1].AboveLine == "安大略省"
+            && london.Below.Count == 0 && london.Places[0].ToCity().Name == "伦敦 · 英国" && london.Places[0].ToCity().LocationId == "");
+
+        // "London": Open-Meteo in English, in its order; the small places of the name (Arkansas 1,046, Texas 180) left out.
+        var english = PlaceSearch.Merge("London", PlaceSearch.ParseOpenMeteo(OpenMeteoLondon, out bool mainland), []);
+        check("Place search in English: Open-Meteo's Londons in its order, the villages left out", !mainland
+            && english.Places.Select(place => place.Above.FirstOrDefault()).SequenceEqual(["England", "Ontario", "Ohio", "Kentucky"])
+            && english.Places[0].ToCity() is { Name: "London · England · United Kingdom", CountryCode: "GB", TimeZoneId: "Europe/London" });
+        PlaceSearch.ParseOpenMeteo(OpenMeteoHangzhou, out bool pinyin);
+        check("Place search in English: the mainland's places are not taken from Open-Meteo", pinyin && PlaceSearch.ParseOpenMeteo(OpenMeteoHangzhou, out _).Count == 0);
+        check("Levels in English go from the smallest, with commas", new Place("Yuhang", ["Zhejiang", "Hangzhou"], "China", PlaceKind.County, 30.27, 119.98).AboveLine == "Hangzhou, Zhejiang");
+        // Not recorded: two places of China Weather's form that are not administrative (from a search for "深圳", as 64763705 tests).
         check("China Weather: an airport or an industrial zone is no town", PlaceSearch.ParseWeatherCn("""([{"ref":"101280601029~guangdong~深圳市宝安国际机场~x~宝安~baoan~0755~518000~guangdong~广东"},{"ref":"101280601030~guangdong~深圳市大工业区~x~坪山~pingshan~0755~518000~guangdong~广东"}])""").Count == 0);
+        check("Xiaomi in English: a city listed under its own name is a city", PlaceSearch.ParseXiaomi(XiaomiHangzhouLatin)[0] is { Name: "Hangzhou", Kind: PlaceKind.City, AboveLine: "Zhejiang", Code: "101210101" });
 
-        var anji = PlaceSearch.Merge("天荒坪", [], PlaceSearch.ParseWeatherCn(WeatherCnTianhuangping), PlaceSearch.ParseXiaomi(XiaomiAnji));
-        check("Place search: 天荒坪 finds 天荒坪镇 of 安吉县, through the county looked up for it", anji.Places.SingleOrDefault() is { Name: "天荒坪镇" } town && town.Above.SequenceEqual(["浙江省", "湖州市", "安吉县"]) && town.Latitude == 30.624);
-        check("Place search: no further search once a town bears the words, nor for words with a suffix",
-            !PlaceSearch.WantsTowns("余杭", towns) && PlaceSearch.WantsTowns("五常", []) && !PlaceSearch.WantsTowns("五常街道", []) && !PlaceSearch.WantsTowns("Tokyo", []));
+        check("Provinces by their full names", PlaceSearch.Province("浙江") == "浙江省" && PlaceSearch.Province("广西") == "广西壮族自治区" && PlaceSearch.Province("上海") == "上海市"
+            && PlaceSearch.Province("香港") == "香港特别行政区" && PlaceSearch.Province("Zhejiang") == "Zhejiang");
+        check("Words with a Chinese character go to China's services", PlaceSearch.Chinese("五常") && !PlaceSearch.Chinese("London") && !PlaceSearch.Chinese("hangzhou"));
+        check("China Weather is asked again only when no town bears the words and they have no ending of their own",
+            !PlaceSearch.WantsTowns("余杭", towns) && PlaceSearch.WantsTowns("五常", PlaceSearch.ParseWeatherCn(WeatherCnDongguan)) && !PlaceSearch.WantsTowns("五常街道", [])
+            && !PlaceSearch.WantsTowns("东莞市", []) && !PlaceSearch.WantsTowns("London", []));
+    }
 
-        var tokyo = PlaceSearch.ParseXiaomi(XiaomiTokyo);
-        check("Place search abroad: the name, the state where it differs, the country", tokyo[0] is { Name: "Tokyo", Kind: PlaceKind.Abroad, Country: "Japan" } t && t.Above.Length == 0 && tokyo[1].Above.SequenceEqual(["Central"]));
-        check("Provinces by their full names", PlaceSearch.Province("浙江") == "浙江省" && PlaceSearch.Province("广西") == "广西壮族自治区" && PlaceSearch.Province("上海") == "上海市" && PlaceSearch.Province("香港") == "香港特别行政区");
+    // A stand-in for the network: what each address is answered with, and the addresses asked for in order.
+    private sealed class Net
+    {
+        public readonly List<string> Asked = [];
+        public Func<string, HttpResult> Answer = _ => new("[]", 200);
+        public PlaceFinder Finder() => new((source, url, decorate, token) => { Asked.Add(Uri.UnescapeDataString(url)); return Task.FromResult(Answer(Uri.UnescapeDataString(url))); });
+    }
 
-        check("China Weather by the network address", PlaceSearch.ParseIp("""var ip="203.0.113.7";var id="101210106";var addr="浙江,杭州,余杭";""") == ("101210106", "浙江", "杭州", "余杭") && PlaceSearch.ParseIp("var ip=\"x\";") is null);
+    private static async Task Requests(Action<string, bool> check)
+    {
+        static HttpResult Ok(string body) => new(body, 200);
+        var net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(url.Contains("余杭") ? XiaomiYuhang : "[]") : Ok(url.Contains("余杭") ? WeatherCnYuhang : "([])") };
+        var finder = net.Finder();
+        var yuhang = await finder.SearchAsync("余杭", CancellationToken.None);
+        check("Search: one request to each service when China Weather's answers hold a town of the words", net.Asked.Count == 2 && !yuhang.Unavailable && yuhang.Results.Places.Count == 2);
+        await finder.SearchAsync(" 余杭 ", CancellationToken.None);
+        check("Search: the same words are answered from what was kept", net.Asked.Count == 2);
+
+        // China Weather's twenty answers for "五常" are another place's towns: "五常街道" is asked for next, and found.
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiWuchang) : url.EndsWith("五常街道") ? Ok(WeatherCnWuchangStreet) : Ok(WeatherCnDongguan) };
+        var street = await net.Finder().SearchAsync("五常", CancellationToken.None);
+        check("Search: \"<words>街道\" is asked for when no town bears the words, and the search stops once one does",
+            net.Asked.Count == 3 && net.Asked[2].EndsWith("cityname=五常街道") && street.Results.Places.Any(place => place.Name == "五常街道" && place.AboveLine == "浙江省 · 余杭"));
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiWuchang) : Ok("([])") };
+        await net.Finder().SearchAsync("五常", CancellationToken.None);
+        check("Search: then \"<words>镇\", and no more", net.Asked.Count == 4 && net.Asked[2].EndsWith("五常街道") && net.Asked[3].EndsWith("五常镇"));
+        net = new Net();
+        await net.Finder().SearchAsync("五常街道", CancellationToken.None);
+        check("Search: words with an ending of their own are not asked for again", net.Asked.Count == 2);
+
+        // A service that refuses: the search says it is unavailable, asks nothing more and keeps nothing.
+        net = new Net { Answer = url => url.Contains("xiaomi") ? new(null, 429) : Ok(WeatherCnYuhang) };
+        finder = net.Finder();
+        var refused = await finder.SearchAsync("余杭", CancellationToken.None);
+        check("Search: Xiaomi refusing makes the search unavailable, without asking again", refused.Unavailable && net.Asked.Count == 2);
+        net.Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : Ok(WeatherCnYuhang);
+        check("Search: an unavailable answer is not kept", !(await finder.SearchAsync("余杭", CancellationToken.None)).Unavailable && net.Asked.Count == 4);
+        net = new Net { Answer = url => url.Contains("xiaomi") ? Ok(XiaomiYuhang) : new(null, 403) };
+        var townless = await net.Finder().SearchAsync("余杭", CancellationToken.None);
+        check("Search: China Weather refusing leaves out only the towns", !townless.Unavailable && Names(townless.Results.Places).SequenceEqual(["余杭区"]) && net.Asked.Count == 2);
+
+        // Latin words: Open-Meteo alone; Xiaomi for the mainland's places it names in pinyin, and in its stead when it fails.
+        net = new Net { Answer = url => url.Contains("open-meteo") ? Ok(OpenMeteoLondon) : Ok(XiaomiLondonLatin) };
+        var english = await net.Finder().SearchAsync("London", CancellationToken.None);
+        check("Search in English: Open-Meteo only", net.Asked.Count == 1 && net.Asked[0].Contains("language=en") && english.Results.Places.Count == 4);
+        net = new Net { Answer = url => url.Contains("open-meteo") ? new(null, 503) : Ok(XiaomiLondonLatin) };
+        var fallback = await net.Finder().SearchAsync("London", CancellationToken.None);
+        check("Search in English: Xiaomi stands in for Open-Meteo, only its places of the name",
+            net.Asked.Count == 2 && net.Asked[1].Contains("locale=en_us") && fallback.Results.Places.Count > 0 && fallback.Results.Places.All(place => place.Name == "London") && !fallback.Results.Places.Any(place => place.Name == "Siguel"));
+        net = new Net { Answer = url => url.Contains("open-meteo") ? Ok(OpenMeteoHangzhou) : Ok(XiaomiHangzhouLatin) };
+        var pinyin = await net.Finder().SearchAsync("hangzhou", CancellationToken.None);
+        check("Search in pinyin: the mainland's city from Xiaomi, with its number", net.Asked.Count == 2 && pinyin.Results.Places is [{ Name: "Hangzhou", Code: "101210101", Kind: PlaceKind.City }]);
+
+        // A town whose county was not among the places: the county is looked up when it is added.
+        net = new Net { Answer = url => Ok(url.Contains("name=余杭") ? XiaomiYuhang : "[]") };
+        var lone = PlaceSearch.ParseWeatherCn(WeatherCnWuchangStreet)[0];
+        var ready = await net.Finder().ResolveAsync(lone, CancellationToken.None);
+        check("Adding a town: its county's position and city from Xiaomi's search for the county", lone.Latitude is null && ready is { Latitude: 30.274, AboveLine: "浙江省 · 杭州市 · 余杭区" } && net.Asked.Count == 1);
+    }
+
+    private static void Located(Action<string, bool> check)
+    {
         var seattle = PlaceSearch.ParseBigDataCloud(BigDataCloudSeattle);
-        check("BigDataCloud: the city, the state and the country", seattle is { City: "Seattle", Subdivision: "Washington", CountryCode: "US" } && PlaceSearch.AbroadName("Seattle", "Washington", "United States of America") == "Seattle · Washington · United States of America"
-            && PlaceSearch.AbroadName("Tokyo", "Tokyo", "Japan") == "Tokyo · Japan");
-        check("Words with Chinese characters go to China's services", PlaceSearch.Chinese("五常") && !PlaceSearch.Chinese("Tokyo"));
+        check("BigDataCloud: the city in simplified characters, its state and its country", seattle is { City: "西雅图", Subdivision: "华盛顿州", Country: "美国", CountryCode: "US" }
+            && PlaceSearch.AbroadName(seattle) == "西雅图 · 华盛顿州 · 美国");
+        check("BigDataCloud: a state of the city's name is left out", PlaceSearch.AbroadName(new("New York City", "New York", "United States of America", "US", [])) == "New York City · United States of America");
+        var wuchang = PlaceSearch.ParseBigDataCloud(BigDataCloudWuchang)!;
+        check("BigDataCloud in the mainland: the levels by number, in simplified characters", wuchang.CountryCode == "CN" && wuchang.Levels[6] == "余杭区" && wuchang.Levels[8] == "五常街道");
+        var xiaomi = PlaceSearch.ParseXiaomi(XiaomiReverseYuhang)[0];
+        check("Xiaomi at a position: the county without its ending", xiaomi is { Name: "余杭", Code: "101210106", AboveLine: "浙江省 · 杭州" });
+        var precise = PlaceSearch.MainlandNames(xiaomi, wuchang, true);
+        check("Located in the mainland: the street, the county and the city in full when both services name the same county",
+            !precise.Unsure && precise.Levels.SequenceEqual(["五常街道", "余杭区", "杭州市", "浙江省"]));
+        check("Located in the mainland to the city only", PlaceSearch.MainlandNames(xiaomi, wuchang, false).Levels.SequenceEqual(["杭州市", "浙江省"]));
+        var alone = PlaceSearch.MainlandNames(xiaomi, null, true);
+        check("Located in the mainland without BigDataCloud: no street, and the names are to be looked up", alone.Unsure && alone.Levels.SequenceEqual(["余杭", "杭州", "浙江省"])
+            && PlaceSearch.MainlandNames(PlaceSearch.ParseXiaomi(XiaomiYuhang)[0], null, true) is { Unsure: false, Levels: ["余杭区", "杭州市", "浙江省"] });
+        var other = PlaceSearch.ParseBigDataCloud(BigDataCloudWuchang.Replace("餘杭區", "西湖區"))!;
+        check("Located in the mainland: no street from a county the other service does not name", PlaceSearch.MainlandNames(xiaomi, other, true).Levels[0] == "余杭");
+        check("China Weather by the network address: a place in the mainland only", PlaceSearch.ParseIp("""var ip="x";var id="101281601";var addr="广东,东莞,东莞";""") == ("101281601", "广东", "东莞", "东莞")
+            && PlaceSearch.ParseIp("""var ip="x";var id="";var addr="";""") is null);
+        check("The city of the network address among Xiaomi's places", PlaceSearch.CityOf("101210106", "杭州", PlaceSearch.ParseXiaomi(XiaomiHangzhou))?.Name == "杭州市"
+            && PlaceSearch.CityOf("101281601", "东莞", PlaceSearch.ParseXiaomi(XiaomiDongguan))?.Name == "东莞市");
     }
 }

@@ -248,7 +248,8 @@ public partial class App : Application
     }
     public void OpenSettings() => ShowSettings(false);
     // The clipboard page's menus open the settings at its own pages (SettingsWindow.ClipboardSettingsPage, TransferSettingsPage).
-    internal void OpenSettingsPage(int page) { ShowSettings(false); _settingsWindow?.ShowPage(page); }
+    // A window open over the settings (adding a city) is brought forward with them, and the page under it is left as it is.
+    internal void OpenSettingsPage(int page) { ShowSettings(false); if (_settingsWindow?.FrontDialog() != true) _settingsWindow?.ShowPage(page); }
     // The weather settings with the window for adding a city open (the weather page's "选择城市").
     internal void OpenWeatherAddCity() { OpenSettingsPage(SettingsWindow.WeatherSettingsPage); _settingsWindow?.OpenWeatherAddCity(); }
     // Starting BrimDeck while it runs shows the hidden panels as well as the settings, so the panels come back even without
@@ -294,13 +295,7 @@ public partial class App : Application
         }
         if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
-        // A window it has open over it (adding a city, a mail account, QWeather's key) holds the settings while it is open: it comes
-        // to the front with them, or the settings would stay behind other windows, unanswering.
-        if (_settingsWindow.OwnedWindows.OfType<Window>().LastOrDefault(window => window.IsVisible) is { } dialog)
-        {
-            if (dialog.WindowState == WindowState.Minimized) dialog.WindowState = WindowState.Normal;
-            dialog.Activate();
-        }
+        _settingsWindow.FrontDialog();
         _ = notes ? _settingsWindow.ShowReleaseNotesAsync() : update ? _settingsWindow.ShowUpdateNoticeAsync() : _settingsWindow.CheckUpdatesOnOpenAsync();
     }
     public void UpdateSettings(DeckSettings settings)

@@ -237,6 +237,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("agenda")) await AgendaScene();
             // The weather page in each of its states, sizes and themes, the collapsed part, the alerts and the settings; for checking.
             if (scenes.Contains("weather")) await WeatherScene();
+            // The window that adds a city with real search results, nothing found and the search unavailable; for checking.
+            if (scenes.Contains("add-city")) await AddCityScenes();
             // The collapsed row with the planner part in each of its states; for checking.
             if (scenes.Contains("agenda-strip")) await AgendaStripScene();
             // Memory and the drives showing what is in use and what is free, expanded and collapsed, and the option; for checking.
