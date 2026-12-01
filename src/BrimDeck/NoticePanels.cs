@@ -161,6 +161,10 @@ internal sealed class FitLineBox : Decorator
         return final;
     }
 
+    // The line's words changed: its whole width is measured again. A FitLine keeps the width it measured while the line's measure
+    // stays valid, and a line measured again by the layout at its last room is valid again with that width out of date.
+    public void Reset() { _for = null; InvalidateMeasure(); }
+
     // The line's whole width, and whether it is cut at the width it has now.
     public double Natural => Fit()?.Natural ?? 0;
     public bool Cut => Natural > ActualWidth + .5;
