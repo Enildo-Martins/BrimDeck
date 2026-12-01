@@ -142,6 +142,7 @@ try
     MonitorStartupTests.Run(Check);
     StripAdmissionTests.Run(Check);
     DevicesTests.Run(Check);
+    DeviceArrivalsTests.Run(Check);
     PhoneLinkCardTests.Run(Check);
     PhoneLinkMergeTests.Run(Check);
     EncoDeckBatteryTests.Run(Check);

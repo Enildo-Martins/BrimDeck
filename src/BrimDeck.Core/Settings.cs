@@ -962,6 +962,10 @@ public sealed class DeckSettings
     // Remembers recent battery readings on this PC (DeviceBatteryPace / device-battery-pace.json) to estimate time left and
     // time to full on the devices page. Off by default; collects and keeps no readings while off.
     public bool DeviceBatteryEstimates { get; set; }
+    // Plain notices of the devices (DeviceArrivals): one connects; one charging reaches DeviceArrivals.ChargedPercent or one on its
+    // battery falls to LowPercent. They show across the whole island.
+    public bool DeviceConnectNotice { get; set; } = true;
+    public bool DeviceBatteryNotice { get; set; } = true;
     // The notch and the capsule each show the devices' batteries (CompactPart.Devices).
     public bool NotchWeather { get; set; } = true;
     public bool CapsuleWeather { get; set; } = true;

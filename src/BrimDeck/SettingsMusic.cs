@@ -629,7 +629,7 @@ public sealed partial class SettingsWindow
     // Where a track change's title shows, offered while it shows at all: the whole island, or the music part's place only.
     private FrameworkElement[] TrackNoticePlace() => !S.MusicTrackNotice ? [] :
     [
-        MusicChoice(Loc.T("歌名显示位置", "Title shows in"), S.MusicTrackNoticeInPart, [(false, Loc.T("整个岛", "Whole island")), (true, Loc.T("音乐区域", "Music area"))],
+        MusicChoice(Loc.T("切歌提示位置", "Track change shows in"), S.MusicTrackNoticeInPart, [(false, Loc.T("整个岛", "Whole island")), (true, Loc.T("音乐区域", "Music area"))],
             v => Change(s => s.MusicTrackNoticeInPart = v),
             help: Loc.T("选择“音乐区域”时，歌名和歌手在音乐区域的文字位置显示几秒，代替歌词，之后恢复。“中间文字”为“无”时仍显示在整个岛上。",
                 "With Music area, the title and artist show for a few seconds where the music part's words are, in place of the lyric, which then comes back. With Middle text set to None, they still show across the whole island."), width: 200)
