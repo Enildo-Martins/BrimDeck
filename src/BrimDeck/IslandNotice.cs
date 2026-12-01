@@ -27,6 +27,9 @@ namespace BrimDeck;
 //
 // The window lies over the island with room around it for the ripples and the backlight, and is shown only while a notice is.
 // While it shows, the island underneath is hidden (MainWindow.SetIslandCovered) and drawn here in the same outline and material.
+// Like the panel, it is laid out as if the island hung from the top of the screen and drawn through the frame of the edge it
+// hangs from (EdgeFrame, MainWindow.Edge.cs), so it lies over the island on every edge. The words are set the right way round
+// again (Upright): on the bottom edge they read as usual, on a side edge along it, from top to bottom.
 // A level-1 notice whose sender asks for a collapsed part's place (Notice.Slot) leaves the island as it is and draws over that
 // part alone, in the island's material, with the words inside it. It never takes focus.
 //
@@ -58,16 +61,18 @@ internal sealed partial class IslandNotice : Window
     // Back to front (see the constructor).
     private Layer[] Layers => [_shadow, _shade, _glowWide, _glowCore, _bloomWide, _bloomMiddle, _bloomSmall, _body, _parts, _edge, _beads];
     private readonly Border _hit = new() { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-    private readonly Canvas _content = new() { IsHitTestVisible = false, ClipToBounds = true };
+    private readonly Canvas _content = new() { IsHitTestVisible = false, ClipToBounds = true, RenderTransformOrigin = new Point(.5, .5) };
     // The notice's buttons (BuildButtons), inside the pointer's area: the pointer on one is still on the notice.
-    private readonly Canvas _buttons = new();
+    private readonly Canvas _buttons = new() { RenderTransformOrigin = new Point(.5, .5) };
     private readonly PromptTimer _hoverOpen, _replay;
     private AttentionItem? _item;
     private CollapsedShape _shape = null!;
     private NoticeLook _look = NoticeLook.Current();
     // The display's scale the window was last dressed for.
     private double _dpi = 1;
+    // The stage and the island in the frame of the edge the island hangs from (_frame), as Collapsed.Surface is given.
     private Rect _stageRect, _island;
+    private EdgeFrame _frame;
     // In a part's place: the part's area in the stage, within _island; null while the notice takes the whole island.
     private Rect? _part;
     // The backlight's color of the shown item (NoticeStyle.Color for levels 2 and 3), white otherwise.
@@ -183,7 +188,8 @@ internal sealed partial class IslandNotice : Window
 
     private Rect? PartOf(AttentionItem? item)
     {
-        if (item is not { Level: NoticeLevel.Plain }) return null;
+        // On a side edge a part is one of the column's lines, too short for the words along the edge: the notice takes the island.
+        if (item is not { Level: NoticeLevel.Plain } || _deck.Frame.Across) return null;
         var slot = (item.Payload as Notice)?.Slot is { } asked ? NoticeKeys.Part(asked) : null;
         return slot is { } part ? _deck.CompactPartBounds(part) : null;
     }
@@ -377,7 +383,8 @@ internal sealed partial class IslandNotice : Window
     {
         var (bounds, _, scale) = WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen();
         var cursor = WindowsHost.Cursor();
-        return new Point((cursor.X - bounds.Left) / scale - _stageRect.X, (cursor.Y - bounds.Top) / scale - _stageRect.Y);
+        var framed = _frame.FromScreen(new DipRect((cursor.X - bounds.Left) / scale, (cursor.Y - bounds.Top) / scale, 0, 0));
+        return new Point(framed.X - _stageRect.X, framed.Y - _stageRect.Y);
     }
 
     // ----- Geometry -----
@@ -386,6 +393,7 @@ internal sealed partial class IslandNotice : Window
     private void Layout()
     {
         _shape = _deck.Collapsed;
+        _frame = _deck.Frame;
         var surface = _shape.Surface;
         var island = new Rect(surface.X, surface.Y, Math.Max(1, surface.Width), Math.Max(1, surface.Height));
         _k = Form switch { IslandForm.Capsule => island.Height / IslandLiquid.DesignHeight, IslandForm.Notch => Math.Max(.5, _shape.BottomRadius / CollapsedLimits.NotchCorner), _ => Math.Max(.5, _deck.Scale) };
@@ -396,6 +404,13 @@ internal sealed partial class IslandNotice : Window
         if (stage.IsEmpty) stage = island;
         _stageRect = stage;
         _island = new Rect(island.X - stage.X, island.Y - stage.Y, island.Width, island.Height);
+        // The stage keeps the frame's size and is drawn through the frame's mapping, as the panel's Stage is.
+        _stage.Width = stage.Width; _stage.Height = stage.Height;
+        _stage.LayoutTransform = Turn(_frame.Matrix);
+        // Where the frame mirrors the island (the bottom and the left edges), the words and the buttons are mirrored back.
+        bool mirrored = Mirrors(_frame);
+        var upright = mirrored ? FlipY : Transform.Identity;
+        _content.RenderTransform = upright; _buttons.RenderTransform = upright;
         Place();
         foreach (var layer in Layers) { layer.Width = stage.Width; layer.Height = stage.Height; layer.Fit(_dpi, stage.Width, stage.Height); }
         _part = PartOf(_item) is { } part ? new Rect(part.X - stage.X, part.Y - stage.Y, part.Width, part.Height) : null;
@@ -405,16 +420,33 @@ internal sealed partial class IslandNotice : Window
         // The content lies over the whole island and is clipped to its outline, and in a part's place to the part as well.
         Canvas.SetLeft(_content, _island.X); Canvas.SetTop(_content, _island.Y); _content.Width = _island.Width; _content.Height = _island.Height;
         var outline = IslandBorder.BuildOutline(_island.Width, _island.Height, _shape.Shoulder, new CornerRadius(_shape.TopRadius, _shape.TopRadius, _shape.BottomRadius, _shape.BottomRadius));
-        _content.Clip = _part is { } area ? Geometry.Combine(outline, new RectangleGeometry(new Rect(area.X - _island.X, area.Y - _island.Y, area.Width, area.Height)), GeometryCombineMode.Intersect, null) : outline;
+        var clip = _part is { } area ? Geometry.Combine(outline, new RectangleGeometry(new Rect(area.X - _island.X, area.Y - _island.Y, area.Width, area.Height)), GeometryCombineMode.Intersect, null) : outline;
+        // The clip lies under the content's own mirroring, so it is mirrored as well to keep the island's outline.
+        if (mirrored) { clip = clip.Clone(); clip.Transform = new ScaleTransform(1, -1, 0, _island.Height / 2); }
+        _content.Clip = clip;
         _still = null; _rest = null; _restRim = null; _sampled = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
         Redraw();
     }
 
+    // The frame's linear mapping as a transform, as MainWindow.Turn makes it; and whether it mirrors (the bottom and the left edges).
+    private static Transform Turn((double M11, double M12, double M21, double M22) m)
+    {
+        if (m == (1, 0, 0, 1)) return Transform.Identity;
+        var transform = new MatrixTransform(new Matrix(m.M11, m.M12, m.M21, m.M22, 0, 0));
+        transform.Freeze();
+        return transform;
+    }
+    private static bool Mirrors(EdgeFrame frame) { var m = frame.Matrix; return m.M11 * m.M22 - m.M12 * m.M21 < 0; }
+    // Upside down within the element's own box (RenderTransformOrigin is its centre).
+    private static readonly Transform FlipY = Freeze(new ScaleTransform(1, -1));
+
+    // The stage's place on the screen is the frame's stage rectangle turned onto the edge.
     private void Place()
     {
         var (bounds, _, scale) = WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen();
-        Width = _stageRect.Width; Height = _stageRect.Height;
-        int x = (int)Math.Round(bounds.Left + _stageRect.X * scale), y = (int)Math.Round(bounds.Top + _stageRect.Y * scale);
+        var onScreen = _frame.ToScreen(new DipRect(_stageRect.X, _stageRect.Y, _stageRect.Width, _stageRect.Height));
+        Width = onScreen.Width; Height = onScreen.Height;
+        int x = (int)Math.Round(bounds.Left + onScreen.X * scale), y = (int)Math.Round(bounds.Top + onScreen.Y * scale);
         if (PresentationSource.FromVisual(this) is not null && VisualTreeHelper.GetDpi(this).DpiScaleX is var current && Math.Abs(current - scale) > .001)
             WindowsHost.MoveTo(this, x, y);
         double dpi = PresentationSource.FromVisual(this) is null ? scale : VisualTreeHelper.GetDpi(this).DpiScaleX;

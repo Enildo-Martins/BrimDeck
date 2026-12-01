@@ -124,6 +124,9 @@ public partial class MainWindow
     // (CompactPartBounds); HoverPart only says what the part opens.
     private static readonly DependencyProperty CompactPartOfProperty = DependencyProperty.RegisterAttached("CompactPartOf", typeof(object), typeof(MainWindow));
 
+    // The frame of the edge the island hangs from, in which Collapsed.Surface and CompactPartBounds are given (MainWindow.Edge.cs).
+    internal EdgeFrame Frame => _frame;
+
     // Where a collapsed part is on the island now, in DIPs from the monitor's top-left corner (as Collapsed.Surface): in the row, its
     // stretch of the island from top to bottom; in the column, its lines. Null when the part is not shown, or the island has no
     // parts (the indicator, an open panel, a quota notice in the row's place).

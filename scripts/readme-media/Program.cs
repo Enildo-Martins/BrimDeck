@@ -191,6 +191,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("notice-levels")) await NoticeLevelsScene();
             // A notice's buttons on the island, by how the panel opens and by what the notice offers; for checking.
             if (scenes.Contains("notice-buttons")) await NoticeButtonsScene();
+            // A notice on the island on every edge and wherever the capsule is, with where its window lies; for checking.
+            if (scenes.Contains("notice-edges")) await NoticeEdgesScene();
             // The row of the notices' "Apps" settings that says brim is not on PATH, in each of its states; for checking.
             if (scenes.Contains("brim-path")) await BrimPathScene();
             // The AI coding tools' settings page with its switches for answering on the island; for checking.
