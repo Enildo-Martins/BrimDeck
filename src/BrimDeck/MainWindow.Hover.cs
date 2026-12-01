@@ -96,8 +96,7 @@ public partial class MainWindow
     {
         var surface = SurfaceOnStage();
         var found = new List<(FrameworkElement Element, HoverPart Part, double Start, double End)>();
-        // A quota notice takes the row's place (LayoutCompactAlert): it is about the usage, and is one part.
-        IEnumerable<FrameworkElement> elements = CompactRings.IsVisible ? HoverPartElements(CompactRings) : CompactAlert.IsVisible ? [CompactAlert] : [];
+        IEnumerable<FrameworkElement> elements = CompactRings.IsVisible ? HoverPartElements(CompactRings) : [];
         foreach (var element in elements)
         {
             if (!element.IsVisible || element.ActualWidth <= 0 || element.ActualHeight <= 0) continue;
@@ -105,7 +104,7 @@ public partial class MainWindow
             try { box = element.TransformToAncestor(Stage).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight)); }
             catch (InvalidOperationException) { continue; }
             double start = Math.Max(box.Left, surface.Left), end = Math.Min(box.Right, surface.Right);
-            if (end > start) found.Add((element, element == CompactAlert ? new HoverPart(DeckPage.Usage) : (HoverPart)element.Tag, start, end));
+            if (end > start) found.Add((element, (HoverPart)element.Tag, start, end));
         }
         found.Sort((a, b) => a.Start.CompareTo(b.Start));
         var parts = new List<(List<FrameworkElement> Elements, HoverPart Part, double Start, double End)>();

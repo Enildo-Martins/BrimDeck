@@ -1045,7 +1045,7 @@ public sealed class DeckSettings
     public double? SettingsWindowWidth { get; set; }
     public double? SettingsWindowHeight { get; set; }
     public bool SettingsWindowMaximized { get; set; }
-    // Shows the compact notice when a quota rises into the warning or critical level.
+    // A quota that rises into the warning or critical level sends a level-1 notice (QuotaNotices).
     public bool QuotaAlerts { get; set; } = true;
     // Also reads the Claude Code and Codex CLI session records inside WSL distributions. Off by default: it starts stopped distributions.
     public bool IncludeWsl { get; set; }

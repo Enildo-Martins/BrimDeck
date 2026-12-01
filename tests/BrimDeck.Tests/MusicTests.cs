@@ -554,31 +554,6 @@ internal static class MusicTests
         }
         check("The rotating rings' fade and glide keep the first and last rings whole at rest", carouselFits);
 
-        // The quota notice: the reset time gives way first, then the name, then the ring; the used text last.
-        var full = CompactAlertLayout.Calculate(300, 1, 60, 70, 40);
-        check("A notice with room shows every part at the default sizes", full.RingWidth == 22 && full.NameWidth == 68 && full.TextWidth == 70 && full.ResetWidth == 48
-            && full.RingSize == 14 && full.FontSize == 11.5 && full.LineHeight == 16 && Math.Abs(full.RingThickness - 2.2) < 1e-9);
-        var longName = CompactAlertLayout.Calculate(300, 1, 120, 70, 0);
-        check("The name keeps its 76 DIP cap", longName.NameWidth == 84 && longName.ResetWidth == 0);
-        var noReset = CompactAlertLayout.Calculate(150, 1, 60, 70, 40);
-        check("The reset time gives way before the name", noReset.ResetWidth == 0 && noReset.NameWidth == 58 && noReset.RingWidth == 22 && noReset.TextWidth == 70);
-        var textOnly = CompactAlertLayout.Calculate(60, 1, 60, 70, 40);
-        check("The name, then the ring give way before the used text", textOnly.NameWidth == 0 && textOnly.RingWidth == 0 && textOnly.TextWidth == 60 && textOnly.Total == 60);
-        var bigAlert = CompactAlertLayout.Calculate(1000, 2, 60, 70, 40);
-        check("A taller notice scales its ring and type", bigAlert.RingSize == 28 && bigAlert.FontSize == 23 && bigAlert.LineHeight == 32 && bigAlert.Gap == 16 && bigAlert.NameWidth == 76);
-        bool alertSane = true;
-        foreach (var w in widths) foreach (var s in scales) foreach (var part in new[] { 0, 30, double.NaN, -4, 1e6 })
-        {
-            var a = CompactAlertLayout.Calculate(w, s, part, part, part);
-            double row = double.IsFinite(w) && w > 0 ? w : 0;
-            alertSane &= new[] { a.RingWidth, a.NameWidth, a.TextWidth, a.ResetWidth, a.RingSize, a.FontSize }.All(v => double.IsFinite(v) && v >= 0) && a.Total <= row + 1e-9;
-        }
-        check("Every notice width and scale gives finite, non-negative regions within the row", alertSane);
-        var shortScroll = CompactAlertLayout.Scroll(24, 5);
-        var longScroll = CompactAlertLayout.Scroll(500, 5);
-        check("A notice longer than its row scrolls at the lyric's pace, or faster to finish with a rest at the end",
-            shortScroll == (1, 2) && longScroll == (1, 4) && CompactAlertLayout.Scroll(double.NaN, 5) == (1, 1) && CompactAlertLayout.Scroll(50, 0) == (0, 0));
-
         // Every size in the row follows the height alone: across widths 0 to 800, for each style and height, the rings, cover,
         // equalizer, clock and type keep one size; only the regions change.
         var monitor = new DipRect(0, 0, 3840, 2160);

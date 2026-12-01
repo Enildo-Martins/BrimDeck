@@ -28,7 +28,7 @@ public partial class MainWindow
     {
         WeatherLive.Selection? key = null;
         var settings = _app.Settings;
-        bool badge = !_expanded && CompactRings.IsVisible && _alert is null && !IsSuppressed && Settings.ShowsWeather(EffectiveStyle);
+        bool badge = !_expanded && CompactRings.IsVisible && !IsSuppressed && Settings.ShowsWeather(EffectiveStyle);
         bool alerts = settings.NoticesEnabled && (settings.Weather.Warnings || settings.Weather.RainAlerts);
         bool page = settings.MemoryMode == MemoryMode.Smooth && settings.WeatherPage;
         if (!_app.Exiting && !_preview && IsLoaded && !WeatherData.Offline && (badge || alerts || page))

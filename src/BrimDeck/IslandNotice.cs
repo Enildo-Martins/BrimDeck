@@ -1283,6 +1283,8 @@ internal sealed partial class IslandNotice : Window
         // A track change shows the song's cover, as the music part does.
         if (Track is { } track) return MusicVisuals.Cover(track.Cover, size, Math.Round(size * .22), look: PanelTheme.Main);
         var notice = Notice;
+        // A quota's notice shows its ring (QuotaNotices).
+        if (notice is not null && QuotaNotices.IslandMark(notice, Settings, PanelLook.Of(_deck), size) is { } quota) return quota;
         // A call and a coding agent's question or approval have marks of their own (IslandNotice.Marks.cs).
         if (OwnMark(size) is { } mark) return mark;
         if (notice is not null && NoticeLetter.ShowsPicture(notice, Settings) && Center.Icons.Get(notice.Picture, out _) is { } avatar) return NoticeLetter.Round(avatar, size);

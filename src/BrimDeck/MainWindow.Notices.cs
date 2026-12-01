@@ -13,8 +13,8 @@ using Track = BrimDeck.Core.Notices.NoticeMotion.Track;
 
 namespace BrimDeck;
 
-// The panel's part of dynamic notices: its lane in the attention coordinator (notices, quota alerts and track changes take
-// turns on its island), the notice shown on its island (IslandNotice), and the notices page.
+// The panel's part of dynamic notices: its lane in the attention coordinator (notices and track changes take turns on its
+// island), the notice shown on its island (IslandNotice), and the notices page.
 public partial class MainWindow
 {
     private static readonly TimeSpan TrackNoticeTime = TimeSpan.FromSeconds(4);
@@ -105,8 +105,6 @@ public partial class MainWindow
                 if (HoldsNotices) { ShowAfterBoot(item); return; }
                 (_noticeWindow ??= new IslandNotice(this, _app)).Present(item);
                 break;
-            case AttentionKind.Quota when item.Payload is CompactAlertInfo alert:
-                PresentAlert(alert); break;
             case AttentionKind.Track:
                 // The title takes the whole island, shown as a notice is; the indicator has no room for words, so it shows nothing.
                 // One that comes while the panel boots or closes waits for it, as a notice does.
@@ -143,7 +141,6 @@ public partial class MainWindow
                 // Ended because the panel opened: no exit motion over the opening panel.
                 if (_expanded) _noticeWindow?.Abort();
                 break;
-            case AttentionKind.Quota when item.Payload is CompactAlertInfo alert: EndAlert(alert); break;
             case AttentionKind.Track:
                 if (!_trackShown) break;
                 _trackShown = false;
@@ -166,8 +163,6 @@ public partial class MainWindow
             item.Payload = content;
             if (_noticeAfterBoot?.Key == item.Key) _noticeAfterBoot = item; else _noticeWindow?.Update(item);
         }
-        // The same quota rose again while its alert shows: the alert shows the new level.
-        else if (item.Kind == AttentionKind.Quota && item.Payload is CompactAlertInfo alert && _alert is not null) { _alert = alert; RenderCompact(); }
     }
 
     private AttentionItem? _noticeAfterBoot;
@@ -1954,6 +1949,8 @@ public partial class MainWindow
         double size = plate.Width;
         bool cover = size >= 48;
         plate.Children.Clear();
+        // A quota's notice shows its ring (QuotaNotices).
+        if (QuotaNotices.PagePlate(notice, Settings, Look, size) is { } quota) { plate.Children.Add(quota); return true; }
         // A contact's avatar, round, as Windows shows it; on the focus's cover the application's icon sits on its corner.
         if (NoticeLetter.ShowsPicture(notice, Settings) && _app.Notices.Icons.Get(notice.Picture, out _) is { } avatar)
         {

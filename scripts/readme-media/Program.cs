@@ -189,6 +189,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("transfer-settings")) { await DragHints(); await SettingsPage("transfer-settings", 14, tips: true); }
             // A notice on the island at each level and alignment, in each collapsed form; for checking, not for the README.
             if (scenes.Contains("notice-levels")) await NoticeLevelsScene();
+            // A quota notice (QuotaNotices) over the whole island and in the quota rings' place, with the island under it; for checking.
+            if (scenes.Contains("quota-notice")) await QuotaNoticeScene();
             // A notice's buttons on the island, by how the panel opens and by what the notice offers; for checking.
             if (scenes.Contains("notice-buttons")) await NoticeButtonsScene();
             // A notice on the island on every edge and wherever the capsule is, with where its window lies; for checking.
@@ -394,6 +396,14 @@ internal sealed partial class Renderer(App app, string output, string language, 
                 Shot("Level 1 in the quota rings' place (--slot usage)", NoticeLevel.Plain, first, reply, slot: NoticeSlot.Usage);
                 Shot("Level 1 in the rings' place, a long line scrolls there", NoticeLevel.Plain, first, longer, slot: NoticeSlot.Usage);
                 Shot("Level 1 in the clock's place, not shown: the whole island", NoticeLevel.Plain, first, reply, slot: NoticeSlot.Clock);
+                // A quota that rose to its critical level (QuotaNotices): its ring in place of an icon, across the whole island.
+                void Quota(Notice n)
+                {
+                    n.Origin = NoticeOrigin.Internal; n.AppKey = NoticeKeys.Internal("usage"); n.AppName = Loc.T("AI 用量", "AI usage");
+                    n.IconRef = "quota:" + _settings.Apps[0].InstanceId.ToString("N") + ":91"; n.Title = _settings.Apps[0].Name;
+                }
+                string quota = Loc.T("5 小时 已用 91% · 16:43 重置", "5-hour 91% used · resets 16:43");
+                Shot("Quota alert", NoticeLevel.Plain, first, quota, setup: Quota);
                 Shot("Align left asked by the sender", NoticeLevel.Plain, first, reply, asked: NoticeAlign.Left);
                 Shot("Align right asked by the sender", NoticeLevel.Plain, first, reply, asked: NoticeAlign.Right);
                 Shot("Merged, count 3, center", NoticeLevel.Plain, first, reply, count: 3);
@@ -437,6 +447,107 @@ internal sealed partial class Renderer(App app, string output, string language, 
             Console.WriteLine($"notice-levels-{style.ToString().ToLowerInvariant()}");
         }
         _settings.Style = CompactStyle.Notch; Refresh();
+    }
+
+    // A quota's notice on the island as it shows, next to the island without it: the island is drawn under the notice window, lined
+    // up by the island's box in each, as the screen shows them together. Words longer than their room scroll; their start, middle
+    // and end are shown. The ring's middle, its box's and the island's are written out, to check that the ring is centred.
+    private async Task QuotaNoticeScene()
+    {
+        const double scale = 3, pad = 14, labelHeight = 22;
+        Program.SetProperty(app, "Notices", Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!);
+        var type = Type.GetType("BrimDeck.IslandNotice, BrimDeck")!;
+        var claude = _settings.Apps[0];
+        string body = Loc.T("5 小时 已用 91% · 16:43 重置", "5-hour 91% used · resets 16:43");
+        var island = (FrameworkElement)_deck.FindName("Island")!;
+        var shots = new List<(string Label, BitmapSource Picture, Size Size)>();
+        BitmapSource Compose(BitmapSource under, Rect box, Rect at, Size size, BitmapSource? over)
+        {
+            var both = new DrawingVisual();
+            using (var context = both.RenderOpen())
+            {
+                context.PushClip(new RectangleGeometry(new Rect(size)));
+                context.DrawImage(under, new Rect(at.X - box.X, at.Y - box.Y, under.PixelWidth / scale, under.PixelHeight / scale));
+                if (over is not null) context.DrawImage(over, new Rect(size));
+                context.Pop();
+            }
+            var composed = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            composed.Render(both); composed.Freeze();
+            return composed;
+        }
+        async Task Shot(string form, CompactStyle style, double? width)
+        {
+            _settings.Style = style;
+            if (style == CompactStyle.Notch) { _settings.NotchAutoWidth = width is null; if (width is { } w) _settings.NotchWidth = w; }
+            else { _settings.CapsuleAutoWidth = width is null; if (width is { } w) _settings.CapsuleWidth = w; }
+            Refresh();
+            await Settle();
+            Equalizer(1.3);
+            var under = Capture(scale);
+            _stage.UpdateLayout();
+            var box = island.TransformToAncestor(_stage).TransformBounds(new Rect(0, 0, island.ActualWidth, island.ActualHeight));
+            var window = (Window)Activator.CreateInstance(type, Program.Any, null, [_deck, app], null)!;
+            var notice = new Notice
+            {
+                Origin = NoticeOrigin.Internal, AppKey = NoticeKeys.Internal("usage"), AppName = Loc.T("AI 用量", "AI usage"), Category = NoticeCategory.Warning,
+                IconRef = "quota:" + claude.InstanceId.ToString("N") + ":91", Title = claude.Name, Body = body, ReceivedAt = _now, CreatedAt = _now
+            };
+            var item = new AttentionItem { Lane = "main", Kind = AttentionKind.Notice, Key = notice.Id, Payload = notice, Level = NoticeLevel.Plain, Duration = TimeSpan.FromSeconds(6),
+                Style = _settings.NoticeStyles.For(NoticeLevel.Plain) };
+            Program.SetField(window, "_item", item);
+            Program.Call(window, "Layout", []); Program.Call(window, "Dress", []); Program.Call(window, "BuildContent", []); Program.Call(window, "KeepAt", [typeof(double)], scale);
+            (Program.Field(window, "_scrollStop") as Action)?.Invoke();
+            var stage = (FrameworkElement)window.Content;
+            var size = new Size(window.Width, window.Height);
+            var at = (Rect)Program.Field(window, "_island")!;
+            shots.Add((form + " · 平时（没有提醒）", Compose(under, box, at, size, null), size));
+            var content = (System.Windows.Controls.Canvas)Program.Field(window, "_content")!;
+            var line = content.Children.OfType<System.Windows.Controls.Canvas>().SelectMany(view => view.Children.OfType<System.Windows.Controls.TextBlock>()).FirstOrDefault();
+            double room = line?.Parent is System.Windows.Controls.Canvas holder ? holder.Width : 0;
+            double travel = line is null ? 0 : Math.Max(0, line.DesiredSize.Width - room);
+            var frames = travel > 0 ? new[] { (0d, "开头"), (.5, "滚动中"), (1d, "结尾") } : new[] { (0d, "") };
+            foreach (var (share, moment) in frames)
+            {
+                if (line is not null && travel > 0) line.RenderTransform = new TranslateTransform(-travel * share, 0);
+                stage.Measure(size); stage.Arrange(new Rect(size)); stage.UpdateLayout();
+                var picture = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                picture.Render(stage); picture.Freeze();
+                shots.Add((form + " · 配额提醒" + (moment.Length > 0 ? "（" + moment + "）" : ""), Compose(under, box, at, size, picture), size));
+            }
+            // Whether the ring is centred: its middle against its box's and against the island's, in DIPs.
+            if (content.Children.Count > 0 && content.Children[0] is System.Windows.Controls.Grid { Children.Count: > 0 } mark && mark.Children[0] is FrameworkElement ring)
+            {
+                Rect Bounds(FrameworkElement element) => element.TransformToAncestor(stage).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                Rect outer = Bounds(mark), inner = Bounds(ring);
+                double islandMiddle = at.Y + at.Height / 2;
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{form}: box {outer.Width:0.##} at ({outer.X + outer.Width / 2:0.##}, {outer.Y + outer.Height / 2:0.##}); ring {inner.Width:0.##} at ({inner.X + inner.Width / 2:0.##}, {inner.Y + inner.Height / 2:0.##}); island middle y {islandMiddle:0.##}"));
+            }
+            Program.SetField(window, "_item", null);
+            window.Close();
+        }
+        await Shot("刘海", CompactStyle.Notch, null);
+        await Shot("胶囊", CompactStyle.Capsule, null);
+        await Shot("胶囊加宽到 520", CompactStyle.Capsule, 520);
+        double width = shots.Max(shot => shot.Size.Width) + 2 * pad, height = shots.Sum(shot => shot.Size.Height + labelHeight + pad) + pad;
+        var sheet = new DrawingVisual();
+        using (var context = sheet.RenderOpen())
+        {
+            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x66)), null, new Rect(0, 0, width, height));
+            double y = pad;
+            foreach (var (label, picture, size) in shots)
+            {
+                context.DrawText(new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI"), 12, Brushes.White, 1), new Point(pad, y));
+                y += labelHeight;
+                context.DrawImage(picture, new Rect(pad, y, size.Width, size.Height));
+                y += size.Height + pad;
+            }
+        }
+        var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(sheet); bitmap.Freeze();
+        Write(bitmap, Path.Combine(output, "quota-notice.png"));
+        Console.WriteLine("quota-notice");
+        _settings.Style = CompactStyle.Notch; _settings.NotchAutoWidth = true; _settings.CapsuleAutoWidth = true; Refresh();
     }
 
     private DeckSettings BuildSettings()
@@ -755,38 +866,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Save("compact-line", scale);
 
         _settings.Style = CompactStyle.Notch; Refresh();
-        await QuotaAlert(scale);
         await ClockStyles();
-    }
-
-    // The quota notice replaces the collapsed row and scrolls through it when the row is too short, so it is shown on a notch
-    // just wide enough for the whole notice plus a 12 DIP margin, with the same invented data. A notice that fits is the row of
-    // its parts itself; one that scrolls is a clipping Canvas around that row (MainWindow.LayoutCompactAlert).
-    private async Task QuotaAlert(double scale)
-    {
-        var claude = _settings.Apps[0];
-        var alert = (System.Windows.Controls.Panel)_deck.FindName("CompactAlert")!;
-        async Task Show(double width)
-        {
-            _settings.NotchWidth = width; Refresh();
-            Program.Call(_deck, "ShowAlert", [typeof(AppEntry), typeof(string), typeof(double), typeof(DateTimeOffset?)],
-                claude, Loc.T("5 小时", "5-hour"), 91.0, (DateTimeOffset?)_now.AddHours(2).AddMinutes(13).AddSeconds(30));
-            await Settle();
-        }
-        // The notch otherwise takes the width of its usual content, whatever width is set.
-        _settings.NotchAutoWidth = false;
-        double fit = 0;
-        for (double width = CollapsedLimits.NotchWidthDefault; width <= CollapsedLimits.NotchWidthDefault + 400 && fit == 0; width += 2)
-        {
-            await Show(width);
-            if (alert.Children.Count == 1 && alert.Children[0] is System.Windows.Controls.StackPanel) fit = width;
-        }
-        if (fit == 0) throw new InvalidOperationException("No notch width shows the whole quota notice.");
-        await Show(fit + 12);
-        await Save("compact-alert", scale);
-        Program.Call(_deck, "ClearAlert", []);
-        _settings.NotchWidth = CollapsedLimits.NotchWidthDefault; _settings.NotchAutoWidth = true; Refresh();
-        await Settle();
     }
 
     // Compact → usage page → music page → system monitor page → clipboard and file transfer → devices → compact, with the configured

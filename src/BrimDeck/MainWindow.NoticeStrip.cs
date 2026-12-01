@@ -91,6 +91,7 @@ public partial class MainWindow
         {
             return CompactStacks.Plate(size, s, Look, NoticeBadges.Glyph(NoticeGlyph.Call, Math.Round(size * .5), Look.ColorOf(notice.SourcePresent ? "success" : "danger")));
         }
+        if (QuotaNotices.StripMark(notice, Settings, Look, size) is { } quota) return quota;
         if (notice.IconRef is { } iconRef) _noticeStripIcons.Add(iconRef);
         var image = _app.Notices.Icons.Get(notice.IconRef, out _);
         var accent = PanelTheme.Readable(_app.Notices.Icons.AccentFor(notice, Settings.NoticeRule(notice.AppKey)));

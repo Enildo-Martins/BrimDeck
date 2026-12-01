@@ -82,9 +82,9 @@ public partial class MainWindow
     }
 
     // Which form the grips take now: the open monitor page, the collapsed surface, or none (another page, a preview, hidden,
-    // a quota alert widening the surface, powering off).
+    // powering off).
     private bool PanelResizable => _expanded && !_preview && IsVisible && !IsSuppressed && !_poweringOff;
-    private bool CompactResizable => !_expanded && !_preview && IsVisible && !IsSuppressed && _alert is null && !_poweringOff && !IslandFromLine;
+    private bool CompactResizable => !_expanded && !_preview && IsVisible && !IsSuppressed && !_poweringOff && !IslandFromLine;
 
     // The island's box in the window's coordinates, where the grip layer draws.
     private DipRect IslandBox()
@@ -386,7 +386,7 @@ public partial class MainWindow
 
     // One press (or repeat) of the resize shortcut's arrow keys. Open, Left and Right change the page's width and Up and Down its
     // height; collapsed, Left and Right change the surface's width as dragging an end does, and Up and Down do nothing. Not while
-    // a drag is under way, nor where a drag could not start (a preview, hidden, a quota alert, powering off).
+    // a drag is under way, nor where a drag could not start (a preview, hidden, powering off).
     internal void ResizeFromKeyboard(KeyboardResize.Direction direction)
     {
         bool compact = !_expanded;

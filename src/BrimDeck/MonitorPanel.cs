@@ -42,15 +42,14 @@ public partial class MainWindow
         bool shown = _expanded && IsMonitorPage && IsVisible && !IsSuppressed;
         bool page = shown && !DisplayPower.Off;
         // A row whose chosen readings all wait for their first figures has no width, yet must be read for them (StripAwaits). A row
-        // only hidden for now (the panel open, or a notice in its place, which leaves no row built: RenderCompact) keeps its
-        // temperatures read while the sampler runs (App.UpdateMonitorExtras). A row whose only chosen reading is the battery reads the
-        // devices (UpdateDevicesDemand), not the system.
-        bool heldStrip = StripNeedsSystem && (_compactStrip is not null || StripAwaits() || _alert is not null && Settings.ShowsMonitor(EffectiveStyle)) && IsVisible && !IsSuppressed && !DisplayPower.Off && EffectiveStyle != CompactStyle.Line;
-        bool strip = heldStrip && !_expanded && _alert is null;
+        // only hidden for now (the panel open) keeps its temperatures read while the sampler runs (App.UpdateMonitorExtras). A row
+        // whose only chosen reading is the battery reads the devices (UpdateDevicesDemand), not the system.
+        bool heldStrip = StripNeedsSystem && (_compactStrip is not null || StripAwaits()) && IsVisible && !IsSuppressed && !DisplayPower.Off && EffectiveStyle != CompactStyle.Line;
+        bool strip = heldStrip && !_expanded;
         // The line that opens into the capsule or the notch keeps the readings that style shows current, as that style does, so they
         // show as soon as it opens (MainWindow.Peek.cs); the line that opens the panel reads none.
         bool ahead = StripNeedsSystem && LineIsland is { } island && Settings.ShowsMonitor(island) && EffectiveStyle == CompactStyle.Line
-            && !_expanded && _alert is null && IsVisible && !IsSuppressed && !DisplayPower.Off;
+            && !_expanded && IsVisible && !IsSuppressed && !DisplayPower.Off;
         if (!shown)
         {
             // A list that is not on screen cannot be under the pointer, and a closed page keeps no card open.

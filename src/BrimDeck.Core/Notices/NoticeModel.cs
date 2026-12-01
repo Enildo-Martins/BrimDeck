@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace BrimDeck.Core.Notices;
 
 // Where a notice came from: the Windows notification center, a WSL desktop notification, brim-notify (from Windows or WSL),
-// BrimDeck's own test notice, or one of BrimDeck's own features (Internal: a track change, a quota alert), which hand their
+// BrimDeck's own test notice, or one of BrimDeck's own features (Internal: a quota's level, the weather, a device), which hand their
 // notices over inside the process (NoticeCenter.Post).
 public enum NoticeOrigin { Windows, Wsl, Cli, Test, Internal }
 // Shown as a small status mark beside the application's icon; never as the application's color.
@@ -13,7 +13,7 @@ public enum NoticePriority { Low, Normal, High }
 // Plain is level 1 (文字): the island keeps still and only shows the words. Glow is level 2 (闪动): it flashes as well, with the
 // backlight alone or with the liquid as NoticeStyle.Liquid says. Persistent is level 3 (常驻): as level 2, and it stays until it is
 // handled, playing again every few seconds. Lively is an older name of level 2 that a sender may still use; for an item without a
-// style (a quota alert) it plays the liquid. Auto: not chosen; NoticeLevels.Resolve decides.
+// style it plays the liquid. Auto: not chosen; NoticeLevels.Resolve decides.
 public enum NoticeLevel { Auto, Silent, Plain, Glow, Lively, Persistent }
 // Where a sender asks its plain notice to show (NoticeMessage.Slot): the whole island, or the place of one part of the collapsed
 // content. Not given, the whole island.
