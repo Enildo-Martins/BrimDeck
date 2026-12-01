@@ -50,7 +50,9 @@ public partial class MainWindow
             title.FontSize = font - .5; title.Height = item.Height; title.Margin = new Thickness(0, 0, gap * 2, 0); status.FontSize = font - 1.5;
         }
         menu.Width = maxWidth;
-        menu.HorizontalOffset = anchor.ActualWidth - menu.Width;
+        // Right edge under the button's. When Windows drops menus to the left (SystemParameters.MenuDropAlignment, the
+        // right-handed pen setting) WPF already hangs a Bottom pop-up from the button's right edge. The menu is drawn at _scale.
+        menu.HorizontalOffset = SystemParameters.MenuDropAlignment ? 0 : (anchor.ActualWidth - menu.Width) * _scale;
     }
 
     private void TickSourceMenu()
