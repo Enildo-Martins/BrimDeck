@@ -52,7 +52,7 @@ internal sealed partial class Renderer
         {
             var view = View()!;
             Program.SetProperty(view, "Clock", (Func<DateTimeOffset>)(() => snapshot?.TimeZoneId == "America/Los_Angeles" ? new DateTimeOffset(2026, 11, 25, 14, 20, 0, TimeSpan.FromHours(-8)) : WeatherNow));
-            Set(view, "_hourShift", -3); Set(view, "_warning", null);
+            Set(view, "_hourShift", int.MinValue); Set(view, "_warning", null);
             before?.Invoke(view);
             Program.Call(view, "Present", [typeof(WeatherSnapshot), typeof(bool), typeof(bool), typeof(string)], snapshot, failed, fetching, reason);
         }
@@ -82,7 +82,7 @@ internal sealed partial class Renderer
         await Align("weather-page-switch", (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetParent(System.Windows.Media.VisualTreeHelper.GetParent(usage)));
         var rain = Rain();
         await Shot("w2-rain", rain, after: view => ((Action<int>)Program.GetProperty(view, "HoverHour")!)(2));
-        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", -3); }, after: view => LayoutReport((FrameworkElement)view, "w3-warning"));
+        await Shot("w3-warning", Warning(), before: view => { Set(view, "_warning", 0); Set(view, "_hourShift", int.MinValue); }, after: view => LayoutReport((FrameworkElement)view, "w3-warning"));
         await Shot("w15-earlier", Main(), before: view => Set(view, "_hourShift", -14), after: view => LayoutReport((FrameworkElement)view, "w15-earlier"));
         await Shot("w15-yesterday", Main(), before: view => Set(view, "_hourShift", -38));
         await Shot("w15-last", Main(), before: view => Set(view, "_hourShift", 100));
@@ -117,7 +117,7 @@ internal sealed partial class Renderer
         }
         await Settle();
         await Save("weather-w15-sliding", scale);
-        Set(View()!, "_drag", null);
+        Set(View()!, "_drag", null); Set(View()!, "_chartMoving", false);
         await Shot("w4-days", Main(), WeatherPane.Days, after: view => ((Action<int>)Program.GetProperty(view, "HoverDay")!)(5));
         await Shot("w5-detail", Main(), WeatherPane.Details);
         await Shot("w6-cities", Main(), WeatherPane.Days);

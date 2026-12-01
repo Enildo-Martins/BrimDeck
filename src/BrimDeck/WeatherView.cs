@@ -378,7 +378,7 @@ internal sealed partial class WeatherView : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
         Children.Add(Glow(s, _width));
-        // Narrow and low: the temperature row, then a warning, the hours' eight cells or one line, whichever fits first.
+        // Narrow and low: the temperature row, then a warning, the hours' cells or one line, whichever fits first.
         bool low = Short;
         var head = NarrowHead(s, _width, hints: !low);
         Children.Add(head);
