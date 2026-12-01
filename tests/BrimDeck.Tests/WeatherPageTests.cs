@@ -186,9 +186,13 @@ static class WeatherPageTests
         Console.WriteLine($"QWeather requests a day: smooth {smooth}, balanced {balanced}, saver {saver}");
         check("Background reading: a day's QWeather requests stay well within 50,000 a month in every mode, the saver mode asking least",
             smooth * 31 < 50_000 && saver < balanced && balanced < smooth && WeatherPlan.Interval(MemoryMode.Saver, "hefeng") == TimeSpan.FromMinutes(30));
-        var one = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":660,"WeatherHeight":360,"Weather":{"CitySources":{"auto":"openmeteo","city/x":"openmeteo"},"MutedWarningCities":["auto"],"CompactGlyph":false,"HeFengDailyLimit":10}}""");
+        var one = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":660,"WeatherHeight":360,"Weather":{"CitySources":{"auto":"hefeng","city/x":"hefeng"},"MutedWarningCities":["auto"],"CompactGlyph":false,"HeFengDailyLimit":10}}""");
         check("Weather settings: one source chosen for every place stays chosen; warnings muted for the location stay off; the old default size takes the new one",
-            one.Weather.Source == "openmeteo" && !one.Weather.Warnings && one.WeatherWidth == 760 && one.WeatherHeight == 350);
+            one.Weather.Source == "hefeng" && !one.Weather.Warnings && one.WeatherWidth == 760 && one.WeatherHeight == 350);
+        var openMeteo = SettingsMigrations.Read("""{"Weather":{"Source":"openmeteo"}}""");
+        var openMeteoCities = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","Weather":{"CitySources":{"auto":"openmeteo","city/x":"openmeteo"}}}""");
+        check("Weather settings: Open-Meteo is no longer offered on its own, so a file that chose it reads as automatic",
+            openMeteo.Weather.Source == WeatherSettings.AutoSource && openMeteoCities.Weather.Source == WeatherSettings.AutoSource);
         var trial = SettingsMigrations.Read("""{"AppVersion":"1.4.0-alpha.1","WeatherWidth":760,"WeatherHeight":330,"Profiles":[{"Values":{"WeatherWidth":660,"WeatherHeight":360}}]}""");
         check("Weather settings: the trial builds' default size takes the present one, in every profile",
             trial.WeatherWidth == 760 && trial.WeatherHeight == 350 && trial.Profiles[0].Values?["WeatherHeight"]?.GetValue<double>() == 350);

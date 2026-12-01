@@ -151,7 +151,8 @@ public enum TemperatureUnit { Celsius, Fahrenheit }
 public enum WindUnit { Scale, Kmh, Ms, Mph }
 
 // The weather settings (the settings page "天气"): the source, the units, the collapsed part and the two alerts.
-// Source: "auto" (by the place: Xiaomi Weather in China, else Open-Meteo), or one source's id.
+// Source: "auto" (by the place: Xiaomi Weather in China, else Open-Meteo), or "hefeng". Open-Meteo is no longer offered on its
+// own; a file that chose it is read as "auto".
 public sealed class WeatherSettings
 {
     public const string AutoSource = "auto";
@@ -178,12 +179,12 @@ public sealed class WeatherSettings
     public bool HeFengReady => HeFengKeyConfigured && HeFengHost.Trim().Length > 0;
     // The source asked for: the chosen one, or "auto", which the weather data turns per place into Xiaomi Weather (a place in
     // China) or Open-Meteo (WeatherRoute). The place does not change the answer: the snapshots of a place are kept under it.
-    public string SourceFor(City? city) => Source is "hefeng" or "openmeteo" ? Source : AutoSource;
+    public string SourceFor(City? city) => Source is "hefeng" ? Source : AutoSource;
 
     public WeatherSettings Copy() => (WeatherSettings)MemberwiseClone();
     public void Normalize()
     {
-        Source = Source is "hefeng" or "openmeteo" ? Source : AutoSource;
+        Source = Source is "hefeng" ? Source : AutoSource;
         if (!Enum.IsDefined(Temperature)) Temperature = TemperatureUnit.Celsius;
         if (!Enum.IsDefined(Wind)) Wind = WindUnit.Scale;
         if (!Enum.IsDefined(Pane)) Pane = WeatherPane.Hours;

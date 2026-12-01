@@ -57,7 +57,7 @@ When the weather page opens, it shows the last data at once and updates meanwhil
 **Services the search and the location use**: words in Chinese are looked up in Xiaomi Weather's place search (cities and districts, and places abroad) and China Weather's (towns and subdistricts); words in Latin letters in Open-Meteo's place names, or Xiaomi Weather's when Open-Meteo cannot be reached. To name the current location, its position is sent to BigDataCloud (in mainland China too); in mainland China the position is also sent to Xiaomi Weather to find the district, whose full name may then be looked up by its name in Xiaomi Weather's place search. Without the Windows position, the network address is looked up at China Weather first, and at ipwho.is when it is outside mainland China or that fails; the position ipwho.is gives is named as above. These services receive only the words searched, the position or the network address, never an account or other personal details. Where the weather data comes from is described under [Data sources](#data-sources).
 - **Display**: the temperature unit (Celsius or Fahrenheit; with Fahrenheit, pressure is in inHg and distances in miles) and the wind speed unit (Beaufort scale, km/h, m/s or mph).
 - **When collapsed** and **Alerts**: see above.
-- **Data source**: "Automatic" uses Xiaomi Weather for places in mainland China and Open-Meteo elsewhere; QWeather or Open-Meteo can also be chosen, and is then used for every place.
+- **Data source**: "Automatic" picks a suitable weather service for the region of each place (see [Data sources](#data-sources)); "QWeather" gets the weather from QWeather and needs your API Host and API Key.
 
 ## Data sources
 
