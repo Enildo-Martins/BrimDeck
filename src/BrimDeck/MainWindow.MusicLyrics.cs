@@ -80,7 +80,6 @@ public partial class MainWindow
             TextTrimming = TextTrimming.CharacterEllipsis,
             VerticalAlignment = VerticalAlignment.Center,
         };
-        RenderOptions.SetClearTypeHint(block, ClearTypeHint.Enabled);
         return block;
     }
 

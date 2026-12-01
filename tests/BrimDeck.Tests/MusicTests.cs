@@ -37,7 +37,7 @@ internal static class MusicTests
         check("A non-numeric credit time is skipped without aborting the rest of the lyric", badCreditTime.Lines.Count == 1 && badCreditTime.Lines[0].Text == "正文");
         var simulated = Lyrics.Parse("[00:00]一二三四\n[00:04]下一行", null, 10, "test");
         var simulationTrack = new MediaTrack { End = TimeSpan.FromSeconds(10), ReportedPosition = TimeSpan.FromSeconds(2), PositionAt = now, State = MediaState.Playing };
-        check("Simulated karaoke defaults on in settings but off in Karaoke itself", new DeckSettings().MusicSimulatedKaraoke && simulated.Karaoke(simulationTrack, now).Words is null);
+        check("Simulated karaoke defaults off, in settings and in Karaoke itself", !new DeckSettings().MusicSimulatedKaraoke && simulated.Karaoke(simulationTrack, now).Words is null);
         var simulation = simulated.Karaoke(simulationTrack, now, simulate: true);
         check("Simulated karaoke sweeps half the line at its midpoint", simulation.Words is not null && Math.Abs(simulation.Sweep.Sung - 2) < 0.001);
         check("Simulated karaoke pauses with playback", simulated.Karaoke(simulationTrack with { State = MediaState.Paused }, now, simulate: true).Sweep.Rate == 0);
@@ -287,6 +287,27 @@ internal static class MusicTests
             }
         check("Column layout: wrapped current keeps the next line under it" + (linesFailures.Count > 0 ? " (" + string.Join("; ", linesFailures.Take(4)) + ")" : ""),
             linesFailures.Count == 0 && wraps.Contains(2) && wraps.IsSubsetOf([1, 2, 3]));
+        check("The extra line of an even count goes after the current one, and before it only beside the equalizer at the top right",
+            MusicLayout.LinesBefore(0) == 0 && MusicLayout.LinesBefore(1) == 0 && MusicLayout.LinesBefore(2) == 0 && MusicLayout.LinesBefore(3) == 1
+            && MusicLayout.LinesBefore(4) == 1 && MusicLayout.LinesBefore(2, nearBars: true) == 1 && MusicLayout.LinesBefore(4, nearBars: true) == 2
+            && MusicLayout.LinesBefore(3, nearBars: true) == 1);
+        // The type grows with the height in rounded steps, so a smaller line height could fit one more line into a slightly
+        // shorter panel: dragging it shorter went 3, 2, 3, 2 lines. Each count only falls as the panel gets shorter.
+        var rising = new List<string>();
+        foreach (double width in new[] { 440.0, 560, 760, 1000, 1200 })
+            foreach (bool timelineShown in new[] { true, false })
+            {
+                int stacked = int.MaxValue, columnLines = int.MaxValue;
+                for (double height = DeckPages.MaxHeight; height >= DeckPages.MinHeight; height -= .5)
+                {
+                    var l = MusicLayout.Calculate(width, height, true, timelineShown, lyricsExpected: true);
+                    int columnsNow = l.Columns(true).LyricLines;
+                    if (l.LyricLines > stacked || l.LyricRoom != l.LyricLines)
+                        rising.Add($"{width}x{height} timeline={timelineShown}: stacked {l.LyricLines} after {stacked}, columns {columnsNow} after {columnLines}");
+                    stacked = l.LyricLines; columnLines = columnsNow;
+                }
+            }
+        check("Dragging the panel shorter never brings a lyric line back" + (rising.Count > 0 ? " (" + string.Join("; ", rising.Take(3)) + ")" : ""), rising.Count == 0);
         check("Column layout: without the cover nothing is kept for one", MusicLayout.Calculate(760, 300, true, true).Columns(true) is { Cover: 0, SideCover: 0 });
         check("The bottom margin below the transport equals the side margin", standard.Metrics.Bottom == standard.Metrics.Side && spacious.Metrics.Bottom == spacious.Metrics.Side);
         var failures = new List<string>(); double title = 0;

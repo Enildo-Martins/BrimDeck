@@ -427,8 +427,11 @@ public sealed partial class UsageService(IDesktopSources desktop, DataLocations?
                     if (account.Length > 0) request.Headers.TryAddWithoutValidation("ChatGPT-Account-Id", account);
                     using var doc = await SendAsync(_http, request, ct);
                     var quotas = QuotaParser.Codex(doc.RootElement, now, true);
-                    if (quotas.Count == 0) throw new InvalidDataException();
+                    var personalLimit = QuotaParser.CodexPersonalLimit(doc.RootElement, now);
+                    if (quotas.Count == 0 && personalLimit is null) throw new InvalidDataException();
                     snapshot.Quotas = quotas;
+                    if (personalLimit is not null)
+                        snapshot.Metrics = [.. quotas.Select(UsageMetric.FromQuota), personalLimit];
                     snapshot.Plan = doc.RootElement.Get("plan_type").Text();
                     snapshot.PlanSource = Loc.T("Codex 账户", "Codex account");
                     Connected(snapshot, Loc.T("Codex 账户", "Codex account"), now);
@@ -1368,7 +1371,7 @@ public sealed partial class UsageService(IDesktopSources desktop, DataLocations?
         }
         ct.ThrowIfCancellationRequested();
 
-        // Layer 4: Only fall back to the CLI when no local Antigravity app or IDE endpoint is running.
+        // Only fall back to the CLI when no local Antigravity app or IDE endpoint is running.
         // When a local endpoint exists but temporarily fails (e.g. poor network), keep the last reading instead of spawning agy.exe.
         if (endpoints.Count > 0)
         {
@@ -2278,7 +2281,7 @@ public sealed partial class UsageService(IDesktopSources desktop, DataLocations?
         lock (kept)
         {
             // The round a finished read asks for only shows it, without starting the next read at once.
-            if (!_backgroundCompletion && kept.Pending is not { IsCompleted: false } && now - kept.Started >= QoderGap)
+            if (kept.Pending is not { IsCompleted: false } && now - kept.Started >= QoderGap)
             {
                 kept.Started = now;
                 kept.Unshown = false;
