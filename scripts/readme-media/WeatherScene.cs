@@ -308,7 +308,8 @@ internal sealed partial class Renderer
             }
             return null;
         }
-        Rect At(FrameworkElement element) { var r = element.TransformToAncestor(view).TransformBounds(new Rect(element.RenderSize)); r.Offset(16, 0); return r; }
+        double side = ((FrameworkElement)view.Parent).Margin.Left;
+        Rect At(FrameworkElement element) { var r = element.TransformToAncestor(view).TransformBounds(new Rect(element.RenderSize)); r.Offset(side, 0); return r; }
         string Name(FrameworkElement element) => System.Windows.Automation.AutomationProperties.GetName(element);
         var column = Find(view, element => element is Grid { Width: > 0 } grid && Grid.GetColumn(grid) == 0 && grid.RowDefinitions.Count == 5);
         var line = Find(view, element => element is Border && Grid.GetColumn(element) == 2 && element.Parent == view);

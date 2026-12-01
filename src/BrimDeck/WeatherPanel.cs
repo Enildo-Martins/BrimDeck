@@ -123,7 +123,7 @@ public partial class MainWindow
         double width = ContentCanvas.Width, height = ContentCanvas.Height;
         if (!double.IsFinite(width) || !double.IsFinite(height)) return;
         ApplyPageHeader(PanelHeader.ForPanel(height));
-        WeatherContent.Margin = new Thickness(WeatherView.Side, 0, WeatherView.Side, WeatherView.Bottom);
+        WeatherContent.Margin = new Thickness(_header.ContentSide, WeatherView.Top(height), _header.ContentSide, WeatherView.Bottom);
         if (_weatherView is null)
         {
             if (!_expanded && !_preview) return;
@@ -137,7 +137,8 @@ public partial class MainWindow
     internal void FitWeather()
     {
         if (_weatherView is null || !double.IsFinite(ContentCanvas.Width) || !double.IsFinite(ContentCanvas.Height)) return;
-        _weatherView.Render(ContentCanvas.Width, ContentCanvas.Height, ContentCanvas.Width - 2 * WeatherView.Side, ContentCanvas.Height - _header.Row - WeatherView.Bottom);
+        double height = ContentCanvas.Height;
+        _weatherView.Render(ContentCanvas.Width, height, ContentCanvas.Width - 2 * _header.ContentSide, height - _header.Row - WeatherView.Top(height) - WeatherView.Bottom);
     }
 
     // What the page asks of the panel.
