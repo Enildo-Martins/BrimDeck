@@ -464,7 +464,7 @@ public sealed partial class SettingsWindow
         async Task Switch(bool on)
         {
             if (quiet) return;
-            if (on && new KugouControlWindow(S.Theme) { Owner = this }.ShowDialog() != true) { Set(false); return; }
+            if (on && new KugouControlWindow(S.Theme) { Owner = this }.ShowModal() != true) { Set(false); return; }
             busy = true; failure = null; Update();
             try
             {
@@ -535,7 +535,7 @@ public sealed partial class SettingsWindow
         async Task Switch(bool on)
         {
             if (quiet) return;
-            if (on && new NeteaseFileControlWindow(S.Theme) { Owner = this }.ShowDialog() != true) { Set(false); return; }
+            if (on && new NeteaseFileControlWindow(S.Theme) { Owner = this }.ShowModal() != true) { Set(false); return; }
             busy = true; failure = null; Update();
             try
             {
@@ -591,7 +591,7 @@ public sealed partial class SettingsWindow
     // Switching it on is confirmed with the explanation of the debugging port; declining rebuilds the page with the switch off.
     private void NeteaseAutoFullControl(bool on)
     {
-        if (on && new NeteaseControlWindow(S.Theme, NeteaseControlAction.Auto) { Owner = this }.ShowDialog() != true)
+        if (on && new NeteaseControlWindow(S.Theme, NeteaseControlAction.Auto) { Owner = this }.ShowModal() != true)
         {
             Dispatcher.BeginInvoke(() => ShowPage(_page)); return;
         }

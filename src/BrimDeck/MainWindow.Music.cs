@@ -449,7 +449,7 @@ public partial class MainWindow
         if (_media is not { RestartingNetease: false } media) return;
         var action = !media.NeteaseRunning ? NeteaseControlAction.Start : media.NeteaseFullControl ? NeteaseControlAction.Reconnect : NeteaseControlAction.Restart;
         var dialog = new NeteaseControlWindow(Settings.Theme, action) { Owner = this };
-        if (dialog.ShowDialog() != true || _media != media || media.RestartingNetease) return;
+        if (dialog.ShowModal() != true || _media != media || media.RestartingNetease) return;
         var pending = media.EnableFullControlAsync(quiet: true);
         _musicRenderKey = ""; RenderPageSwitch(); if (IsMusicPage) RenderMusic();
         await pending;
@@ -1093,7 +1093,7 @@ public partial class MainWindow
     {
         if (_media is not { AppleMusicFullControl: false } media) return;
         var dialog = new AppleMusicControlWindow(Settings.Theme) { Owner = this };
-        if (dialog.ShowDialog() != true || _media != media) return;
+        if (dialog.ShowModal() != true || _media != media) return;
         media.EnableAppleMusicFullControl();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
     }
@@ -1101,7 +1101,7 @@ public partial class MainWindow
     // restarts with full control. A failure turns the switch off again and stays in the music page's message line.
     private async Task EnableKugouControl()
     {
-        if (_media is not { RestartingKugou: false } media || new KugouControlWindow(Settings.Theme) { Owner = this }.ShowDialog() != true
+        if (_media is not { RestartingKugou: false } media || new KugouControlWindow(Settings.Theme) { Owner = this }.ShowModal() != true
             || _media != media || media.RestartingKugou) return;
         var pending = media.EnableKugouFullControlAsync();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
@@ -1118,7 +1118,7 @@ public partial class MainWindow
     {
         if (_media?.CanEnableFullControl != true || _media.RestartingNetease) return;
         var dialog = new NeteaseControlWindow(Settings.Theme) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
+        if (dialog.ShowModal() != true) return;
         var media = _media;
         var pending = media.EnableFullControlAsync();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();

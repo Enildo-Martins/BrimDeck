@@ -147,6 +147,7 @@ try
     DeviceSafetyTests.Run(Check);
     DevicePollingTests.Run(Check);
     TextClarityTests.Run(Check);
+    OwnerModalTests.Run(Check);
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);

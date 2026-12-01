@@ -325,7 +325,7 @@ public sealed partial class SettingsWindow
         var testRow = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
         DockPanel.SetDock(test, Dock.Left); testRow.Children.Add(test); testRow.Children.Add(result);
         shell.Body.Children.Add(testRow);
-        shell.Window.ShowDialog();
+        shell.Window.ShowModal();
     }
 
     private void WeatherSizeControls()

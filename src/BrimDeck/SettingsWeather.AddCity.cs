@@ -30,7 +30,7 @@ public sealed partial class SettingsWindow
         shell.Window.Closed += (_, _) => { stop.Cancel(); _addCity = null; };
         var box = FillAddCity(shell.Body, shell.Window.Close, stop.Token);
         shell.Window.Loaded += (_, _) => box.Focus();
-        shell.Window.ShowDialog();
+        shell.Window.ShowModal();
     }
 
     private bool _addCitySelects;
