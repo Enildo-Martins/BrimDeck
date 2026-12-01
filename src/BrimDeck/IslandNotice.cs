@@ -406,7 +406,7 @@ internal sealed partial class IslandNotice : Window
         Canvas.SetLeft(_content, _island.X); Canvas.SetTop(_content, _island.Y); _content.Width = _island.Width; _content.Height = _island.Height;
         var outline = IslandBorder.BuildOutline(_island.Width, _island.Height, _shape.Shoulder, new CornerRadius(_shape.TopRadius, _shape.TopRadius, _shape.BottomRadius, _shape.BottomRadius));
         _content.Clip = _part is { } area ? Geometry.Combine(outline, new RectangleGeometry(new Rect(area.X - _island.X, area.Y - _island.Y, area.Width, area.Height)), GeometryCombineMode.Intersect, null) : outline;
-        _still = null; _rest = null; _sampled = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
+        _still = null; _rest = null; _restRim = null; _sampled = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
         Redraw();
     }
 
@@ -681,6 +681,19 @@ internal sealed partial class IslandNotice : Window
         return _rest = Freeze(outline);
     }
 
+    // The line the rim is drawn along: the outline at rest, without its top edge where that lies against the screen's edge (the
+    // notch), as the island leaves it out (IslandBorder.IsTopDocked).
+    private Geometry? _restRim;
+    private Geometry RestRim()
+    {
+        if (_restRim is not null) return _restRim;
+        var corners = new CornerRadius(_shape.TopRadius, _shape.TopRadius, _shape.BottomRadius, _shape.BottomRadius);
+        if (Form == IslandForm.Line || !IslandBorder.IsTopDocked(_shape.Shoulder, corners)) return _restRim = RestOutline();
+        var rim = IslandBorder.BuildOutline(_island.Width, _island.Height, _shape.Shoulder, corners, openTop: true).Clone();
+        rim.Transform = new TranslateTransform(_island.X, _island.Y);
+        return _restRim = Freeze(rim);
+    }
+
     // The island's shadow, from a copy of the island at rest: the few DIPs the liquid stands out do not show in it.
     private void DrawShadow(DrawingContext drawing)
     {
@@ -703,7 +716,7 @@ internal sealed partial class IslandNotice : Window
         {
             // Clipped to the body, the outer half of the stroke goes, so the pen is twice the rim's width (as IslandBorder's).
             drawing.PushClip(body);
-            drawing.DrawGeometry(null, new Pen(Rim, _look.RimWidth * 2), body);
+            drawing.DrawGeometry(null, new Pen(Rim, _look.RimWidth * 2), RestRim());
             drawing.Pop();
         }
         if (_part is not null) drawing.Pop();

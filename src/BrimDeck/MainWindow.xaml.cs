@@ -1201,7 +1201,7 @@ public partial class MainWindow : Window
         // Only floating shapes (a capsule, or a panel below a lowered capsule) draw the rim along y = 0; docked shapes and the
         // indicator keep it at 0 so expanding from the line never flashes a top line, and a capsule fades it out before docking.
         double topRim = expanded ? (panelTop > 0 ? 1 : 0) : (style == CompactStyle.Capsule ? 1 : 0);
-        if (duration == 0 || (topRim > 0 && (fromIndicator || expanded && line && !wasExpanded)))
+        if (duration == 0 || topRim > 0 && fromIndicator)
             SetImmediate(Island, IslandBorder.TopRimOpacityProperty, topRim);
         else
         {
