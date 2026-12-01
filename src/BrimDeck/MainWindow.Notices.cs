@@ -180,7 +180,12 @@ public partial class MainWindow
     private long _collapseEnds;
     // A notice waits for the boot to play, for the panel to finish closing, and for the island to reach the width its content
     // last asked for: started during that move, the notice took the new width at once over an island still on its way there.
-    private bool HoldsNotices => BootHoldsPointer || Environment.TickCount64 < Math.Max(_collapseEnds, _contentResizeEnds);
+    // It also waits while this island is being moved (MovingIsland); only its sound plays meanwhile (NoticeCenter.Apply plays it
+    // as the notice starts, and the loop of one that stays follows the lane, which still holds it). Other panels' islands are not held.
+    private bool HoldsNotices => BootHoldsPointer || MovingIsland || Environment.TickCount64 < Math.Max(_collapseEnds, _contentResizeEnds);
+    // From the double click that starts move mode until the island has settled where it was dropped, on another edge too
+    // (MainWindow.Move.cs, MainWindow.Edge.cs). No limit applies: the notice shows once the move is over.
+    private bool MovingIsland => _moveArmed || _moveOverlay is not null || _edgeClearing || _edgeArriving;
 
     // Shows the item once the boot has played and the panel has closed; ended or updated meanwhile (AttentionEnded,
     // AttentionUpdated), the latest wins.
@@ -193,6 +198,9 @@ public partial class MainWindow
             _bootNotice.Tick += (_, _) =>
             {
                 long now = Environment.TickCount64;
+                // A move has no known end: the next look is in 100 ms, however long it has lasted, and the limit counts from its end
+                // (the island dropped on another edge then still reaches its width there).
+                if (MovingIsland && _noticeAfterBoot is not null) { _bootNoticeSince = now; _bootNotice.Interval = TimeSpan.FromMilliseconds(100); return; }
                 if (HoldsNotices && _noticeAfterBoot is not null && now - _bootNoticeSince < BootNoticeLimit)
                 {
                     // Once the boot has started (or the closing) its end is known: the next look is then, not every 100 ms.
