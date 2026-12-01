@@ -412,9 +412,20 @@ public partial class MainWindow
             bool own = requested.IsAppleMusic ? lyrics.Source == LyricsService.AppleSource
                 : !requested.IsKugou || lyrics.Source == LyricsService.KugouLocalSource;
             if (hit) ShowLyrics(lyrics, requested);
-            else if (!waitLocal || own) { ShowLyrics(Lyrics.Empty, requested); break; }
+            else if (lyrics.Offline)
+            {
+                // No lyrics site could be reached: the area says the PC is offline, and the lookup is tried again every 10
+                // seconds, so the lyrics come once it is online again. The player's own lyric file is looked for each time too.
+                ShowLyrics(lyrics, requested);
+                try { await (waitLocal ? Task.WhenAny(OfflineRetry(request.Token), (_localLyricsWritten = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task) : OfflineRetry(request.Token)); }
+                catch (OperationCanceledException) { return; }
+                if (request.IsCancellationRequested || _lyricsKey != key) return;
+                attempt--;
+                continue;
+            }
+            else if (!waitLocal || own) { ShowLyrics(lyrics, requested); break; }
             // After the last timed retry the area says there are none, but a lyric file the player writes later still shows.
-            else if (attempt >= 2) ShowLyrics(Lyrics.Empty, requested);
+            else if (attempt >= 2) ShowLyrics(lyrics, requested);
             if (hit && own) break;
             try
             {
@@ -431,14 +442,18 @@ public partial class MainWindow
     // shown, as the song plays; the page and the collapsed row are built again only when the lyrics take another form.
     private void ShowLyrics(Lyrics lyrics, MediaTrack track)
     {
-        var state = lyrics.Lines.Count > 0 || lyrics.Instrumental ? MusicLyricsState.Ready : MusicLyricsState.None;
-        bool sameForm = ReferenceEquals(lyrics, _lyrics) || LyricsForm(lyrics).Equals(LyricsForm(_lyrics)) && lyrics.Synced && lyrics.Lines.Count > 0;
+        var state = lyrics.Lines.Count > 0 || lyrics.Instrumental ? MusicLyricsState.Ready : lyrics.Offline ? MusicLyricsState.Offline : MusicLyricsState.None;
+        bool sameForm = ReferenceEquals(lyrics, _lyrics) || LyricsForm(lyrics).Equals(LyricsForm(_lyrics)) && lyrics.Synced && lyrics.Lines.Count > 0
+            || Bare(lyrics) && Bare(_lyrics);
+        // No lyrics, whichever lookup found none (a retry while offline finds none again every 10 seconds).
+        static bool Bare(Lyrics l) => l.Lines.Count == 0 && !l.Instrumental;
         bool sameState = _lyricsState == state;
         _lyrics = lyrics; _lyricsTrack = track; _lyricsState = state;
         if (sameForm && sameState) { UpdateMusicPosition(); return; }
         _musicRenderKey = "";
         if (IsMusicPage) RenderMusic(); RenderCompact();
     }
+    private static Task OfflineRetry(CancellationToken token) => Task.Delay(TimeSpan.FromSeconds(10), token);
     private void SetLyricsState(MusicLyricsState state)
     {
         if (_lyricsState == state) return;
@@ -453,6 +468,7 @@ public partial class MainWindow
         MusicLyricsState.Loading => Loc.T("正在加载歌词…", "Loading lyrics…"),
         MusicLyricsState.None => Loc.T("暂无歌词", "No lyrics"),
         MusicLyricsState.Unavailable => Loc.T("无法获取歌词", "Lyrics unavailable"),
+        MusicLyricsState.Offline => Loc.T("未联网，无法获取歌词", "No internet connection for lyrics"),
         _ => ""
     };
     // What of the lyrics the page is built from (RenderMusic): timed lyrics fill its lines as the song plays, so other timed
@@ -656,7 +672,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // Keep the transport layer attached: replacing a hovered button restarts
         // hit testing and its fade-in on every metadata, artwork or lyric update.
         _handover.Hold(MusicContent, keep: _musicControls);
-        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricAdvancing = false; _musicMessage = null; _musicInfo = null;
+        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricAfter.Clear(); _lyricAdvancing = false; _musicMessage = null; _musicInfo = null;
         MusicContent.Margin = new Thickness(c.Side, 0, c.Side, c.Bottom);
         if (track is null)
         {
@@ -738,7 +754,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
                 // The lyrics take the room under the titles, as MusicLayout.Calculate counts their lines.
                 double room = layout.MiddleHeight - c.MiddleGap;
                 var (font, line, wrap) = MusicLayout.CurrentLyricMetrics(c, room, lyrics: true);
-                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, room >= line * wrap + c.LyricLine, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
+                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, layout.LyricAfter, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
             }
             else if (hasLyrics && lyricLines > 0)
             {
@@ -965,7 +981,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             else tail = " · " + track.Artist;
         }
         var title = new MusicMarquee { Text = head, Tail = tail, AccessibleName = MusicTitleFit.ReadAs(head, tail), TailFontSize = c.Artist, TailForeground = UI.Brush(Look.Secondary), FontSize = c.Title,
-            FontWeight = FontWeights.SemiBold, Height = c.TitleLine, CenterWhenFits = center, EdgeWidth = Math.Max(MusicMarquee.Edge, Math.Round(c.Title * .6)), Backdrop = Look.MarqueeBackdrop, InkFade = Look.InkFade };
+            FontWeight = FontWeights.SemiBold, Height = c.TitleLine, CenterWhenFits = center, EdgeWidth = Math.Max(MusicMarquee.Edge, Math.Round(c.Title * .6)), Backdrop = MarqueeBackdrop(compact: false), InkFade = MarqueeInkFade(compact: false) };
         AutomationProperties.SetName(title, MusicTitleFit.ReadAs(head, tail));
         ShowCutText(title, head + tail);
         _musicTitle = title; UpdateLyricScrolling();
@@ -1077,7 +1093,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         var lyricsVisibility = message.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
         if (hasLyrics && synchronized)
         {
-            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.After > 0, TextAlignment.Left, lyricsVisibility));
+            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.After, TextAlignment.Left, lyricsVisibility));
         }
         else if (hasLyrics)
         {
@@ -1226,9 +1242,10 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
         if (page && _lyricCurrent is not null)
         {
-            // Before the timeline comes the lyrics stand at the song's start (LyricsAwaitTimeline).
-            if (LyricsAwaitTimeline(track)) { var start = CurrentLyricWindow(track, 0, 1); UpdateTimedLyrics(start.Current, start.After.Count > 0 ? start.After[0] : "", words, Animated(sweep)); }
-            else UpdateTimedLyrics(line.Current, line.Next, words, Animated(sweep));
+            // The current line and as many after it as the window has lines for; before the timeline comes they stand at the
+            // song's start (LyricsAwaitTimeline, in CurrentLyricWindow).
+            var window = CurrentLyricWindow(track, 0, _lyricAfter.Count);
+            UpdateTimedLyrics(window.Current, window.After, words, Animated(sweep));
         }
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
         if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text) && _compactLyric != line.Current)
@@ -1365,7 +1382,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     private MusicMarquee CompactTitle(string text, double width, CompactMusicLayout layout)
     {
         var title = new MusicMarquee { Text = text, Width = width, Height = layout.TextHeight, FontSize = layout.TextFont, EdgeWidth = layout.TextEdge,
-            ScrollAllowed = layout.TextScrolls, Backdrop = Look.MarqueeBackdrop, InkFade = Look.InkFade,
+            ScrollAllowed = layout.TextScrolls, Backdrop = MarqueeBackdrop(compact: true), InkFade = MarqueeInkFade(compact: true),
             // On the row's baseline, level with the figures of the parts beside it.
             Baseline = CompactLine.Baseline(layout.TextHeight, layout.TextFont, VisualTreeHelper.GetDpi(this).DpiScaleX),
             Laps = true, Rested = text.Length > 0 && text == _compactTitleRested };

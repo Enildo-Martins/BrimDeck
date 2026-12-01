@@ -43,8 +43,9 @@ internal static class AgendaStripView
     public static double MinimumSlot(double scale) => CompactMusicLayout.Whole(36 * CompactMusicLayout.SafeScale(scale));
 
     // slot: the room of level 3's gliding text. rested: the text that has glided its laps already; shown again, it starts at rest.
+    // inkFade: the gliding text fades itself at its ends (MusicMarquee.InkFade), as over the music backdrop.
     public static Built Row(AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now, AgendaStripEventForm eventForm, AgendaStripTodoForm todoForm,
-        int level, double slot, double scale, double dpi, PanelLook look, string? rested = null)
+        int level, double slot, double scale, double dpi, PanelLook look, string? rested = null, bool inkFade = false)
     {
         double s = CompactMusicLayout.SafeScale(scale), height = Height(scale), middle = CompactLine.Middle(height, dpi), font = Font(s);
         double icon = CompactMusicLayout.Whole(14 * s), afterIcon = CompactMusicLayout.Whole(4 * s), between = CompactMusicLayout.Whole(5 * s), apart = CompactMusicLayout.Whole(10 * s);
@@ -89,7 +90,7 @@ internal static class AgendaStripView
             marquee = new MusicMarquee
             {
                 Text = text, Width = room, Height = height, FontSize = font, EdgeWidth = CompactMusicLayout.Whole(6 * s), ScrollAllowed = room >= MinimumSlot(scale), CenterWhenFits = false,
-                Backdrop = look.MarqueeBackdrop, InkFade = look.InkFade, Baseline = CompactLine.Above(middle, font, dpi), Laps = true, Rested = text == rested,
+                Backdrop = inkFade || look.InkFade ? null : look.MarqueeBackdrop, InkFade = inkFade || look.InkFade, Baseline = CompactLine.Above(middle, font, dpi), Laps = true, Rested = text == rested,
                 HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(start, 0, 0, 0)
             };
             grid.Children.Add(marquee);

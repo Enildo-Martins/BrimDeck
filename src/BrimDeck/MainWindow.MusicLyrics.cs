@@ -23,14 +23,18 @@ public partial class MainWindow
     private bool _musicSplitDrag;
     private double _musicSplitStartX, _musicSplitStartShare;
 
+    // The timed lyrics (BuildTimedLyrics): the current line, wrapped over up to WrapLines rows, and under it the lines after it,
+    // as many as the window holds. _lyricNext is the first of them, the one that becomes the current line.
     private FrameworkElement? _lyricCurrHost, _lyricNextHost;
     private TranslateTransform? _lyricNextShift;
     private ScaleTransform? _lyricCurrScale;
     private SolidColorBrush? _lyricCurrBrush, _lyricNextBrush;
+    private readonly List<TextBlock> _lyricAfter = [];
     private string _lyricShown = "";
-    private string _lyricPendingCurr = "", _lyricPendingNext = "";
+    private string _lyricPendingCurr = "";
+    private IReadOnlyList<string> _lyricPendingAfter = [];
     private bool _lyricAdvancing;
-    private double _lyricDimLine, _lyricCurLine, _lyricCurHeight;
+    private double _lyricDimLine, _lyricCurLine, _lyricCurHeight, _lyricViewHeight;
     private Color _lyricDimColor, _lyricCurColor;
 
     private FrameworkElement LyricHost(FrameworkElement child, out TranslateTransform shift, out ScaleTransform scale)
@@ -50,20 +54,26 @@ public partial class MainWindow
         };
     }
 
-    // Size the current host to the wrapped text (1..wrapLines) so the next line sits tight underneath.
+    // Sizes the current host to the wrapped text (1..wrapLines rows), so the lines after it sit tight underneath, and shows the
+    // lines after it that fit whole in the window: a current line of fewer rows leaves room for more of them.
     private void FitLyricCurrentHost()
     {
         if (_lyricCurrent is null || _lyricCurrHost is null || _lyricCurLine <= 0) return;
         double width = _lyricCurrHost.ActualWidth;
         if (width <= 0) width = _lyricCurrent.ActualWidth;
-        if (width <= 0) return;
-        double measured = _lyricCurrent.MeasureWrapHeight(width);
-        double height = measured > 0
-            ? Math.Clamp(Math.Ceiling(measured), _lyricCurLine, _lyricCurHeight)
-            : _lyricCurLine;
-        if (Math.Abs(_lyricCurrHost.Height - height) < .5) return;
-        _lyricCurrent.Height = height;
-        _lyricCurrHost.Height = height;
+        if (width > 0)
+        {
+            double measured = _lyricCurrent.MeasureWrapHeight(width);
+            double height = measured > 0 ? Math.Clamp(Math.Ceiling(measured), _lyricCurLine, _lyricCurHeight) : _lyricCurLine;
+            if (Math.Abs(_lyricCurrHost.Height - height) >= .5) { _lyricCurrent.Height = height; _lyricCurrHost.Height = height; }
+        }
+        FitLyricAfter();
+    }
+    private void FitLyricAfter()
+    {
+        double top = _lyricCurrHost?.Height ?? _lyricCurHeight;
+        for (int i = 0; i < _lyricAfter.Count; i++)
+            _lyricAfter[i].Visibility = top + (i + 1) * _lyricDimLine <= _lyricViewHeight + .5 ? Visibility.Visible : Visibility.Hidden;
     }
 
     private TextBlock LyricNeighbor(SolidColorBrush brush, double size, double lineHeight, TextAlignment align)
@@ -83,22 +93,25 @@ public partial class MainWindow
         return block;
     }
 
-    // Current (wraps 2–3 rows) with the next line under it when `showNext` (the room holds it). No previous line.
+    // The current line (wrapped over 2–3 rows) at the top of a window that holds `after` lines more under it at its full
+    // height; a current line of fewer rows shows more of the lines after it (FitLyricAfter). No line before the current one.
     private FrameworkElement BuildTimedLyrics(MusicMetrics c, double currentFont, double currentLine,
-        int wrapLines, bool showNext, TextAlignment align, Visibility visibility)
+        int wrapLines, int after, TextAlignment align, Visibility visibility)
     {
         _lyricAdvancing = false;
         wrapLines = Math.Clamp(Math.Max(2, wrapLines), 2, 3);
+        after = Math.Max(0, after);
         _lyricDimLine = c.LyricLine;
         _lyricCurLine = currentLine;
         _lyricCurHeight = currentLine * wrapLines;
+        _lyricViewHeight = _lyricCurHeight + after * _lyricDimLine;
         _lyricDimColor = ((SolidColorBrush)UI.Brush(Look.Secondary)).Color;
         _lyricCurColor = (LyricInk as SolidColorBrush)?.Color ?? ((SolidColorBrush)UI.Brush(Look.Primary)).Color;
         _lyricCurrBrush = new SolidColorBrush(_lyricCurColor);
         _lyricNextBrush = new SolidColorBrush(_lyricDimColor);
 
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        _lyricNext = null;
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Top };
+        _lyricNext = null; _lyricAfter.Clear();
         _lyricCurrHost = _lyricNextHost = null;
         _lyricNextShift = null;
 
@@ -119,16 +132,26 @@ public partial class MainWindow
         _lyricCurrHost.SizeChanged += (_, _) => { if (!_lyricAdvancing) FitLyricCurrentHost(); };
         stack.Children.Add(_lyricCurrHost);
 
-        if (showNext)
+        // As many lines as fit under a current line of one row; those that do not fit under the current one stay hidden.
+        int lines = after == 0 ? 0 : Math.Max(after, (int)Math.Floor((_lyricViewHeight - _lyricCurLine) / _lyricDimLine + 1e-9));
+        if (lines > 0)
         {
-            _lyricNext = LyricNeighbor(_lyricNextBrush, c.Lyric, c.LyricLine, align);
-            _lyricNextHost = LyricHost(_lyricNext, out _lyricNextShift, out _);
+            var rest = new StackPanel();
+            for (int i = 0; i < lines; i++)
+            {
+                // The first takes its own brush, which turns to the current line's color as it moves up (BeginLyricHandoff).
+                var line = LyricNeighbor(i == 0 ? _lyricNextBrush : (SolidColorBrush)UI.Brush(Look.Secondary), c.Lyric, c.LyricLine, align);
+                _lyricAfter.Add(line); rest.Children.Add(line);
+            }
+            _lyricNext = _lyricAfter[0];
+            _lyricNextHost = LyricHost(rest, out _lyricNextShift, out _);
+            _lyricNextHost.Height = double.NaN;
             stack.Children.Add(_lyricNextHost);
         }
 
         var view = new Border
         {
-            Height = _lyricCurHeight + (showNext ? _lyricDimLine : 0),
+            Height = _lyricViewHeight,
             VerticalAlignment = VerticalAlignment.Center,
             Visibility = visibility,
             ClipToBounds = true,
@@ -136,17 +159,19 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(view, Loc.T("歌词", "Lyrics"));
         _lyricShown = "";
+        FitLyricAfter();
         return view;
     }
 
-    // Karaoke while the line holds; on a change, current fades and next rises into place.
-    private void UpdateTimedLyrics(string current, string next, IReadOnlyList<LyricWord>? words, LyricSweep sweep)
+    // Karaoke while the line holds; on a change, the current line fades and the lines after it move up, the first of them
+    // taking the current line's place.
+    private void UpdateTimedLyrics(string current, IReadOnlyList<string> after, IReadOnlyList<LyricWord>? words, LyricSweep sweep)
     {
         if (_lyricCurrent is null) return;
         if (_lyricAdvancing)
         {
             _lyricPendingCurr = current;
-            _lyricPendingNext = next;
+            _lyricPendingAfter = after;
             return;
         }
 
@@ -156,35 +181,44 @@ public partial class MainWindow
 
         if (!changed)
         {
-            if (_lyricNext is not null) _lyricNext.Text = next;
+            SetLyricAfter(after);
             _lyricCurrent.Karaoke(words, Animated(sweep));
             return;
         }
 
         if (!advance)
         {
-            ApplyLyricTexts(current, next);
+            ApplyLyricTexts(current, after);
             _lyricShown = current;
             ResetLyricMotion();
             _lyricCurrent.Karaoke(words, Animated(sweep));
             return;
         }
 
-        BeginLyricHandoff(current, next);
+        BeginLyricHandoff(current, after);
     }
 
-    private void ApplyLyricTexts(string current, string next)
+    private void SetLyricAfter(IReadOnlyList<string> after)
+    {
+        for (int i = 0; i < _lyricAfter.Count; i++)
+        {
+            string text = i < after.Count ? after[i] : "";
+            if (_lyricAfter[i].Text != text) _lyricAfter[i].Text = text;
+        }
+    }
+
+    private void ApplyLyricTexts(string current, IReadOnlyList<string> after)
     {
         _lyricCurrent!.Text = current;
-        if (_lyricNext is not null) _lyricNext.Text = next;
+        SetLyricAfter(after);
         FitLyricCurrentHost();
     }
 
-    private void BeginLyricHandoff(string current, string next)
+    private void BeginLyricHandoff(string current, IReadOnlyList<string> after)
     {
         _lyricAdvancing = true;
         _lyricPendingCurr = current;
-        _lyricPendingNext = next;
+        _lyricPendingAfter = after;
         if (_lyricNext is not null)
         {
             _lyricNext.Text = current;
@@ -194,6 +228,8 @@ public partial class MainWindow
 
         int ms = Soft.Short;
         double leave = -Math.Max(_lyricCurLine, _lyricCurrHost?.Height ?? _lyricCurHeight);
+        // The lines move up into the room the current line leaves: those hidden below come into the window as they rise.
+        foreach (var line in _lyricAfter) line.Visibility = Visibility.Visible;
 
         if (_lyricCurrHost is not null)
             Soft.Glide(_lyricCurrHost, UIElement.OpacityProperty, 0, true, Soft.Quick);
@@ -215,7 +251,10 @@ public partial class MainWindow
     {
         if (!_lyricAdvancing || _lyricCurrent is null) { _lyricAdvancing = false; return; }
         _lyricAdvancing = false;
-        ApplyLyricTexts(_lyricPendingCurr, _lyricPendingNext);
+        // At the end of the move each line after the first stands where the line before it stood, and shows the line it is
+        // to show under the new current line. It settles under the new current line from there; a line whose words were not
+        // on screen (the last, or one that was hidden below) fades in instead.
+        ApplyLyricTexts(_lyricPendingCurr, _lyricPendingAfter);
         _lyricShown = _lyricPendingCurr;
         ResetLyricMotion();
         if (!Animates) return;
@@ -225,10 +264,21 @@ public partial class MainWindow
             Soft.Glide(_lyricCurrScale, ScaleTransform.ScaleXProperty, 1, true, Soft.Quick);
             Soft.Glide(_lyricCurrScale, ScaleTransform.ScaleYProperty, 1, true, Soft.Quick);
         }
-        if (_lyricNextHost is not null && _lyricPendingNext.Length > 0)
+        double top = _lyricCurrHost?.Height ?? _lyricCurLine, from = _lyricDimLine - top;
+        if (_lyricNextShift is not null && Math.Abs(from) >= .5)
         {
-            _lyricNextHost.Opacity = 0;
-            Soft.Glide(_lyricNextHost, UIElement.OpacityProperty, 1, true, Soft.Quick);
+            SetImmediate(_lyricNextShift, TranslateTransform.YProperty, from);
+            Soft.Glide(_lyricNextShift, TranslateTransform.YProperty, 0, true, Soft.Quick);
+        }
+        for (int i = 0; i < _lyricAfter.Count; i++)
+        {
+            var line = _lyricAfter[i];
+            if (line.Visibility != Visibility.Visible || line.Text.Length == 0) continue;
+            // This line's words were on the line after it, which the move left at (i + 1) lines from the window's top.
+            bool wasShown = i + 1 < _lyricAfter.Count && (i + 1) * _lyricDimLine < _lyricViewHeight - .5;
+            if (wasShown) continue;
+            line.Opacity = 0;
+            Soft.Glide(line, UIElement.OpacityProperty, 1, true, Soft.Quick);
         }
     }
 
@@ -241,7 +291,7 @@ public partial class MainWindow
             SetImmediate(_lyricCurrScale, ScaleTransform.ScaleYProperty, 1d);
         }
         if (_lyricCurrHost is not null) SetImmediate(_lyricCurrHost, UIElement.OpacityProperty, 1d);
-        if (_lyricNextHost is not null) SetImmediate(_lyricNextHost, UIElement.OpacityProperty, 1d);
+        foreach (var line in _lyricAfter) SetImmediate(line, UIElement.OpacityProperty, 1d);
         if (_lyricCurrBrush is not null)
         {
             Soft.Glide(_lyricCurrBrush, _lyricCurColor, false);
@@ -253,6 +303,7 @@ public partial class MainWindow
             _lyricNext.FontWeight = FontWeights.Normal;
             _lyricNext.Foreground = _lyricNextBrush;
         }
+        FitLyricAfter();
     }
 
     private FrameworkElement MusicLyricsSplitGrip(MusicLayout layout, MusicColumns columns, double inset, bool cover)

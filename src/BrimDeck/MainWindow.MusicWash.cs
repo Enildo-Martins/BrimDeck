@@ -123,6 +123,13 @@ public partial class MainWindow
         var brush = new SolidColorBrush(surface); brush.Freeze();
         _musicWashScrim.Fill = brush;
     }
+    // A scrolling line fades at its ends by painting them over in the surface's color (MusicMarquee.Backdrop). Over the blurred
+    // cover or the cover's glow that paint showed as a dark block at each end, so wherever a backdrop may show the text fades
+    // itself instead (InkFade), as over a gradient surface. It follows the setting rather than whether the backdrop shows at
+    // the moment, so a line does not change how it fades as the backdrop comes and goes.
+    private bool MarqueeInkFade(bool compact) => Look.InkFade
+        || !Look.HighContrast && (compact ? Settings.MusicCompactBackdrop : Settings.MusicBackdrop) != MusicBackdrop.None;
+    private Color? MarqueeBackdrop(bool compact) => MarqueeInkFade(compact) ? null : Look.MarqueeBackdrop;
     // Expanded music page uses MusicBackdrop; collapsed notch/capsule uses MusicCompactBackdrop.
     private MusicBackdrop MusicWashMode => _preview || Look.HighContrast ? MusicBackdrop.None
         : _expanded ? (IsMusicPage ? Settings.MusicBackdrop : MusicBackdrop.None)

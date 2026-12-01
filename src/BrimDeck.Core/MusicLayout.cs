@@ -12,8 +12,8 @@ public enum MusicBackdrop { Glow, Cover, None }
 // Order of the song name and artist in merged captions ("Title · Artist" or the reverse).
 public enum MusicCaptionOrder { TitleArtist, ArtistTitle }
 
-// Lookup state for the music page's lyric area when lyrics are enabled.
-public enum MusicLyricsState { Ready, Loading, None, Unavailable }
+// Lookup state for the music page's lyric area when lyrics are enabled. Offline: none found, as no lyrics site could be reached.
+public enum MusicLyricsState { Ready, Loading, None, Unavailable, Offline }
 
 // Type sizes and spacing of the music page. Each value is given at the three size presets and at the largest panel
 // (density 0, 1, 2 and 3) and runs linearly between them, so a panel between two presets gets sizes between theirs.
@@ -75,12 +75,10 @@ public sealed record MusicLayout(MusicMetrics Metrics, double Density, double Bo
     public double UpperHeight { get; init; }
     // The lyric lines the room beside the cover holds, whether or not there are lyrics to show in them (LyricLines with lyrics).
     public int LyricRoom { get; init; }
-    // The lyric lines of the column layout, the current one included, before Columns splits them around it.
+    // The lyric lines of the column layout: the current one, wrapped over its rows (CurrentLyricMetrics), and the lines after it.
     public int ColumnLines { get; init; }
-    // The lines shown before the current one: half of the others. The extra one of an even count goes after it, so the lines
-    // still to come read below it, except beside the equalizer at the top right corner of the column layout (nearBars), where
-    // it goes before, so the current line stands in the lower half, away from the bars.
-    public static int LinesBefore(int lines, bool nearBars = false) => nearBars ? Math.Max(0, lines) / 2 : Math.Max(0, lines - 1) / 2;
+    // The lines after the current one under the titles of the stacked layout, the current one wrapped over its rows.
+    public int LyricAfter { get; init; }
     // lyricsExpected lays out the titles as if lyrics were shown, so they keep their place while lyrics are still looked up,
     // or when a song has none.
     //
@@ -96,23 +94,22 @@ public sealed record MusicLayout(MusicMetrics Metrics, double Density, double Bo
     {
         height = Math.Floor(height);
         var layout = Measure(width, height, lyrics, timeline, message, fullControlEntry, transport, lyricsExpected);
-        int room = RoomOf(layout), columns = ColumnLinesOf(layout);
+        int room = RoomOf(layout), columns = ColumnLinesOf(layout), after = StackedAfterOf(layout);
         double settled = DensityFor(width, double.MaxValue);
         static bool Settled(MusicLayout l, double density) =>
             l.Density >= density && l.Cover >= Math.Max(40, l.BodyWidth - l.Metrics.Gap - l.Metrics.MinColumn);
         for (double taller = height + 1; !Settled(layout, settled) && taller <= height + 2000; taller++)
         {
             var next = Measure(width, taller, lyrics, timeline, message, fullControlEntry, transport, lyricsExpected);
-            room = Math.Min(room, RoomOf(next)); columns = Math.Min(columns, ColumnLinesOf(next));
+            room = Math.Min(room, RoomOf(next)); columns = Math.Min(columns, ColumnLinesOf(next)); after = Math.Min(after, StackedAfterOf(next));
             if (Settled(next, settled)) break;
         }
-        return layout with { LyricRoom = room, LyricLines = lyrics ? room : 0, ColumnLines = columns };
+        return layout with { LyricRoom = room, LyricLines = lyrics ? room : 0, ColumnLines = columns, LyricAfter = lyrics ? after : 0 };
     }
     private static int RoomOf(MusicLayout l) => Math.Max(0, (int)Math.Floor((l.MiddleHeight - l.Metrics.MiddleGap) / l.Metrics.LyricLine));
-    // The current line is a size larger; the rest of the upper part holds as many lines as fit, above and below it.
-    private static int ColumnLinesOf(MusicLayout l) =>
-        1 + Math.Max(0, (int)Math.Floor((Math.Max(0, l.UpperHeight) - CurrentLineOf(l.Metrics)) / l.Metrics.LyricLine));
-    private static double CurrentLineOf(MusicMetrics c) => Math.Round(c.LyricLine * 1.15, MidpointRounding.AwayFromZero);
+    // The current line is larger and wraps; the rest of the upper part holds as many lines after it as fit.
+    private static int ColumnLinesOf(MusicLayout l) => 1 + LinesAfter(l.Metrics, Math.Max(0, l.UpperHeight));
+    private static int StackedAfterOf(MusicLayout l) => LinesAfter(l.Metrics, Math.Max(0, l.MiddleHeight - l.Metrics.MiddleGap));
     private static MusicLayout Measure(double width, double height, bool lyrics, bool timeline, bool message, bool fullControlEntry, bool transport,
         bool lyricsExpected)
     {
@@ -155,10 +152,9 @@ public sealed record MusicLayout(MusicMetrics Metrics, double Density, double Bo
 
     // In the column layout the upper part has two columns, so the titles and the lyrics are not read as one block: the title,
     // artist and album centred in the left one, and the lyrics right of a thin divider. The left column takes about a third of
-    // the width; a wider panel gives the lyrics the rest. The lyrics fill the upper part's height, the current line a size
-    // larger, with as many lines before it as after it. An even count has one line more on one side (LinesBefore): after it while
-    // the equalizer is under the titles, and before it while the equalizer is at the top right corner, so the current line stands
-    // in the lower half, away from the bars. Without lyrics the titles are centred across the whole width.
+    // the width; a wider panel gives the lyrics the rest. The lyrics fill the upper part's height: the current line, larger and
+    // wrapped over two or three rows, and as many of the lines after it as fit under it (ColumnLines). Without lyrics the titles
+    // are centred across the whole width.
     //
     // Without the cover the equalizer is under the titles, in the middle of their column (EqualizerBelow), where the height
     // holds it; the album's own line gives way to it first. A part too short for that leaves it at the upper part's top right
@@ -182,6 +178,13 @@ public sealed record MusicLayout(MusicMetrics Metrics, double Density, double Bo
         int wrap = !lyrics ? 1 : height >= line * 3 + c.LyricLine ? 3 : 2;
         return (font, line, wrap);
     }
+    // The lines after the current one that `height` holds under the current line at all of its rows (CurrentLyricMetrics).
+    // A current line that takes fewer rows leaves room that the window fills with more of the lines after it.
+    public static int LinesAfter(MusicMetrics c, double height)
+    {
+        var (_, line, wrap) = CurrentLyricMetrics(c, height, lyrics: true);
+        return Math.Max(0, (int)Math.Floor((height - line * wrap) / c.LyricLine));
+    }
     public MusicColumns Columns(bool lyrics, bool cover = false, double? infoShare = null)
     {
         var c = Metrics;
@@ -191,7 +194,8 @@ public sealed record MusicLayout(MusicMetrics Metrics, double Density, double Bo
         double lyricsX = lyrics ? info + 2 * gap + 1 : BodyWidth, lyricsW = Math.Max(0, BodyWidth - lyricsX);
         var (currentFont, currentLine, wrapLines) = CurrentLyricMetrics(c, height, lyrics);
         double currentSlot = currentLine * wrapLines;
-        int before = 0, after = lyrics && height >= currentSlot + c.LyricLine ? 1 : 0;
+        // ColumnLines keeps the count from going up as the panel gets shorter; the room itself is the cap.
+        int before = 0, after = !lyrics ? 0 : Math.Min(Math.Max(0, ColumnLines - 1), Math.Max(0, (int)Math.Floor((height - currentSlot) / c.LyricLine)));
         double bars = c.SectionGap + c.Equalizer;
         bool below = !cover && c.TitleLine + c.ArtistLine + bars <= height;
         bool album = c.TitleLine + 2 * c.ArtistLine + (below ? bars : 0) <= height;
