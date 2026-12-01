@@ -192,7 +192,7 @@ internal sealed partial class WeatherView
             _moveHours = (to, _) => MoveCells(to);
             return row;
         }
-        var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, shown, now, width, height, min < 0 || max > 0);
+        var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, shown, now, width, height);
         // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
         // the title, the arrows and the figures that belong to the window.
         int target = _hourTarget = shift;
@@ -393,7 +393,7 @@ internal sealed partial class WeatherView
     // The chart's window over the strip of the whole timeline; what moves the strip (to a start in hours of the timeline, eased or
     // not, then what follows), and where it starts now.
     private (FrameworkElement Chart, Action<double, bool, Action?> SlideTo, Func<double> Offset) Chart(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours,
-        double?[] temperatures, int nowAt, int start, int shown, DateTimeOffset now, double width, double height, bool moves)
+        double?[] temperatures, int nowAt, int start, int shown, DateTimeOffset now, double width, double height)
     {
         double slot = width / shown, length = slot * hours.Count;
         var window = new Canvas { Width = width, Height = height, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
@@ -647,7 +647,6 @@ internal sealed partial class WeatherView
             };
             shift.ApplyAnimationClock(TranslateTransform.XProperty, clock, HandoffBehavior.SnapshotAndReplace);
         }
-        if (moves) window.Cursor = Cursors.SizeWE;
         return (window, SlideTo, () => -shift.X / slot);
     }
 
