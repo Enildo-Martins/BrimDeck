@@ -118,6 +118,8 @@ In the "Default" style a session's start shows as text only, and a finished turn
 
 The play button at the right of each moment (Send an example) sends the island an example notice of that moment, to see how it looks.
 
+"Restore defaults" at the top right of the page puts the "Default" style back as described above, deletes the styles you made so that every tool uses "Default", and puts every "Island only" item back to "Notice only". Tools that are on stay on.
+
 ## Collapsed row
 
 The notch and the capsule's "Notices" part shows the agents' sessions too by default: a round icon for each active session, the tool's own program icon (its first letter when its desktop app is not installed); a tool with several sessions shows its icon once for each, at most 3 icons in all, the session that most needs you at the right. Each icon's ring shows its own session's state: turning blue while it works; yellow, with a small shake and a "!" or "?", while it waits for an approval or an answer; green with a tick once done. The words after them say what the sessions are doing: how long the only working session has run, or how many work or wait. Nothing shows without an active session. Clicking it opens the notices page.
