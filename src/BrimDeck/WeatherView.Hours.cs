@@ -48,6 +48,12 @@ internal sealed partial class WeatherView
     // What the right column's head shows for the hours: its title, the note after it, and the arrows.
     private string _hoursTitle = "", _hoursNote = "";
     private FrameworkElement? _hoursTools;
+    // The hours' head as drawn (WeatherView.Pane.cs): its title, and what gives up parts of it again when the title's width changes.
+    private (TextBlock Title, Action Refit)? _hoursHead;
+    // Writes the title, the note and the arrows' states for a start without drawing the page again (StepHours).
+    private Action<int>? _hoursStep;
+    // A settle put off while the pointer is on the arrows or "现在": it runs once the pointer leaves them.
+    private Action? _afterTools;
     // A drag of the chart: where the pointer went down, and what follows it and ends it.
     private (double X, Action<double> Follow, Action End)? _drag;
     // Moves the window to a start; true waits for a next step before the page is drawn again (the arrows, the wheel).
@@ -76,7 +82,10 @@ internal sealed partial class WeatherView
         _settleTimer.Stop(); _settleTimer.Start();
     }
 
-    private void StopSettle() { _settleTimer?.Stop(); _settle = null; }
+    private void StopSettle() { _settleTimer?.Stop(); _settle = null; _afterTools = null; }
+
+    // A step of the window shows at once in the head: its day and date, the arrows that can still move it and "现在".
+    private void StepHours(int to) => _hoursStep?.Invoke(to);
 
     // Ends a move without settling (the page hidden, another place chosen): the next Show draws the page again.
     private void DropMove()
@@ -129,35 +138,62 @@ internal sealed partial class WeatherView
         // The title: the day the window starts on, then its date. In Chinese one of 昨天 to 大后天 (the chart reaches from yesterday
         // to three days on), always followed by "12月1日 周二"; in English Yesterday, Today or Tomorrow followed by "Tue, Dec 1", and
         // further on the weekday in full followed by "Dec 3".
-        var day = start < line.Count ? line[start].Time.Date : now.Date;
-        int dayOffset = (int)(day - now.Date).TotalDays;
-        _hoursTitle = Loc.IsEnglish
-            ? dayOffset switch { -1 => "Yesterday", 0 => "Today", 1 => "Tomorrow", _ => day.ToString("dddd", CultureInfo.InvariantCulture) }
-            : dayOffset switch { -1 => "昨天", 0 => "今天", 1 => "明天", 2 => "后天", 3 => "大后天", _ => WeatherText.Weekday(day.DayOfWeek) };
-        _hoursNote = Loc.IsEnglish ? day.ToString(dayOffset is >= -1 and <= 1 ? "ddd, MMM d" : "MMM d", CultureInfo.InvariantCulture)
-            : $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}";
-        _hoursTools = null;
+        (string Title, string Note) TitleAt(int at)
+        {
+            var day = at < line.Count ? line[at].Time.Date : now.Date;
+            int dayOffset = (int)(day - now.Date).TotalDays;
+            return (Loc.IsEnglish
+                    ? dayOffset switch { -1 => "Yesterday", 0 => "Today", 1 => "Tomorrow", _ => day.ToString("dddd", CultureInfo.InvariantCulture) }
+                    : dayOffset switch { -1 => "昨天", 0 => "今天", 1 => "明天", 2 => "后天", 3 => "大后天", _ => WeatherText.Weekday(day.DayOfWeek) },
+                Loc.IsEnglish ? day.ToString(dayOffset is >= -1 and <= 1 ? "ddd, MMM d" : "MMM d", CultureInfo.InvariantCulture)
+                    : $"{day.Month}月{day.Day}日 {WeatherText.Weekday(day.DayOfWeek)}");
+        }
+        (_hoursTitle, _hoursNote) = TitleAt(start);
+        _hoursTools = null; _hoursStep = null;
         if (start >= line.Count) return Words(Loc.T("来源没有逐小时预报。", "The source gives no hourly forecast."), 12, 18, Look.Tertiary);
-        if (min < 0 || max > 0) _hoursTools = HourTools(shift, min, max, homeAt);
+        Action<int>? setTools = null;
+        if (min < 0 || max > 0) (_hoursTools, setTools) = HourTools(shift, min, max, homeAt);
+        _hoursStep = to =>
+        {
+            setTools?.Invoke(to);
+            // No head of the hours on the page (narrow and low): nothing more to write.
+            if (_hoursHead is not { } head) return;
+            var (title, note) = TitleAt(Math.Max(0, current + to));
+            head.Title.Text = title;
+            _restNote = note;
+            if (_note is not null) _note.Text = note;
+            head.Refit();
+        };
         // The current hour's temperature is the left column's, so the two agree.
         var temperatures = line.Select(item => item.Hour.Temperature).ToArray();
         if (s.Temperature is { } temperature && found >= 0) temperatures[found] = temperature;
-        // Too low for the chart (a narrow page with a warning above it): the cells. The arrows and the wheel draw them again at once.
+        // Too low for the chart (a narrow page with a warning above it): the cells. The arrows and the wheel put new cells in the
+        // row at once and write the head again; the rest of the page stays as it is.
         if (cells)
         {
-            _hourTarget = shift;
+            var holder = new Border { VerticalAlignment = VerticalAlignment.Top };
+            int at = _hourTarget = shift;
+            void Fill()
+            {
+                int from = Math.Max(0, current + at);
+                var row = Cells(s, line.Skip(from).Take(shown).ToList(), temperatures.Skip(from).Take(shown).ToArray(), nowAt - from, shown, height >= CellsHeight(true), height >= CellsHeight(false));
+                if (min < 0 || max > 0)
+                    row.MouseWheel += (_, e) => { e.Handled = true; if (WheelHours(e.Delta) is var step and not 0) _moveHours?.Invoke(at + step, false); };
+                holder.Child = row;
+            }
+            Fill();
             _moveHours = (to, _) =>
             {
                 to = Math.Clamp(to, min, max);
-                if (to == shift) { _wheelRest = 0; return; }
+                if (to == at) { _wheelRest = 0; return; }
+                // The page as drawn takes the new start, so that the next Show does not draw it all again for it.
+                bool drawn = _drawnKey == ShownKey();
+                at = _hourTarget = to;
                 _hourShift = to == homeAt ? HourDefault : to;
-                Show(force: true);
+                Fill(); StepHours(to);
+                if (drawn) _drawnKey = ShownKey();
             };
-            var window = line.Skip(start).Take(shown).ToList();
-            var row = Cells(s, window, temperatures.Skip(start).Take(shown).ToArray(), nowAt - start, shown, height >= CellsHeight(true), height >= CellsHeight(false));
-            if (min < 0 || max > 0)
-                row.MouseWheel += (_, e) => { e.Handled = true; if (WheelHours(e.Delta) is var step and not 0) _moveHours(shift + step, false); };
-            return row;
+            return holder;
         }
         var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, shown, now, width, height, min < 0 || max > 0);
         // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
@@ -168,6 +204,9 @@ internal sealed partial class WeatherView
             // A move dropped meanwhile (the page hidden, another place chosen) leaves the window where the page puts it.
             if (!_chartMoving) return;
             StopSettle();
+            // Not while the pointer is on the arrows or "现在": the page takes a few hundred milliseconds to draw and puts new
+            // buttons there, so a click meanwhile would wait or be lost. The head already shows the new start (StepHours).
+            if (_hoursTools is { IsMouseOver: true }) { _afterTools = () => SettleLater(() => Settle(to)); return; }
             _chartMoving = false; _wheelRest = 0;
             _hourShift = to == homeAt ? HourDefault : to;
             Show(force: true);
@@ -179,6 +218,7 @@ internal sealed partial class WeatherView
             if (to == target) { _wheelRest = 0; return; }
             target = _hourTarget = to;
             _chartMoving = true; StopSettle();
+            StepHours(to);
             slideTo(current + to, true, wait ? () => SettleLater(() => Settle(to)) : () => Settle(to));
         }
         _moveHours = Move;
@@ -199,6 +239,7 @@ internal sealed partial class WeatherView
                     {
                         int to = Math.Clamp((int)Math.Round(offset()) - current, min, max);
                         target = _hourTarget = to;
+                        StepHours(to);
                         slideTo(current + to, true, () => Settle(to));
                     });
                 CaptureMouse(); e.Handled = true;
@@ -245,13 +286,13 @@ internal sealed partial class WeatherView
 
     // The arrows after the title, an hour a step (a run of clicks draws the page once, after it), the one at its end faded, and
     // "现在", which slides back to the default place and is faded there: 24 high, in the switch's fill and corners, level with it. The arrows' tips open above them, off the icons.
-    private FrameworkElement HourTools(int shift, int min, int max, int home)
+    // Set gives them the states of another start, as a step does before the page is drawn again.
+    private (FrameworkElement Tools, Action<int> Set) HourTools(int shift, int min, int max, int home)
     {
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
+        // Transparent: the pointer between the buttons, or on a disabled one, is still on the tools.
+        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0), Background = Brushes.Transparent };
         var earlier = IconButton(BackIcon, Loc.T("向前 1 小时", "1 hour earlier"), () => _moveHours?.Invoke(_hourTarget - 1, true));
-        earlier.IsEnabled = shift > min;
         var later = IconButton(NextIcon, Loc.T("向后 1 小时", "1 hour later"), () => _moveHours?.Invoke(_hourTarget + 1, true));
-        later.IsEnabled = shift < max;
         foreach (var button in new[] { earlier, later })
         {
             ToolTipService.SetPlacement(button, PlacementMode.Top);
@@ -260,7 +301,7 @@ internal sealed partial class WeatherView
         }
         // As the switch's segments that are not chosen: the words in the second color, the first under the pointer, over the
         // switch's own see-through fill; the chosen segment's fill while pressed. At the default place it is faded and still.
-        bool away = shift != home;
+        bool away = false;
         var words = Text(Loc.T("现在", "Now"), 12, Look.Secondary);
         words.HorizontalAlignment = HorizontalAlignment.Center;
         var face = new Border { Height = 24, CornerRadius = new CornerRadius(Look.Corner(8)), Padding = new Thickness(10, 0, 10, 0), Background = UI.Brush(Look.Hex("switchFill")), Child = words };
@@ -272,10 +313,20 @@ internal sealed partial class WeatherView
         });
         back.Margin = new Thickness(6, 0, 0, 0);
         back.VerticalAlignment = VerticalAlignment.Center;
-        back.IsEnabled = away;
-        if (!away) back.Opacity = .4;
         tools.Children.Add(back);
-        return tools;
+        void Set(int at)
+        {
+            earlier.IsEnabled = at > min;
+            later.IsEnabled = at < max;
+            away = at != home;
+            back.IsEnabled = away;
+            back.Opacity = away ? 1 : .4;
+            if (!away) { face.Background = UI.Brush(Look.Hex("switchFill")); words.Text.Foreground = UI.Brush(Look.Secondary); }
+        }
+        Set(shift);
+        // The pointer has left the arrows and "现在": a settle put off meanwhile runs now.
+        tools.MouseLeave += (_, _) => { var then = _afterTools; _afterTools = null; then?.Invoke(); };
+        return (tools, Set);
     }
 
     // ---- Cells ----

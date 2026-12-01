@@ -288,7 +288,7 @@ internal sealed partial class WeatherView : Grid
         string key = ShownKey();
         if (!force && key == _drawnKey) return;
         _drawnKey = key;
-        _hover = null; MoveNow = null;
+        _hover = null; MoveNow = null; _hoursHead = null; _hoursStep = null;
         Inks = new WeatherInks(Look);
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
         try

@@ -55,13 +55,14 @@ internal sealed partial class WeatherView
                 title = _hoursTitle; note = _hoursNote;
                 break;
         }
-        grid.Children.Add(Head(title, note, pane == WeatherPane.Hours ? _hoursTools : null));
+        grid.Children.Add(Head(title, note, pane == WeatherPane.Hours ? _hoursTools : null, hours: pane == WeatherPane.Hours));
         content.Margin = new Thickness(content.Margin.Left, pane == WeatherPane.Hours && Short ? 8 : 10, content.Margin.Right, 0);
         Grid.SetRow(content, 1); grid.Children.Add(content);
         return grid;
     }
 
-    private FrameworkElement Head(string title, string note, FrameworkElement? tools = null)
+    // hours: the hours' head, whose title and note a step of the window writes again in place (_hoursHead).
+    private FrameworkElement Head(string title, string note, FrameworkElement? tools = null, bool hours = false)
     {
         var head = new Grid { Height = HeadHeight };
         head.ColumnDefinitions.Add(new ColumnDefinition());
@@ -90,21 +91,23 @@ internal sealed partial class WeatherView
             givenUp.Add(parts[^1]);
             givenUp.AddRange(parts.Take(parts.Count - 1));
         }
-        head.SizeChanged += (_, e) =>
+        void Refit(double width)
         {
             foreach (var part in givenUp) part.Visibility = Visibility.Visible;
             switches.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             bool Fits()
             {
                 words.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-                return words.DesiredSize.Width + 8 + switches.DesiredSize.Width <= e.NewSize.Width;
+                return words.DesiredSize.Width + 8 + switches.DesiredSize.Width <= width;
             }
             foreach (var part in givenUp)
             {
                 if (Fits()) break;
                 part.Visibility = Visibility.Collapsed;
             }
-        };
+        }
+        head.SizeChanged += (_, e) => Refit(e.NewSize.Width);
+        if (hours) _hoursHead = (titled.Text, () => { if (head.IsLoaded) Refit(head.ActualWidth); });
         return head;
     }
 
