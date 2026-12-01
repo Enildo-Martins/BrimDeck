@@ -97,6 +97,47 @@ internal static class MusicVisuals
         }
         catch (Exception) { return UI.Brush(Look.Hex("equalizer")); }
     }
+    // The cover's colours spread into a smooth 128-pixel field for the blurred-cover backdrop (MusicWashField): the cover is
+    // averaged into a few cells, which are blurred into each other. A few milliseconds; null when the cover cannot be read.
+    internal static BitmapSource? CoverField(BitmapSource cover)
+    {
+        const int size = 128;
+        const double radius = 32;
+        try
+        {
+            // A copy about 64 pixels across is plenty to average from, whatever the cover's size.
+            double scale = 64.0 / Math.Max(1, Math.Min(cover.PixelWidth, cover.PixelHeight));
+            BitmapSource small = scale < 1 ? new TransformedBitmap(cover, new ScaleTransform(scale, scale)) : cover;
+            var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
+            int w = bgra.PixelWidth, h = bgra.PixelHeight, stride = w * 4;
+            var pixels = new byte[stride * h];
+            bgra.CopyPixels(pixels, stride, 0);
+            const int grid = MusicWashField.Grid, padded = grid + 2;
+            var cells = BitmapSource.Create(padded, padded, 96, 96, PixelFormats.Bgra32, null,
+                MusicWashField.Padded(MusicWashField.Cells(pixels, w, h, stride)), padded * 4);
+            // The padded cells are drawn one cell larger on every side, so the visible square shows exactly the grid.
+            double cell = size / (double)grid;
+            var image = new Image
+            {
+                Source = cells, Width = size + 2 * cell, Height = size + 2 * cell, Stretch = Stretch.Fill, Margin = new Thickness(-cell),
+                Effect = new System.Windows.Media.Effects.BlurEffect
+                {
+                    Radius = radius,
+                    KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
+                    RenderingBias = System.Windows.Media.Effects.RenderingBias.Quality,
+                },
+            };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            var host = new Grid { Width = size, Height = size, ClipToBounds = true };
+            host.Children.Add(image);
+            host.Measure(new Size(size, size)); host.Arrange(new Rect(0, 0, size, size));
+            var field = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            field.Render(host);
+            field.Freeze();
+            return field;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
     // Soft radial tint of the cover's glow. Expanded keeps a left-weighted wash; collapsed fills the notch/capsule.
     internal static Brush CoverGlow(Color glow, bool dark, bool compact = false)
     {
