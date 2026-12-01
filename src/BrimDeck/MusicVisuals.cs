@@ -97,6 +97,47 @@ internal static class MusicVisuals
         }
         catch (Exception) { return UI.Brush(Look.Hex("equalizer")); }
     }
+    // The cover's colours spread into a smooth 128-pixel field for the blurred-cover backdrop (MusicWashField): the cover is
+    // averaged into a few cells, which are blurred into each other. A few milliseconds; null when the cover cannot be read.
+    internal static BitmapSource? CoverField(BitmapSource cover)
+    {
+        const int size = 128;
+        const double radius = 32;
+        try
+        {
+            // A copy about 64 pixels across is plenty to average from, whatever the cover's size.
+            double scale = 64.0 / Math.Max(1, Math.Min(cover.PixelWidth, cover.PixelHeight));
+            BitmapSource small = scale < 1 ? new TransformedBitmap(cover, new ScaleTransform(scale, scale)) : cover;
+            var bgra = new FormatConvertedBitmap(small, PixelFormats.Bgra32, null, 0);
+            int w = bgra.PixelWidth, h = bgra.PixelHeight, stride = w * 4;
+            var pixels = new byte[stride * h];
+            bgra.CopyPixels(pixels, stride, 0);
+            const int grid = MusicWashField.Grid, padded = grid + 2;
+            var cells = BitmapSource.Create(padded, padded, 96, 96, PixelFormats.Bgra32, null,
+                MusicWashField.Padded(MusicWashField.Cells(pixels, w, h, stride)), padded * 4);
+            // The padded cells are drawn one cell larger on every side, so the visible square shows exactly the grid.
+            double cell = size / (double)grid;
+            var image = new Image
+            {
+                Source = cells, Width = size + 2 * cell, Height = size + 2 * cell, Stretch = Stretch.Fill, Margin = new Thickness(-cell),
+                Effect = new System.Windows.Media.Effects.BlurEffect
+                {
+                    Radius = radius,
+                    KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
+                    RenderingBias = System.Windows.Media.Effects.RenderingBias.Quality,
+                },
+            };
+            RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.NearestNeighbor);
+            var host = new Grid { Width = size, Height = size, ClipToBounds = true };
+            host.Children.Add(image);
+            host.Measure(new Size(size, size)); host.Arrange(new Rect(0, 0, size, size));
+            var field = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+            field.Render(host);
+            field.Freeze();
+            return field;
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { return null; }
+    }
     // Soft radial tint of the cover's glow. Expanded keeps a left-weighted wash; collapsed fills the notch/capsule.
     internal static Brush CoverGlow(Color glow, bool dark, bool compact = false)
     {
@@ -339,17 +380,37 @@ internal sealed class MusicMarquee : FrameworkElement
     // The open page's current lyric may wrap (2–3 rows) instead of scrolling; karaoke still sweeps each character.
     public bool Wrap { get; init; }
     public int WrapLines { get; init; } = 2;
+    // How much of the width each wrapped row leaves free at its right, from the first row: the row beside the equalizer at the
+    // top right of the column layout keeps clear of it, and the rows under it have the whole width.
+    private double[]? _rowInsets;
+    public double[]? RowInsets
+    {
+        get => _rowInsets;
+        set
+        {
+            if (_rowInsets is null ? value is null : value is not null && _rowInsets.SequenceEqual(value)) return;
+            _rowInsets = value; ResetText();
+        }
+    }
+    // The width the text was wrapped at (Format), so it is wrapped again only at another width, and the width the draw under way
+    // has: the drawing child renders during this element's arrange, before this element's own width is set, so the first draw
+    // of a new line wrapped it at no width at all and the line ran on in one row past the window.
+    private double _wrapWidth = -1, _drawWidth;
+    private void WrapAt(FormattedText text, double width)
+    {
+        text.MaxTextWidth = width;
+        text.MaxLineCount = Math.Max(1, WrapLines);
+        text.Trimming = TextTrimming.WordEllipsis;
+        if (_rowInsets is { Length: > 0 } insets && insets.Any(inset => inset > 0))
+            text.SetMaxTextWidths([.. Enumerable.Range(0, Math.Max(1, WrapLines)).Select(row => Math.Max(1, width - insets[Math.Min(row, insets.Length - 1)]))]);
+    }
     // How tall the wrapped line is at `width` (capped by WrapLines), so the lyrics host can sit tight above the next line.
     public double MeasureWrapHeight(double width)
     {
         if (!Wrap || width <= 0 || Text.Length == 0) return 0;
         var text = new FormattedText(Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            _typeface, FontSize, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
-        {
-            MaxTextWidth = width,
-            MaxLineCount = Math.Max(1, WrapLines),
-            Trimming = TextTrimming.WordEllipsis,
-        };
+            _typeface, FontSize, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        WrapAt(text, width);
         return text.Height;
     }
     // Without a color of its own, the primary text color of the panel it is drawn in.
@@ -631,10 +692,10 @@ internal sealed class MusicMarquee : FrameworkElement
             _typeface, FontSize, _ink ?? Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         if (Wrap)
         {
-            double width = ActualWidth > 0 ? ActualWidth : RenderSize.Width;
-            if (width > 0) text.MaxTextWidth = width;
-            text.MaxLineCount = Math.Max(1, WrapLines);
-            text.Trimming = TextTrimming.WordEllipsis;
+            double width = _drawWidth > 0 ? _drawWidth : ActualWidth > 0 ? ActualWidth : RenderSize.Width;
+            if (width > 0) WrapAt(text, width);
+            else { text.MaxLineCount = Math.Max(1, WrapLines); text.Trimming = TextTrimming.WordEllipsis; }
+            _wrapWidth = width > 0 ? width : -1;
             text.TextAlignment = CenterWhenFits ? TextAlignment.Center : TextAlignment.Left;
         }
         if (Tail.Length > 0)
@@ -781,7 +842,8 @@ internal sealed class MusicMarquee : FrameworkElement
     private void Draw(DrawingContext dc, Size size)
     {
         if (size.Width <= 0) return;
-        if (Wrap && (_formatted is null || Math.Abs((_formatted.MaxTextWidth > 0 ? _formatted.MaxTextWidth : -1) - size.Width) > .5))
+        _drawWidth = size.Width;
+        if (Wrap && (_formatted is null || Math.Abs(_wrapWidth - size.Width) > .5))
             _formatted = null;
         var text = Formatted;
         double scale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
@@ -825,9 +887,11 @@ internal sealed class MusicMarquee : FrameworkElement
         dc.PushTransform(_shift);
         double x = Wrap || overflow > 0 || !CenterWhenFits ? 0 : Snap((size.Width - text.Width) / 2);
         ApplyKaraoke(text, x);
-        // Wrapped lyrics sit at the top so the next line can sit tight underneath; other marquees stay vertically centred, or
-        // on the row's baseline when one is given.
-        double y = Wrap ? 0 : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
+        // Wrapped lyrics are as tall as their rows (MeasureWrapHeight), so the next line sits tight underneath; a single row is
+        // shorter than the line it stands in and is centred in it, as the lines around it are, so it keeps the same gap above
+        // and below. Other marquees stay vertically centred, or on the row's baseline when one is given.
+        double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2))
+            : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
         dc.DrawText(text, new Point(x, y));
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));

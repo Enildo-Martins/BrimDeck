@@ -103,7 +103,7 @@ public sealed partial class SettingsWindow
                 Loc.T("拖动只改变歌名或歌词的位置。封面始终在最左侧。", "Dragging moves only the title or lyric. The cover stays at the left.")),
             CompactPart.Transfer => (Loc.T("文件中转", "File transfer"), style == CompactStyle.Notch ? S.NotchTransfer : S.CapsuleTransfer,
                 Loc.T("显示文件中转里的文件数量，没有文件时不显示。单击直接展开到剪贴板与文件中转页。", "Shows how many files the file transfer holds, and nothing while it is empty. Clicking it opens the clipboard and file transfer page.")),
-            CompactPart.Weather => (Loc.T("当前天气", "Current weather"), S.ShowsWeather(style), null),
+            CompactPart.Weather => (Loc.T("天气", "Weather"), S.ShowsWeather(style), null),
             CompactPart.Devices => (Loc.T("设备电量", "Device batteries"), S.ShowsDevices(style), null),
             CompactPart.Notices => (Loc.T("通知", "Notices"), style == CompactStyle.Notch ? S.NotchNotices : S.CapsuleNotices, null),
             CompactPart.Agenda => (Loc.T("计划", "Planner"), style == CompactStyle.Notch ? S.NotchAgenda : S.CapsuleAgenda, null),
@@ -295,8 +295,6 @@ public sealed partial class SettingsWindow
             MusicChoice(Loc.T("背景", "Backdrop"), S.MusicCompactBackdrop,
                 [(MusicBackdrop.None, Loc.T("无", "None")), (MusicBackdrop.Cover, Loc.T("模糊封面", "Blurred cover")), (MusicBackdrop.Glow, Loc.T("封面色晕", "Cover glow"))],
                 v => Change(s => s.MusicCompactBackdrop = v),
-                help: Loc.T("收起播放音乐时：无则只用主题表面；模糊封面用当前封面的模糊图；封面色晕用从封面取的淡色。",
-                    "While collapsed and music is playing: None keeps the plain surface; Blurred cover uses a soft copy of the artwork; Cover glow uses a tint taken from it."),
                 width: 320, group: nameof(DeckSettings.MusicCompactBackdrop))]);
         SectionTitle(Loc.T("展开时", "When expanded"));
         var lyricColor = Row(Loc.T("当前歌词颜色", "Current lyric color"), ColorSwatches("MusicLyricColor", Loc.T("当前歌词颜色 ", "Current lyric color "),
@@ -310,8 +308,6 @@ public sealed partial class SettingsWindow
             MusicChoice(Loc.T("背景", "Backdrop"), S.MusicBackdrop,
                 [(MusicBackdrop.None, Loc.T("无", "None")), (MusicBackdrop.Cover, Loc.T("模糊封面", "Blurred cover")), (MusicBackdrop.Glow, Loc.T("封面色晕", "Cover glow"))],
                 v => Change(s => s.MusicBackdrop = v),
-                help: Loc.T("展开音乐页时：无则与其他页面一样只用主题表面；模糊封面用当前封面的模糊图；封面色晕用从封面取的淡色。",
-                    "On the expanded music page: None keeps the same plain surface as other pages; Blurred cover uses a soft copy of the artwork; Cover glow uses a tint taken from it."),
                 enabled: S.MusicPage, width: 320, group: nameof(DeckSettings.MusicBackdrop)),
         };
         if (PageLayoutCards() is { } layout) rows.Add(layout);
@@ -481,7 +477,7 @@ public sealed partial class SettingsWindow
         async Task Switch(bool on)
         {
             if (quiet) return;
-            if (on && new KugouControlWindow(S.Theme) { Owner = this }.ShowDialog() != true) { Set(false); return; }
+            if (on && new KugouControlWindow(S.Theme) { Owner = this }.ShowModal() != true) { Set(false); return; }
             busy = true; failure = null; Update();
             try
             {
@@ -552,7 +548,7 @@ public sealed partial class SettingsWindow
         async Task Switch(bool on)
         {
             if (quiet) return;
-            if (on && new NeteaseFileControlWindow(S.Theme) { Owner = this }.ShowDialog() != true) { Set(false); return; }
+            if (on && new NeteaseFileControlWindow(S.Theme) { Owner = this }.ShowModal() != true) { Set(false); return; }
             busy = true; failure = null; Update();
             try
             {
@@ -608,7 +604,7 @@ public sealed partial class SettingsWindow
     // Switching it on is confirmed with the explanation of the debugging port; declining rebuilds the page with the switch off.
     private void NeteaseAutoFullControl(bool on)
     {
-        if (on && new NeteaseControlWindow(S.Theme, NeteaseControlAction.Auto) { Owner = this }.ShowDialog() != true)
+        if (on && new NeteaseControlWindow(S.Theme, NeteaseControlAction.Auto) { Owner = this }.ShowModal() != true)
         {
             Dispatcher.BeginInvoke(() => ShowPage(_page)); return;
         }
@@ -633,7 +629,7 @@ public sealed partial class SettingsWindow
     // Where a track change's title shows, offered while it shows at all: the whole island, or the music part's place only.
     private FrameworkElement[] TrackNoticePlace() => !S.MusicTrackNotice ? [] :
     [
-        MusicChoice(Loc.T("歌名显示位置", "Title shows in"), S.MusicTrackNoticeInPart, [(false, Loc.T("整个岛", "Whole island")), (true, Loc.T("音乐区域", "Music area"))],
+        MusicChoice(Loc.T("切歌提示位置", "Track change shows in"), S.MusicTrackNoticeInPart, [(false, Loc.T("整个岛", "Whole island")), (true, Loc.T("音乐区域", "Music area"))],
             v => Change(s => s.MusicTrackNoticeInPart = v),
             help: Loc.T("选择“音乐区域”时，歌名和歌手在音乐区域的文字位置显示几秒，代替歌词，之后恢复。“中间文字”为“无”时仍显示在整个岛上。",
                 "With Music area, the title and artist show for a few seconds where the music part's words are, in place of the lyric, which then comes back. With Middle text set to None, they still show across the whole island."), width: 200)

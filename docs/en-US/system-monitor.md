@@ -10,7 +10,7 @@ Every reading is read and shown only on this PC, never saved or sent. Unless sta
 | --- | --- | --- | --- |
 | CPU, memory, download, upload | Shown | When expanded › What the page shows | The CPU also shows the usage of each core |
 | GPU | Shown | When expanded › What the page shows | With more than one graphics card, choose which one shows |
-| Busiest apps | Shown | When expanded › What the page shows › Process list | Sorted by CPU or memory; click an app for its details |
+| Busiest apps | Shown | When expanded › What the page shows › Process list | Sorted by CPU, memory or GPU; click an app for its details |
 | Drives | Shown | When expanded › What the page shows › Drives | Internal drives only |
 | System power and this PC's battery | Shown | When expanded › What the page shows › Power and battery | PCs without a battery show no battery |
 | Temperatures | Hidden | When expanded › What the page shows › Temperatures | CPU, GPU and solid-state drives |
@@ -41,6 +41,10 @@ Each mode keeps its own settings, and the grid is saved in the profile. A discon
 - CPU usage is worked out from the time the processor is busy (including WSL2 and virtual machines when Hyper-V is on), as Task Manager does from Windows 11 24H2.
 - With more than one graphics card, the discrete one shows by default. Click the large GPU reading on the page to show the next card, or choose one under General › GPU.
 - GPU usage comes from the graphics driver by default (NVIDIA, AMD, Intel), which matches nvidia-smi and HWiNFO; where the driver gives no reading, it is worked out as Task Manager does. If the driver's reading is wrong, choose Windows under Sources › GPU usage.
+- In the process list, each process's GPU is the same as in the GPU column of Task Manager's Processes tab: its busiest engine across all graphics cards.
+- For an app with several processes, their use of each engine is added up first, and the busiest engine is taken then. Task Manager's group row takes only its highest process, so when several processes use the same engine at once, the figure here is higher than Task Manager's. The list here also puts every process of one program in one row, while Task Manager groups a program only with the processes it started.
+- A process's GPU reading always comes from Windows, whatever the GPU usage source, so it may not match the GPU usage on the page.
+- A wide process list shows CPU, memory and GPU in each row, each column under its sort button; a narrow one shows only the figure it is sorted by. When the list opens, GPU shows "—" until a following update brings the figure. PCs that cannot read a process's GPU show neither the GPU column nor the GPU sort.
 
 ## Core display: columns and dot matrix
 

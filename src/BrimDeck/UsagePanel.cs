@@ -116,12 +116,11 @@ public partial class MainWindow
         return filters[(days, start)] = snapshot.Entries.Where(x => x.Time.LocalDateTime >= start).ToList();
     }
 
-    // The cheap part of a render: clock, gear tooltip and the synchronization and weather buttons. Run on every expansion.
+    // The cheap part of a render: clock, gear tooltip and the synchronization button. Run on every expansion.
     internal void RefreshStatus()
     {
         RenderSyncButton();
         RenderPageSwitch();
-        RenderWeatherChrome();
         ClockLabel.Text = DateTime.Now.ToString("HH:mm");
         // The gear shows a tooltip only while it carries the update notice.
         var updates = _app.Updates;

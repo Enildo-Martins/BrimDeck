@@ -224,27 +224,28 @@ public static class GpuEngines
 }
 
 // A process folded into an app's entry. CpuPercent is percent of one core, like ProcessSample's; GpuPercent is that process's
-// busiest graphics engine, as Task Manager's GPU column.
-public sealed record ProcessMember(string Name, double CpuPercent, ulong MemoryBytes, double GpuPercent = 0);
+// busiest graphics engine, as Task Manager's GPU column, null when it is not read.
+public sealed record ProcessMember(string Name, double CpuPercent, ulong MemoryBytes, double? GpuPercent = null);
 
 public enum ProcessSort { Cpu, Memory, Gpu }
 
 // A row of the process list: one process, or an app with its other processes folded in.
 // CpuPercent is percent of one core as it is measured (250 is two and a half cores); the page shows it as a share of the
 // whole machine (MonitorFormat.ProcessShare), so an app never passes 100 %. MemoryBytes is the private working set, the
-// figure Task Manager shows. GpuPercent is the busiest graphics engine for the process (0..100+), as Task Manager's GPU
-// column; the page shows it as a percent (MonitorFormat.ProcessGpu). AppKey identifies the executable an entry folds by;
-// null keeps the process on its own.
+// figure Task Manager shows. GpuPercent is the busiest graphics engine for the process (0..100), as Task Manager's GPU
+// column, and for an app the busiest engine with all its processes' shares of it summed (GpuProcessUsage); null while the
+// engines are not read, which the page shows as "—" (MonitorFormat.ProcessGpu). AppKey identifies the executable an entry folds
+// by; null keeps the process on its own.
 public sealed record ProcessSample(int Pid, string Name, double CpuPercent, ulong MemoryBytes, string? AppKey = null, string? Path = null)
 {
-    public double GpuPercent { get; init; }
+    public double? GpuPercent { get; init; }
     public IReadOnlyList<ProcessMember> Members { get; init; } = [];
     // Stable while the entry stays in the list: the app, or the process.
     public string Id => AppKey ?? "pid " + Pid;
 
     // The list with every app's processes folded into one entry that carries their sums and the app's name, ranked by sort.
-    // Only what is in the list is summed.
-    public static IReadOnlyList<ProcessSample> Folded(IEnumerable<ProcessSample> list, ProcessSort sort)
+    // Only what is in the list is summed. An app's GPU comes from gpu, per engine (GpuProcessUsage); null without it.
+    public static IReadOnlyList<ProcessSample> Folded(IEnumerable<ProcessSample> list, ProcessSort sort, GpuProcessUsage? gpu = null)
     {
         var order = new List<string>();
         var groups = new Dictionary<string, List<ProcessSample>>(StringComparer.OrdinalIgnoreCase);
@@ -256,7 +257,7 @@ public sealed record ProcessSample(int Pid, string Name, double CpuPercent, ulon
         int Heavier(ProcessSample first, ProcessSample second) => sort switch
         {
             ProcessSort.Cpu when first.CpuPercent != second.CpuPercent => second.CpuPercent.CompareTo(first.CpuPercent),
-            ProcessSort.Gpu when first.GpuPercent != second.GpuPercent => second.GpuPercent.CompareTo(first.GpuPercent),
+            ProcessSort.Gpu when (first.GpuPercent ?? 0) != (second.GpuPercent ?? 0) => (second.GpuPercent ?? 0).CompareTo(first.GpuPercent ?? 0),
             ProcessSort.Memory when first.MemoryBytes != second.MemoryBytes => second.MemoryBytes.CompareTo(first.MemoryBytes),
             ProcessSort.Cpu => second.MemoryBytes.CompareTo(first.MemoryBytes),
             ProcessSort.Gpu => second.CpuPercent.CompareTo(first.CpuPercent),
@@ -271,7 +272,7 @@ public sealed record ProcessSample(int Pid, string Name, double CpuPercent, ulon
             return head with
             {
                 CpuPercent = group.Sum(sample => sample.CpuPercent), MemoryBytes = (ulong)group.Sum(sample => (decimal)sample.MemoryBytes),
-                GpuPercent = group.Sum(sample => sample.GpuPercent),
+                GpuPercent = gpu?.Of(group.Select(sample => sample.Pid)),
                 Members = group.Select(sample => new ProcessMember(sample.Name, sample.CpuPercent, sample.MemoryBytes, sample.GpuPercent)).ToList()
             };
         }).ToList();
@@ -280,9 +281,16 @@ public sealed record ProcessSample(int Pid, string Name, double CpuPercent, ulon
     }
 }
 
-// Top is ranked by processor use, ByMemory by memory, ByGpu by graphics use, each folded.
+// Top is ranked by processor use, ByMemory by memory, ByGpu by graphics use, each folded. GpuReadable is false once it is known
+// that this machine gives no process's GPU (no performance counters, or no engine counter): the page then leaves the GPU sort
+// and figures out and ranks a GPU sort chosen before by processor use (Shown).
 public sealed record ProcessList(IReadOnlyList<ProcessSample> Top, IReadOnlyList<ProcessSample> ByMemory, IReadOnlyList<ProcessSample> ByGpu)
 {
+    public bool GpuReadable { get; init; } = true;
+
+    // The sort the page shows: the chosen one, or processor use for a GPU sort that cannot be read.
+    public ProcessSort Shown(ProcessSort sort) => sort == ProcessSort.Gpu && !GpuReadable ? ProcessSort.Cpu : sort;
+
     public IReadOnlyList<ProcessSample> Ranked(ProcessSort sort) => sort switch
     {
         ProcessSort.Memory => ByMemory,

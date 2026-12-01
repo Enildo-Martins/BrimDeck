@@ -248,7 +248,10 @@ public partial class App : Application
     }
     public void OpenSettings() => ShowSettings(false);
     // The clipboard page's menus open the settings at its own pages (SettingsWindow.ClipboardSettingsPage, TransferSettingsPage).
-    internal void OpenSettingsPage(int page) { ShowSettings(false); _settingsWindow?.ShowPage(page); }
+    // A window open over the settings (adding a city) is brought forward with them, and the page under it is left as it is.
+    internal void OpenSettingsPage(int page) { ShowSettings(false); if (_settingsWindow?.FrontDialog() != true) _settingsWindow?.ShowPage(page); }
+    // The weather settings with the window for adding a city open (the weather page's "选择城市").
+    internal void OpenWeatherAddCity() { OpenSettingsPage(SettingsWindow.WeatherSettingsPage); _settingsWindow?.OpenWeatherAddCity(); }
     // Starting BrimDeck while it runs shows the hidden panels as well as the settings, so the panels come back even without
     // the tray icon.
     private void ShowFromRelaunch()
@@ -292,6 +295,7 @@ public partial class App : Application
         }
         if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
+        _settingsWindow.FrontDialog();
         _ = notes ? _settingsWindow.ShowReleaseNotesAsync() : update ? _settingsWindow.ShowUpdateNoticeAsync() : _settingsWindow.CheckUpdatesOnOpenAsync();
     }
     public void UpdateSettings(DeckSettings settings)
@@ -569,11 +573,12 @@ public partial class App : Application
         // The settings page is not read for with the display off, as a panel is not (its own demand drops then).
         var demand = _devicePages.Count + _deviceStrips.Count > 0 || _deviceSettings && !DisplayPower.Off ? DeviceDemand.Watch : DeviceDemand.None;
         if (Exiting || Devices is null && demand == DeviceDemand.None) return;
-        if (Devices is null) { Devices = new DeviceBatteries(Dispatcher); Devices.UsePlan(MemoryPlan); Devices.Changed += DeviceBatteriesChanged; }
+        if (Devices is null) { Devices = new DeviceBatteries(Dispatcher); Devices.UsePlan(MemoryPlan); Devices.Changed += DeviceBatteriesChanged; _deviceNotices = new DeviceNotices(this); }
         Devices.SetDemand(demand);
     }
     // The settings' devices page lists what is connected, so it reads the devices while it is open.
     private bool _deviceSettings;
+    private DeviceNotices? _deviceNotices;
     internal void WatchDevicesForSettings(bool open) { _deviceSettings = open; UpdateDeviceDemand(); }
     private void DeviceBatteriesChanged()
     {
@@ -589,6 +594,7 @@ public partial class App : Application
             DevicePace.Observe(paceDevices.Showing, DateTimeOffset.UtcNow);
             if (DevicePace.Dirty) ThreadPool.QueueUserWorkItem(_ => DeviceBatteryPaceStore.Save(DevicePace));
         }
+        if (Devices is { } read) _deviceNotices?.Observe(read);
         DevicesChanged?.Invoke();
     }
     // Clear readings in the settings: the only way the kept readings go, for every profile at once.
@@ -652,8 +658,8 @@ public partial class App : Application
             (shown & CompactMonitorItems.Charge) != 0,
             // The frame rate for a row that shows it, or an open page with room for its line.
             (shown & CompactMonitorItems.Frames) != 0 || Page(ExpandedDemand.Frames) && (_presentingMonitor.Any(deck => deck.PageShowsFrames) || _pageExtras && _pageFrames),
-            // The graphics adapters for the page and the row's GPU reading (the power asks for them itself); also while the process
-            // list is shown, so its GPU column and sort have the engine counters.
+            // The graphics adapters for the page and the row's GPU reading (the power asks for them itself); also for the process list,
+            // whose rows show each app's GPU.
             Page(ExpandedDemand.Gpu) || (shown & CompactMonitorItems.Gpu) != 0 || Page(ExpandedDemand.Processes));
     }
     // The page reads the machine's power only where there may be something to read: not once the sampler knows there is neither a power

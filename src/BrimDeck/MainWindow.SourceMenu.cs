@@ -23,6 +23,14 @@ public partial class MainWindow
 
     private void ResizeSourceMenu(Button anchor, ContextMenu menu)
     {
+        // The weather page's city menu lays out its own rows (WeatherView.Menu.cs): it opens below the place, from its left edge.
+        if (menu.Tag is "weather")
+        {
+            double below = anchor.TranslatePoint(new Point(0, anchor.ActualHeight), ExpandedContent).Y;
+            menu.MaxHeight = Math.Max(60, ContentCanvas.Height - below - menu.VerticalOffset - 8);
+            menu.HorizontalOffset = 0;
+            return;
+        }
         var compact = MusicSizes.For(PanelSize.Compact);
         var standard = MusicSizes.For(PanelSize.Standard);
         var spacious = MusicSizes.For(PanelSize.Spacious);
@@ -37,7 +45,7 @@ public partial class MainWindow
         double maxWidth = Math.Min(172 + 28 * Math.Min(1, widthStep) + 32 * Math.Max(0, widthStep - 1), Math.Max(120, ContentCanvas.Width - 40));
         menu.Padding = new Thickness(2 + Math.Min(1, density));
         double anchorBottom = anchor.TranslatePoint(new Point(0, anchor.ActualHeight), ExpandedContent).Y;
-        menu.MaxHeight = Math.Clamp(ContentCanvas.Height - anchorBottom - menu.VerticalOffset / _scale - 8, 18 + 2 * density + 2 * menu.Padding.Top + 2, 400);
+        menu.MaxHeight = Math.Clamp(ContentCanvas.Height - anchorBottom - menu.VerticalOffset - 8, 18 + 2 * density + 2 * menu.Padding.Top + 2, 400);
         foreach (var separator in menu.Items.OfType<Separator>())
             separator.Margin = new Thickness(4 + density, 2 + density, 6 + density, 2 + density);
         foreach (var item in menu.Items.OfType<MenuItem>())
@@ -51,8 +59,9 @@ public partial class MainWindow
         }
         menu.Width = maxWidth;
         // Right edge under the button's. When Windows drops menus to the left (SystemParameters.MenuDropAlignment, the
-        // right-handed pen setting) WPF already hangs a Bottom pop-up from the button's right edge. The menu is drawn at _scale.
-        menu.HorizontalOffset = SystemParameters.MenuDropAlignment ? 0 : (anchor.ActualWidth - menu.Width) * _scale;
+        // right-handed pen setting) WPF already hangs a Bottom pop-up from the button's right edge.
+        // 以按钮为目标的偏移量按按钮自己的坐标计算，WPF 换算到屏幕时已经乘上面板的缩放，这里不再乘 _scale。
+        menu.HorizontalOffset = SystemParameters.MenuDropAlignment ? 0 : anchor.ActualWidth - menu.Width;
     }
 
     private void TickSourceMenu()
@@ -81,7 +90,8 @@ public partial class MainWindow
         _toolbarMenu = menu; _toolbarMenuAnchor = anchor;
         anchor.ContextMenu = menu; menu.PlacementTarget = anchor; menu.Placement = PlacementMode.Bottom;
         // A pop-up is not part of the panel's visual tree, so it takes the panel's scale itself.
-        UI.Scale(menu, _scale); menu.VerticalOffset = 6 * _scale; ResizeSourceMenu(anchor, menu); menu.IsOpen = true;
+        // 偏移量不乘 _scale：它按按钮的坐标计算，WPF 换算到屏幕时会连同面板的缩放一起换算。
+        UI.Scale(menu, _scale); menu.VerticalOffset = 6; ResizeSourceMenu(anchor, menu); menu.IsOpen = true;
     }
 
     private void WatchMenu(Button anchor, ContextMenu menu)

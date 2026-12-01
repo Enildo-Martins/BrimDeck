@@ -35,7 +35,10 @@ try
         && !Geo.InMainland(new City("台北 · 台湾 · 中国", 25.03, 121.56) { TimeZoneId = "Asia/Taipei" }));
     ClipboardSyncTests.Run(Check);
     await WeatherCacheTests.Run(Check);
+    WeatherPageTests.Run(Check);
+    await PlaceSearchTests.Run(Check);
     await PiUsageTests.Run(root, Check);
+    await HermesUsageTests.Run(root, Check);
     await CodeAgentUsageTests.Run(root, Check);
     await CommandCodeUsageTests.Run(root, Check);
     await WorkBuddyUsageTests.Run(root, Check);
@@ -93,6 +96,7 @@ try
     NoticeGlyphTests.Run(Check);
     AntigravityUsageTests.Run(root, Check);
     await MusicTests.Run(Check);
+    MusicWashFieldTests.Run(Check);
     await NeteaseSongDetailsTests.Run(Check);
     await AppleMusicLyricsTests.Run(root, Check);
     await QueMusicLyricsTests.Run(root, Check);
@@ -108,6 +112,7 @@ try
     RingLetterTests.Run(root, Check);
     QuotaRingTests.Run(root, Check);
     QuotaCountTextTests.Run(Check);
+    NoticeGlowTests.Run(Check);
     PanelThemeTests.Run(root, Check);
     DaylightTests.Run(root, Check);
     PanelThemeEditorTests.Run(root, Check);
@@ -138,6 +143,7 @@ try
     MonitorStartupTests.Run(Check);
     StripAdmissionTests.Run(Check);
     DevicesTests.Run(Check);
+    DeviceArrivalsTests.Run(Check);
     PhoneLinkCardTests.Run(Check);
     PhoneLinkMergeTests.Run(Check);
     EncoDeckBatteryTests.Run(Check);
@@ -145,6 +151,7 @@ try
     DeviceSafetyTests.Run(Check);
     DevicePollingTests.Run(Check);
     TextClarityTests.Run(Check);
+    OwnerModalTests.Run(Check);
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);

@@ -38,7 +38,7 @@ public partial class MainWindow
         if (_musicWashGlow is not null) _musicWashGlow.Fill = null;
     }
 
-    // Mounted on IslandContent so the blur stays composed while the expanded page is hidden. Sized to Island (not
+    // Mounted on IslandContent so the backdrop stays in place while the expanded page is hidden. Sized to Island (not
     // IslandContent): ExpandedContent stays Hidden when collapsed and would otherwise stretch the wash to the open page.
     private void EnsureMusicWash()
     {
@@ -75,42 +75,24 @@ public partial class MainWindow
         var clip = Island.SurfaceClip();
         if (!ReferenceEquals(_musicWash.Clip, clip)) _musicWash.Clip = clip.IsEmpty() ? null : clip;
     }
-    // 64×64 blurred cover scaled from its centre to fill the panel.
+    // The cover's colour field (MusicVisuals.CoverField) scaled from its centre to fill the panel. The field is already blurred,
+    // so the layer has no effect and no bitmap cache.
     private static (FrameworkElement Layer, Image Image) CreateMusicWashCoverLayer()
     {
-        const double sample = 64;
-        var scale = new ScaleTransform(1, 1);
         var image = new Image
         {
-            Width = sample,
-            Height = sample,
             Stretch = Stretch.UniformToFill,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            RenderTransformOrigin = new Point(.5, .5),
-            RenderTransform = scale,
-            Effect = new System.Windows.Media.Effects.BlurEffect
-            {
-                Radius = 20,
-                KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
-                RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance,
-            },
         };
+        RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.Linear);
         var layer = new Grid
         {
             Opacity = 0,
             IsHitTestVisible = false,
             ClipToBounds = true,
-            CacheMode = new BitmapCache { EnableClearType = false },
         };
         layer.Children.Add(image);
-        layer.SizeChanged += (_, _) =>
-        {
-            double w = layer.ActualWidth, h = layer.ActualHeight;
-            if (w <= 0 || h <= 0) return;
-            double s = Math.Max(w / sample, h / sample);
-            scale.ScaleX = scale.ScaleY = s;
-        };
         return (layer, image);
     }
     private void DressMusicWashScrim()
@@ -123,6 +105,13 @@ public partial class MainWindow
         var brush = new SolidColorBrush(surface); brush.Freeze();
         _musicWashScrim.Fill = brush;
     }
+    // A scrolling line fades at its ends by painting them over in the surface's color (MusicMarquee.Backdrop). Over the blurred
+    // cover or the cover's glow that paint showed as a dark block at each end, so wherever a backdrop may show the text fades
+    // itself instead (InkFade), as over a gradient surface. It follows the setting rather than whether the backdrop shows at
+    // the moment, so a line does not change how it fades as the backdrop comes and goes.
+    private bool MarqueeInkFade(bool compact) => Look.InkFade
+        || !Look.HighContrast && (compact ? Settings.MusicCompactBackdrop : Settings.MusicBackdrop) != MusicBackdrop.None;
+    private Color? MarqueeBackdrop(bool compact) => MarqueeInkFade(compact) ? null : Look.MarqueeBackdrop;
     // Expanded music page uses MusicBackdrop; collapsed notch/capsule uses MusicCompactBackdrop.
     private MusicBackdrop MusicWashMode => _preview || Look.HighContrast ? MusicBackdrop.None
         : _expanded ? (IsMusicPage ? Settings.MusicBackdrop : MusicBackdrop.None)
@@ -163,22 +152,13 @@ public partial class MainWindow
         _musicWashB.Layer.Visibility = coverVis;
         _musicWashScrim!.Visibility = coverVis;
         _musicWashGlow!.Visibility = showGlow ? Visibility.Visible : Visibility.Collapsed;
-        // One-frame hair of opacity so the blur cache is built while collapsed.
-        if (showCover && !MusicWashWanted && _musicWash!.Opacity < .01 && _musicWashFront is { Opacity: > 0 })
-        {
-            _musicWash.Opacity = .01;
-            Dispatcher.BeginInvoke(() =>
-            {
-                if (_musicWash is not null && !MusicWashWanted) _musicWash.Opacity = 0;
-            }, DispatcherPriority.Render);
-        }
     }
     private void ShowMusicWashCover(BitmapSource cover, bool crossfade)
     {
         var front = _musicWashFront is not null && ReferenceEquals(_musicWashFront, _musicWashA.Image) ? _musicWashA : _musicWashB;
         var back = ReferenceEquals(front.Image, _musicWashA.Image) ? _musicWashB : _musicWashA;
         bool hasFront = _musicWashFront is not null && front.Layer.Opacity > .05;
-        back.Image.Source = cover;
+        back.Image.Source = MusicVisuals.CoverField(cover);
         _musicWashCover = cover;
         if (!(crossfade && hasFront && Animates))
         {

@@ -16,7 +16,7 @@ namespace BrimDeck;
 
 public partial class MainWindow
 {
-    private static readonly DependencyProperty SuppressMusicToolTipsProperty = DependencyProperty.RegisterAttached(
+    internal static readonly DependencyProperty SuppressMusicToolTipsProperty = DependencyProperty.RegisterAttached(
         "SuppressMusicToolTips", typeof(bool), typeof(MainWindow), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
     static MainWindow()
     {
@@ -146,7 +146,8 @@ public partial class MainWindow
         if (wanted != _page && DeckPages.Shown(Settings, wanted)) SelectPage(wanted, remember: _hotkeyPage is not null);
         // The clipboard page builds nothing while the panel is closed (RenderShelf), the page switch just above included: it is
         // built now, as the panel opens on it.
-        if (_shelfStale && IsShelfPage) RenderShelf();
+        // A file changed while it was closed builds it again too (ShelfRowsCurrent).
+        if (IsShelfPage && (_shelfStale || ShelfContent.Children.Count > 0 && _shelfDetail is null && !ShelfRowsCurrent(files: true))) RenderShelf();
     }
     // The page switch moves as one: the page left behind leaves as a picture toward the side it is left for, while the next
     // page is built at once and comes in from the other side and the panel takes its size (PageHandover).
@@ -166,14 +167,14 @@ public partial class MainWindow
         var from = PageContent(before);
         var picture = animate ? PageHandover.Capture(from) : null;
         var place = PageHandover.Place(from);
-        // The recent notices count as seen before the page is built (ShowPage builds it): marked after, the new fresh set and
-        // the viewed marks changed what the page shows, and the whole page was built a second time at background priority in
-        // the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
+        // The notice the page puts in front counts as read before the page is built (ShowPage builds it): marked after, the new
+        // fresh set and the viewed marks changed what the page shows, and the whole page was built a second time at background
+        // priority in the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
         if (page == DeckPage.Notices && changed && _expanded) NoticesPageShown();
         ShowPage(page, animatePage: changed && _expanded && !_preview);
         bool back = Settings.PageOrder.IndexOf(page) < Settings.PageOrder.IndexOf(before);
         _handover.Send(picture, place, PageContent(page), back ? Handover.Back : Handover.Forward);
-        // Chosen again while it shows (the notices hotkey on an open panel): what arrived since counts as seen too.
+        // Chosen again while it shows (the notices hotkey on an open panel): the page starts again from what is unread now.
         if (page == DeckPage.Notices && !changed && _expanded) NoticesPageShown();
     }
     // The page chosen on another display's panel (App.PageChosen).
@@ -411,9 +412,20 @@ public partial class MainWindow
             bool own = requested.IsAppleMusic ? lyrics.Source == LyricsService.AppleSource
                 : !requested.IsKugou || lyrics.Source == LyricsService.KugouLocalSource;
             if (hit) ShowLyrics(lyrics, requested);
-            else if (!waitLocal || own) { ShowLyrics(Lyrics.Empty, requested); break; }
+            else if (lyrics.Offline)
+            {
+                // No lyrics site could be reached: the area says the PC is offline, and the lookup is tried again every 10
+                // seconds, so the lyrics come once it is online again. The player's own lyric file is looked for each time too.
+                ShowLyrics(lyrics, requested);
+                try { await (waitLocal ? Task.WhenAny(OfflineRetry(request.Token), (_localLyricsWritten = new(TaskCreationOptions.RunContinuationsAsynchronously)).Task) : OfflineRetry(request.Token)); }
+                catch (OperationCanceledException) { return; }
+                if (request.IsCancellationRequested || _lyricsKey != key) return;
+                attempt--;
+                continue;
+            }
+            else if (!waitLocal || own) { ShowLyrics(lyrics, requested); break; }
             // After the last timed retry the area says there are none, but a lyric file the player writes later still shows.
-            else if (attempt >= 2) ShowLyrics(Lyrics.Empty, requested);
+            else if (attempt >= 2) ShowLyrics(lyrics, requested);
             if (hit && own) break;
             try
             {
@@ -430,14 +442,18 @@ public partial class MainWindow
     // shown, as the song plays; the page and the collapsed row are built again only when the lyrics take another form.
     private void ShowLyrics(Lyrics lyrics, MediaTrack track)
     {
-        var state = lyrics.Lines.Count > 0 || lyrics.Instrumental ? MusicLyricsState.Ready : MusicLyricsState.None;
-        bool sameForm = ReferenceEquals(lyrics, _lyrics) || LyricsForm(lyrics).Equals(LyricsForm(_lyrics)) && lyrics.Synced && lyrics.Lines.Count > 0;
+        var state = lyrics.Lines.Count > 0 || lyrics.Instrumental ? MusicLyricsState.Ready : lyrics.Offline ? MusicLyricsState.Offline : MusicLyricsState.None;
+        bool sameForm = ReferenceEquals(lyrics, _lyrics) || LyricsForm(lyrics).Equals(LyricsForm(_lyrics)) && lyrics.Synced && lyrics.Lines.Count > 0
+            || Bare(lyrics) && Bare(_lyrics);
+        // No lyrics, whichever lookup found none (a retry while offline finds none again every 10 seconds).
+        static bool Bare(Lyrics l) => l.Lines.Count == 0 && !l.Instrumental;
         bool sameState = _lyricsState == state;
         _lyrics = lyrics; _lyricsTrack = track; _lyricsState = state;
         if (sameForm && sameState) { UpdateMusicPosition(); return; }
         _musicRenderKey = "";
         if (IsMusicPage) RenderMusic(); RenderCompact();
     }
+    private static Task OfflineRetry(CancellationToken token) => Task.Delay(TimeSpan.FromSeconds(10), token);
     private void SetLyricsState(MusicLyricsState state)
     {
         if (_lyricsState == state) return;
@@ -452,6 +468,7 @@ public partial class MainWindow
         MusicLyricsState.Loading => Loc.T("正在加载歌词…", "Loading lyrics…"),
         MusicLyricsState.None => Loc.T("暂无歌词", "No lyrics"),
         MusicLyricsState.Unavailable => Loc.T("无法获取歌词", "Lyrics unavailable"),
+        MusicLyricsState.Offline => Loc.T("未联网，无法获取歌词", "No internet connection for lyrics"),
         _ => ""
     };
     // What of the lyrics the page is built from (RenderMusic): timed lyrics fill its lines as the song plays, so other timed
@@ -483,7 +500,7 @@ public partial class MainWindow
         if (_media is not { RestartingNetease: false } media) return;
         var action = !media.NeteaseRunning ? NeteaseControlAction.Start : media.NeteaseFullControl ? NeteaseControlAction.Reconnect : NeteaseControlAction.Restart;
         var dialog = new NeteaseControlWindow(Settings.Theme, action) { Owner = this };
-        if (dialog.ShowDialog() != true || _media != media || media.RestartingNetease) return;
+        if (dialog.ShowModal() != true || _media != media || media.RestartingNetease) return;
         var pending = media.EnableFullControlAsync(quiet: true);
         _musicRenderKey = ""; RenderPageSwitch(); if (IsMusicPage) RenderMusic();
         await pending;
@@ -655,7 +672,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // Keep the transport layer attached: replacing a hovered button restarts
         // hit testing and its fade-in on every metadata, artwork or lyric update.
         _handover.Hold(MusicContent, keep: _musicControls);
-        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricAdvancing = false; _musicMessage = null; _musicInfo = null;
+        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricBefore.Clear(); _lyricAfter.Clear(); _lyricView = null; _lyricStack = null; _lyricLeaving = null; _musicMessage = null; _musicInfo = null;
         MusicContent.Margin = new Thickness(c.Side, 0, c.Side, c.Bottom);
         if (track is null)
         {
@@ -737,7 +754,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
                 // The lyrics take the room under the titles, as MusicLayout.Calculate counts their lines.
                 double room = layout.MiddleHeight - c.MiddleGap;
                 var (font, line, wrap) = MusicLayout.CurrentLyricMetrics(c, room, lyrics: true);
-                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, room >= line * wrap + c.LyricLine, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
+                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, room, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
             }
             else if (hasLyrics && lyricLines > 0)
             {
@@ -964,7 +981,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
             else tail = " · " + track.Artist;
         }
         var title = new MusicMarquee { Text = head, Tail = tail, AccessibleName = MusicTitleFit.ReadAs(head, tail), TailFontSize = c.Artist, TailForeground = UI.Brush(Look.Secondary), FontSize = c.Title,
-            FontWeight = FontWeights.SemiBold, Height = c.TitleLine, CenterWhenFits = center, EdgeWidth = Math.Max(MusicMarquee.Edge, Math.Round(c.Title * .6)), Backdrop = Look.MarqueeBackdrop, InkFade = Look.InkFade };
+            FontWeight = FontWeights.SemiBold, Height = c.TitleLine, CenterWhenFits = center, EdgeWidth = Math.Max(MusicMarquee.Edge, Math.Round(c.Title * .6)), Backdrop = MarqueeBackdrop(compact: false), InkFade = MarqueeInkFade(compact: false) };
         AutomationProperties.SetName(title, MusicTitleFit.ReadAs(head, tail));
         ShowCutText(title, head + tail);
         _musicTitle = title; UpdateLyricScrolling();
@@ -1067,16 +1084,21 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         double inset = Math.Min(c.MiddleGap, columns.Height / 4);
         // Drag grip between the player column and the lyrics; the thin line is the visible divider.
         upper.Children.Add(MusicLyricsSplitGrip(layout, columns, inset, Settings.MusicPageCover));
-        // When the equalizer sits at the upper-right, the whole lyrics column ends before its bars (wrapped lines included).
-        _musicSplitBarsClear = columns.EqualizerBelow ? 0 : barsRoom;
+        // When the equalizer sits at the upper-right, untimed lyrics and the lookup's status end before its bars. Timed lyrics
+        // have the whole width: only their lines and rows level with the bars keep clear of them (BuildTimedLyrics), and so
+        // does a message that is.
+        bool timed = hasLyrics && synchronized;
+        _musicSplitBarsClear = columns.EqualizerBelow || timed ? 0 : barsRoom;
+        if (timed && MeetsBars((columns.Height - c.LyricLine) / 2, c.LyricLine)) _musicMessage.Margin = new Thickness(0, 0, barsRoom, 0);
         middle.HorizontalAlignment = HorizontalAlignment.Left;
         middle.Width = Math.Max(0, columns.LyricsWidth - _musicSplitBarsClear);
         middle.Margin = new Thickness(columns.LyricsX, 0, 0, 0);
         upper.Children.Add(middle); _musicSplitLyrics = middle;
         var lyricsVisibility = message.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (hasLyrics && synchronized)
+        if (timed)
         {
-            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.After > 0, TextAlignment.Left, lyricsVisibility));
+            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.Height, TextAlignment.Left, lyricsVisibility,
+                columns.Height, (top, height) => !columns.EqualizerBelow && top < barsTop + c.Equalizer && top + height > barsTop, barsRoom));
         }
         else if (hasLyrics)
         {
@@ -1126,7 +1148,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     {
         if (_media is not { AppleMusicFullControl: false } media) return;
         var dialog = new AppleMusicControlWindow(Settings.Theme) { Owner = this };
-        if (dialog.ShowDialog() != true || _media != media) return;
+        if (dialog.ShowModal() != true || _media != media) return;
         media.EnableAppleMusicFullControl();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
     }
@@ -1134,7 +1156,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     // restarts with full control. A failure turns the switch off again and stays in the music page's message line.
     private async Task EnableKugouControl()
     {
-        if (_media is not { RestartingKugou: false } media || new KugouControlWindow(Settings.Theme) { Owner = this }.ShowDialog() != true
+        if (_media is not { RestartingKugou: false } media || new KugouControlWindow(Settings.Theme) { Owner = this }.ShowModal() != true
             || _media != media || media.RestartingKugou) return;
         var pending = media.EnableKugouFullControlAsync();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
@@ -1151,7 +1173,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     {
         if (_media?.CanEnableFullControl != true || _media.RestartingNetease) return;
         var dialog = new NeteaseControlWindow(Settings.Theme) { Owner = this };
-        if (dialog.ShowDialog() != true) return;
+        if (dialog.ShowModal() != true) return;
         var media = _media;
         var pending = media.EnableFullControlAsync();
         _musicRenderKey = ""; if (IsMusicPage) RenderMusic();
@@ -1225,9 +1247,10 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
         if (page && _lyricCurrent is not null)
         {
-            // Before the timeline comes the lyrics stand at the song's start (LyricsAwaitTimeline).
-            if (LyricsAwaitTimeline(track)) { var start = CurrentLyricWindow(track, 0, 1); UpdateTimedLyrics(start.Current, start.After.Count > 0 ? start.After[0] : "", words, Animated(sweep)); }
-            else UpdateTimedLyrics(line.Current, line.Next, words, Animated(sweep));
+            // The current line and as many lines before and after it as the window has; before the timeline comes they stand at
+            // the song's start (LyricsAwaitTimeline, in CurrentLyricWindow).
+            var window = CurrentLyricWindow(track, _lyricBefore.Count, _lyricAfter.Count);
+            UpdateTimedLyrics(window.Current, window.Before, window.After, words, Animated(sweep));
         }
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
         if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text) && _compactLyric != line.Current)
@@ -1274,7 +1297,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         bool page = _expanded && IsMusicPage;
         // Nothing on screen would take this sample: stop the frame loop instead of burning frames on a hidden
         // or non-lyric row. The 250 ms position tick starts it again when a target becomes visible.
-        if (page ? _lyricCurrent is null || _lyricAdvancing : !_karaokeCompact || _compactMarquee is null) return false;
+        if (page ? _lyricCurrent is null : !_karaokeCompact || _compactMarquee is null) return false;
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
         if (words is null) return false;
         if (page) _lyricCurrent!.Karaoke(words, sweep);
@@ -1364,7 +1387,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     private MusicMarquee CompactTitle(string text, double width, CompactMusicLayout layout)
     {
         var title = new MusicMarquee { Text = text, Width = width, Height = layout.TextHeight, FontSize = layout.TextFont, EdgeWidth = layout.TextEdge,
-            ScrollAllowed = layout.TextScrolls, Backdrop = Look.MarqueeBackdrop, InkFade = Look.InkFade,
+            ScrollAllowed = layout.TextScrolls, Backdrop = MarqueeBackdrop(compact: true), InkFade = MarqueeInkFade(compact: true),
             // On the row's baseline, level with the figures of the parts beside it.
             Baseline = CompactLine.Baseline(layout.TextHeight, layout.TextFont, VisualTreeHelper.GetDpi(this).DpiScaleX),
             Laps = true, Rested = text.Length > 0 && text == _compactTitleRested };
@@ -1648,7 +1671,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     }
     // The collapsed bars: while a song is playing, or at all times when chosen (EqualizerAlways — then system sound while idle).
     private bool CompactEqualizerShown => Settings.ShowsEqualizer(EffectiveStyle) && (Settings.EqualizerAlways || MusicAudioActive);
-    private bool TitleGliding => !_expanded && _alert is null && _compactEqualizer is not null && _compactMarquee?.IsGliding == true;
+    private bool TitleGliding => !_expanded && _compactEqualizer is not null && _compactMarquee?.IsGliding == true;
     private void MusicGliding(bool gliding) => UpdateMusicTimer();
     // A display frame while the collapsed title glides (Motion): the bars move once at least a timer's interval has passed,
     // and the timer takes over again once the glide has let go.
@@ -1671,7 +1694,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         bool animations = Animates;
         // A paused song rests at the start of its line; an endless scroll would keep the window composing for hours. So does a
         // display that is off: the line rests until it is back. A title that does not fit scrolls in high contrast too (TextScrolls).
-        _compactMarquee?.SetScrolling(TextScrolls && MusicAudioActive && IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded && _alert is null && EffectiveStyle != CompactStyle.Line);
+        _compactMarquee?.SetScrolling(TextScrolls && MusicAudioActive && IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded && EffectiveStyle != CompactStyle.Line);
         UpdateLyricScrolling();
         UpdateQuotaCarousel();
         bool needed = IsVisible && !IsSuppressed && !DisplayPower.Off && (MusicAudioActive && (musicVisible || progressVisible) || animations && systemVisible);
@@ -1696,7 +1719,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     // The carousel runs its own timer and WPF animation; it only needs to know when it may move.
     private void UpdateQuotaCarousel()
     {
-        bool running = IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded && _alert is null;
+        bool running = IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded;
         _quotaCarousel?.SetRunning(running, _pointerInside);
         _stripCarousel?.SetRunning(running, _pointerInside);
         _columnCarousel?.SetRunning(running, _pointerInside);
@@ -1704,11 +1727,11 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     }
     // With the display off (and the session unlocked), nothing of the music is seen: the bars stop and the audio levels are not read.
     private bool MusicPresentationVisible => IsVisible && !IsSuppressed && !DisplayPower.Off && _mediaTrack is { State: not MediaState.Stopped }
-        && (_expanded ? IsMusicPage : (Settings.ShowsMusic(EffectiveStyle) || _compactEqualizer is not null) && _alert is null);
+        && (_expanded ? IsMusicPage : (Settings.ShowsMusic(EffectiveStyle) || _compactEqualizer is not null));
     // The bars seen with a song: the music page's, or the collapsed row's.
     private bool PlayerLevelsVisible => MusicPresentationVisible && (_expanded || _compactEqualizer is not null);
     // The collapsed bars shown at all times read the whole system's sound while no song plays.
-    private bool SystemLevelsVisible => IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded && _alert is null
+    private bool SystemLevelsVisible => IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded
         && Settings.EqualizerAlways && _compactEqualizer is not null && !MusicAudioActive;
     // The display went off or came back on (DisplayPower): what runs only to be seen stops or starts again.
     private void DisplayPowerChanged() { UpdateMusicTimer(); UpdateMonitorDemand(); }
@@ -1724,11 +1747,11 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         float peak = levels ? _media?.Peak() ?? 0 : 0;
         // Captured audio drives the bars, as many values as the equalizer on show has bars (at whatever length it is set to), flowing
         // along them or one frequency band for each bar, as the equalizer setting chooses; the session peak is the fallback.
-        var shown = _expanded ? IsMusicPage ? _musicEqualizer : null : _alert is null ? _compactEqualizer : null;
+        var shown = _expanded ? IsMusicPage ? _musicEqualizer : null : _compactEqualizer;
         var bandLevels = shown is null ? default : _flowLevels.AsSpan(0, Math.Clamp(shown.Bars, 1, _flowLevels.Length));
         bool flowing = levels && shown is not null && _media?.FlowLevels(bandLevels, Settings.EqualizerMode) == true;
         if (_expanded && IsMusicPage) { if (flowing) _musicEqualizer?.Show(bandLevels, playing); else _musicEqualizer?.Tick(peak, playing, seconds); }
-        if (!_expanded && _alert is null) { if (flowing) _compactEqualizer?.Show(bandLevels, compactPlaying); else _compactEqualizer?.Tick(peak, compactPlaying, seconds); }
+        if (!_expanded) { if (flowing) _compactEqualizer?.Show(bandLevels, compactPlaying); else _compactEqualizer?.Tick(peak, compactPlaying, seconds); }
         if ((now - _positionTick).TotalMilliseconds >= 250) { _positionTick = now; UpdateMusicPosition(); }
     }
     private void DisposeMusic() { CloseSourceMenu(); _musicTick.Stop(); _lyricsRequest?.Cancel(); _app.MediaChanged -= MediaChanged; _app.Lyrics.AppleLyricsWritten -= LocalLyricsWritten; _app.Lyrics.KugouLyricsWritten -= LocalLyricsWritten; DisplayPower.Changed -= DisplayPowerChanged; _app.PresentMedia(this, false, false); }
