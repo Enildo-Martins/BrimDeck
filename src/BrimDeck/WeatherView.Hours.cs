@@ -19,7 +19,8 @@ namespace BrimDeck;
 // hours before it faded; the sunset, the sunrise (each with its icon) and the day after midnight marked under the hours. The whole
 // timeline, from today's first hour with data to the source's last, is drawn once on a strip that slides behind the chart's
 // window: the arrows move it an hour with an easing, the wheel 3, a drag follows the pointer. The pointer on an hour shows that
-// hour's readings. Under 220 high: a row of cells, one an hour, as many as the width holds (each at least CellLeast wide).
+// hour's readings. Under 220 high: a row of cells, one an hour, as many as the width holds (each at least CellLeast wide), on a
+// strip of the whole timeline that the arrows and the wheel slide as the chart's.
 internal sealed partial class WeatherView
 {
     // The least width of an hour's column in the chart and of a cell: the hour, the icon and the figure ("24°C") fit in it with
@@ -167,22 +168,14 @@ internal sealed partial class WeatherView
         // The current hour's temperature is the left column's, so the two agree.
         var temperatures = line.Select(item => item.Hour.Temperature).ToArray();
         if (s.Temperature is { } temperature && found >= 0) temperatures[found] = temperature;
-        // Too low for the chart (a narrow page with a warning above it): the cells. The arrows and the wheel put new cells in the
-        // row at once and write the head again; the rest of the page stays as it is.
+        // Too low for the chart (a narrow page with a warning above it): the cells, on a strip of the whole timeline that slides
+        // behind the row's window as the chart's does. The arrows and the wheel slide it and write the head again; the rest of the
+        // page stays as it is.
         if (cells)
         {
-            var holder = new Border { VerticalAlignment = VerticalAlignment.Top };
+            var (row, slideCells) = Cells(s, line, temperatures, nowAt, start, shown, width, height >= CellsHeight(true), height >= CellsHeight(false));
             int at = _hourTarget = shift;
-            void Fill()
-            {
-                int from = Math.Max(0, current + at);
-                var row = Cells(s, line.Skip(from).Take(shown).ToList(), temperatures.Skip(from).Take(shown).ToArray(), nowAt - from, shown, height >= CellsHeight(true), height >= CellsHeight(false));
-                if (min < 0 || max > 0)
-                    row.MouseWheel += (_, e) => { e.Handled = true; if (WheelHours(e.Delta) is var step and not 0) _moveHours?.Invoke(at + step, false); };
-                holder.Child = row;
-            }
-            Fill();
-            _moveHours = (to, _) =>
+            void MoveCells(int to)
             {
                 to = Math.Clamp(to, min, max);
                 if (to == at) { _wheelRest = 0; return; }
@@ -190,10 +183,14 @@ internal sealed partial class WeatherView
                 bool drawn = _drawnKey == ShownKey();
                 at = _hourTarget = to;
                 _hourShift = to == homeAt ? HourDefault : to;
-                Fill(); StepHours(to);
+                slideCells(current + to);
+                StepHours(to);
                 if (drawn) _drawnKey = ShownKey();
-            };
-            return holder;
+            }
+            if (min < 0 || max > 0)
+                row.MouseWheel += (_, e) => { e.Handled = true; if (WheelHours(e.Delta) is var step and not 0) MoveCells(at + step); };
+            _moveHours = (to, _) => MoveCells(to);
+            return row;
         }
         var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, shown, now, width, height, min < 0 || max > 0);
         // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
@@ -335,15 +332,20 @@ internal sealed partial class WeatherView
     private static double CellsHeight(bool chances) => 14 + 26 + 18 + (chances ? 14 : 0);
 
     // Lower than the cells with their icons: the hour and the temperature only.
-    // One cell an hour in as many columns as the width holds; the background takes the wheel between the cells too.
-    private FrameworkElement Cells(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours, double?[] temperatures, int nowAt, int columns, bool chances = true, bool icons = true)
+    // One cell an hour, as many as the width holds in the row's window, on a strip of the whole timeline; what slides the strip to
+    // a start in hours of the timeline, eased over a quarter of a second. The window's background takes the wheel between the cells.
+    private (FrameworkElement Row, Action<int> SlideTo) Cells(WeatherSnapshot s, List<(HourPoint Hour, DateTime Time)> hours, double?[] temperatures, int nowAt,
+        int start, int shown, double width, bool chances = true, bool icons = true)
     {
-        var grid = new UniformGrid { Rows = 1, Columns = columns, VerticalAlignment = VerticalAlignment.Top, Background = Brushes.Transparent };
-        for (int i = 0; i < hours.Count && i < columns; i++)
+        double slot = width / shown;
+        var shift = new TranslateTransform(-start * slot, 0);
+        var strip = new Canvas { Width = slot * hours.Count, RenderTransform = shift, IsHitTestVisible = false };
+        double tallest = 0;
+        for (int i = 0; i < hours.Count; i++)
         {
             var (hour, time) = hours[i];
             bool now = i == nowAt, past = i < nowAt;
-            var cell = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
+            var cell = new StackPanel { Width = slot };
             var label = Words(now ? Loc.T("现在", "Now") : WeatherText.Hour(time.Hour), 10.5, 14, now ? Look.Primary : past ? Look.Tertiary : Look.Secondary, now ? FontWeights.SemiBold : null);
             label.TextAlignment = TextAlignment.Center;
             cell.Children.Add(label);
@@ -359,9 +361,23 @@ internal sealed partial class WeatherView
                 chance.TextAlignment = TextAlignment.Center; chance.Opacity = past ? .5 : 1;
                 cell.Children.Add(chance);
             }
-            grid.Children.Add(cell);
+            cell.Measure(new Size(slot, double.PositiveInfinity));
+            tallest = Math.Max(tallest, cell.DesiredSize.Height);
+            Add(strip, cell, i * slot, 0);
         }
-        return grid;
+        strip.Height = tallest;
+        // The hours outside the window are cut at its edges; above and below, nothing is.
+        var window = new Canvas { Width = width, Height = tallest, Background = Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
+        window.Clip = new RectangleGeometry(new Rect(0, -40, width, tallest + 80));
+        window.Children.Add(strip);
+        void SlideTo(int to)
+        {
+            double x = -to * slot;
+            if (!_app.Settings.Animations) { shift.BeginAnimation(TranslateTransform.XProperty, null); shift.X = x; return; }
+            // From wherever a slide still running has the strip.
+            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }, HandoffBehavior.SnapshotAndReplace);
+        }
+        return (window, SlideTo);
     }
 
     // Whether a time lies between its day's sunrise and sunset; without them, from 6:00 to 18:00.
