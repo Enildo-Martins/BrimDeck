@@ -13,6 +13,7 @@ var root = Path.Combine(Path.GetTempPath(), "BrimDeck-Tests-" + Guid.NewGuid().T
 Directory.CreateDirectory(root);
 try
 {
+    LogClockTests.Run(root, Check);
     Check("One full name keeps every level as returned, including the country",
         new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Name == "洪山 · 武汉 · 湖北省 · 中国");
     Check("Compose keeps every level as returned and skips empty ones",
@@ -32,7 +33,6 @@ try
         && Geo.InMainland(new City("北京 · 北京市 · 中国", 39.90, 116.41) { CountryCode = "CN", TimeZoneId = "Asia/Shanghai" })
         && !Geo.InMainland(new City("香港 · 香港 · 中国", 22.30, 114.17) { TimeZoneId = "Asia/Hong_Kong", CountryCode = "CN" })
         && !Geo.InMainland(new City("台北 · 台湾 · 中国", 25.03, 121.56) { TimeZoneId = "Asia/Taipei" }));
-
     ClipboardSyncTests.Run(Check);
     await WeatherCacheTests.Run(Check);
     await PiUsageTests.Run(root, Check);
