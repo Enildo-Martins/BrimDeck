@@ -141,6 +141,7 @@ static class WeatherPageTests
         check("Footer tooltip: none where one service gives everything",
             WeatherText.SourceList(new Dictionary<string, string> { ["Current"] = "Open-Meteo", ["Daily"] = "Open-Meteo" }) is null && WeatherText.SourceList(new Dictionary<string, string>()) is null);
         check("Snow and haze codes", WeatherCodes.FromHeFeng("502") == 5 && WeatherCodes.FromHeFeng("507") == 7 && WeatherText.Condition(5) == "霾");
+        check("Freezing rain text is not ordinary rain", WeatherCodes.FromText("冻雨") == 66 && WeatherCodes.FromText("小雨") == 61);
     }
 
     // The record of alerted warnings, with the time given rather than read from the clock.

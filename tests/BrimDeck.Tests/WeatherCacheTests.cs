@@ -14,9 +14,6 @@ static class WeatherCacheTests
 
     public static async Task Run(Action<string, bool> check)
     {
-        check("Weather codes: freezing rain is not ordinary rain",
-        WeatherCodes.FromText("冻雨") == 66
-        && WeatherCodes.FromText("小雨") == 61);
         // 独立临时根目录：测试既不写正式缓存，也不依赖用户目录是否存在。
         string originalRoot = WeatherFiles.Root;
         string root = Path.Combine(Path.GetTempPath(), "brimdeck-weather-tests-" + Guid.NewGuid().ToString("N"));
