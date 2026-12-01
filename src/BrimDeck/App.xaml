@@ -65,6 +65,13 @@
     <Style x:Key="PanelWideKeyboardFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
       <Border BorderBrush="{DynamicResource PanelAccent}" BorderThickness="1" CornerRadius="{DynamicResource PanelR8}"/>
     </ControlTemplate></Setter.Value></Setter></Style>
+    <!-- The notices page's capsule buttons (a 16 DIP corner) and its list rows (10): the ring follows the control's own corner. -->
+    <Style x:Key="PanelPillKeyboardFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
+      <Border BorderBrush="{DynamicResource PanelAccent}" BorderThickness="1" CornerRadius="{DynamicResource PanelR16}"/>
+    </ControlTemplate></Setter.Value></Setter></Style>
+    <Style x:Key="PanelRowKeyboardFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
+      <Border BorderBrush="{DynamicResource PanelAccent}" BorderThickness="1" CornerRadius="{DynamicResource PanelR10}"/>
+    </ControlTemplate></Setter.Value></Setter></Style>
     <!-- For a control whose own border already turns blue when selected: the outline stands 2 DIP outside it. -->
     <Style x:Key="PanelOutsetKeyboardFocus"><Setter Property="Control.Template"><Setter.Value><ControlTemplate>
       <Border BorderBrush="{DynamicResource PanelAccent}" BorderThickness="1" CornerRadius="{DynamicResource PanelR10}" Margin="-2"/>
@@ -144,6 +151,15 @@
         </ControlTemplate>
       </Setter.Value></Setter>
     </Style>
+    <ControlTemplate x:Key="WeatherIndicesScrollTemplate" TargetType="ScrollViewer">
+      <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+        <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Content="{TemplateBinding Content}" CanContentScroll="{TemplateBinding CanContentScroll}" Margin="{TemplateBinding Padding}"/>
+        <ScrollBar x:Name="PART_VerticalScrollBar" Grid.Column="1" Width="6" HorizontalAlignment="Center" Orientation="Vertical"
+                   Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" Maximum="{TemplateBinding ScrollableHeight}"
+                   ViewportSize="{TemplateBinding ViewportHeight}" Value="{Binding VerticalOffset, RelativeSource={RelativeSource TemplatedParent}, Mode=OneWay}"/>
+      </Grid>
+    </ControlTemplate>
     <Style TargetType="ScrollViewer">
       <Setter Property="VerticalScrollBarVisibility" Value="Auto"/><Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/><Setter Property="PanningMode" Value="VerticalOnly"/>
       <Setter Property="Template"><Setter.Value>

@@ -234,6 +234,9 @@ public sealed class IslandBorder : Border
         return brush;
     }
 
+    // The drawn surface shape. Collapsed content uses a cheaper rectangular layout clip at rest (SettledClip); callers that must
+    // stay inside the visible island (e.g. the music wash) clip to this instead.
+    internal Geometry SurfaceClip() => Outline();
     private Geometry Outline()
     {
         double dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip, step = PixelStairs.Step(Pixel, dpi);
@@ -357,8 +360,9 @@ public sealed class IslandBorder : Border
         return (light, topLight, shade);
     }
 
-    // The island's smooth outline for a size, shoulder and corners; insetBy draws it that far inside the bounds (Inset). Frozen.
-    internal static Geometry BuildOutline(double w, double h, double shoulderRadius, CornerRadius corners, double insetBy)
+    // The island's smooth outline for a size, shoulder and corners; insetBy draws it that far inside the bounds (Inset). Dynamic
+    // notices draw the same outline (IslandNotice), so that they start and end exactly on the island. Frozen.
+    internal static Geometry BuildOutline(double w, double h, double shoulderRadius, CornerRadius corners, double insetBy = 0)
     {
         if (!(w > 0) || !(h > 0)) return Geometry.Empty;
         // The shoulders are sized on the full bounds, so an inset outline has the same shoulders moved in by the inset: its
