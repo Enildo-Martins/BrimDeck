@@ -38,6 +38,8 @@ internal static class ThemeCoverageTests
         new("Warning text in pop-ups", "caution", ["popup", "surface"], 4.5),
         new("Agent at work text on the surface", "working", ["surface"], 4.5),
         new("Agent at work text in pop-ups", "working", ["popup", "surface"], 4.5),
+        new("Reminder text on the surface", "reminder", ["surface"], 4.5),
+        new("Reminder text in pop-ups", "reminder", ["popup", "surface"], 4.5),
         new("Tertiary text on a notices page button", "textTertiary", ["fill", "surface"], 4.5),
         new("Secondary text on a pressed notices page row", "textSecondary", ["pressed", "surface"], 4.5),
         // Text on the accent: the chosen date and a notice's main button.

@@ -37,6 +37,7 @@
     "success": "#6CC892",           // The notices page: an incoming call and a success. At least 4.5:1.
     "caution": "#E2BD6E",           // The notices page: a warning. At least 4.5:1.
     "working": "#6FA0F2",           // A coding agent at work, on the notices page and the collapsed panel. At least 4.5:1.
+    "reminder": "#6FA0F2",          // Reminders and countdowns: an event under way or about to start, a timer's time. At least 4.5:1.
     "liked": "#EC4141",             // The heart of a liked song. At least 3:1.
     "clock": "#F5F5F7",             // The clock when its color is "Theme default" ("default" below). At least 4.5:1.
     "equalizer": "#9EEBEBF5",       // The equalizer when it does not follow the cover. At least 3:1.

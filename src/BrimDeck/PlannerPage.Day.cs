@@ -299,7 +299,7 @@ internal sealed partial class PlannerPage
     }
 
     // The second line: the source (its application's icon and "Outlook · 王敏", which opens the notice while it is kept), the other
-    // words, the status (in the accent while the event is under way), the reminder (a bell in the accent and "提前 15 分钟") and
+    // words, the status (in the reminder color while the event is under way), the reminder (a bell in the reminder color and "提前 15 分钟") and
     // "刚加入". Null when there is nothing to say.
     private TextBlock? Second(AgendaSource? source, IEnumerable<string?> words, string? status, bool live, bool marked, double size, double line, string color, string? remind = null)
     {
@@ -325,7 +325,7 @@ internal sealed partial class PlannerPage
             any = true;
         }
         foreach (var word in words) if (!string.IsNullOrWhiteSpace(word)) { Gap(); block.Inlines.Add(new Run(word.Trim())); }
-        if (status is not null) { Gap(); block.Inlines.Add(new Run(status) { Foreground = live ? UI.Brush(Look.Accent) : block.Foreground }); }
+        if (status is not null) { Gap(); block.Inlines.Add(new Run(status) { Foreground = live ? UI.Brush(Look.Reminder) : block.Foreground }); }
         if (remind is not null)
         {
             Gap();
@@ -333,7 +333,7 @@ internal sealed partial class PlannerPage
             // of the words' ink (InkRise). BaselineAlignment.Center centres it on the font's line box instead, which left it a pixel
             // or more above the words.
             double bellSize = size - 0.5;
-            var bell = AgendaDraw.Icon(AgendaRemindField.BellIcon, bellSize, Look.Accent);
+            var bell = AgendaDraw.Icon(AgendaRemindField.BellIcon, bellSize, Look.Reminder);
             bell.Margin = new Thickness(0, 0, 3, 0);
             bell.RenderTransform = new TranslateTransform(0, bellSize * (24 - 11.5) / 24 - InkRise * size);
             block.Inlines.Add(new InlineUIContainer(bell) { BaselineAlignment = BaselineAlignment.Baseline });
