@@ -1,26 +1,28 @@
 namespace BrimDeck.Core;
 
 // What the devices' notices tell (DeviceNotices): a device that connects, a device charging that reaches ChargedPercent, and one
-// running on its battery that falls to LowPercent.
-public enum DeviceEventKind { Connected, Charged, Low }
+// running on its battery that falls to the warning threshold or to the low one (DeckSettings.DeviceWarningPercent, DeviceLowPercent).
+public enum DeviceEventKind { Connected, Charged, Warning, Low }
 public sealed record DeviceEvent(DeviceEventKind Kind, DeviceBattery Device);
 
 // Finds the devices' notices in the successive lists the readings give (DeviceBatteries.All). The first full list after the
 // readings start (settled) is what was already there and tells nothing. After that a device not in the list before has
 // connected, unless it left within Rejoin (a link that dropped and came back). A device charging tells once as its lowest charge
-// (DeviceBattery.Lowest) goes from under ChargedPercent to it or over, and one not charging as it goes from over LowPercent to it
-// or under; each tells again only after its charge has been back on the other side.
+// (DeviceBattery.Lowest) goes from under ChargedPercent to it or over, and one not charging as it goes from over a threshold
+// (warning, low) to it or under, the low one alone when one reading crosses both; each tells again only after its charge has been
+// back on the other side.
 public sealed class DeviceArrivals
 {
-    public const int ChargedPercent = 80, LowPercent = 20;
+    public const int ChargedPercent = 80;
     public static readonly TimeSpan Rejoin = TimeSpan.FromSeconds(5);
 
     private readonly Dictionary<string, int?> _charge = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _left = new(StringComparer.Ordinal);
     private bool _primed;
 
-    // settled: the readings have listed what is connected (DeviceBatteries.Settled). An unsettled list starts over.
-    public IReadOnlyList<DeviceEvent> Observe(IReadOnlyList<DeviceBattery> devices, bool settled, DateTimeOffset now)
+    // settled: the readings have listed what is connected (DeviceBatteries.Settled). An unsettled list starts over. warning and
+    // low: the thresholds of the settings, low under warning.
+    public IReadOnlyList<DeviceEvent> Observe(IReadOnlyList<DeviceBattery> devices, bool settled, DateTimeOffset now, int warning, int low)
     {
         if (!settled) { _primed = false; _charge.Clear(); _left.Clear(); return []; }
         var events = new List<DeviceEvent>();
@@ -33,7 +35,8 @@ public sealed class DeviceArrivals
             {
                 bool charging = Charging(device);
                 if (charging && lowest >= ChargedPercent && before < ChargedPercent) events.Add(new(DeviceEventKind.Charged, device));
-                else if (!charging && lowest <= LowPercent && before > LowPercent) events.Add(new(DeviceEventKind.Low, device));
+                else if (!charging && lowest <= low && before > low) events.Add(new(DeviceEventKind.Low, device));
+                else if (!charging && lowest <= warning && before > warning) events.Add(new(DeviceEventKind.Warning, device));
             }
             else if (_primed && !(_left.TryGetValue(device.Key, out var left) && now - left < Rejoin))
                 events.Add(new(DeviceEventKind.Connected, device));
