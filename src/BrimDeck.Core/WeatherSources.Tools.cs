@@ -131,6 +131,7 @@ public static class WeatherCodes
         if (string.IsNullOrWhiteSpace(text)) return 3;
         string value = text.Split('转')[0].Trim();
         if (value.Contains("雷")) return 95;
+        if (value.Contains("冻雨")) return 66;
         // 雨夹雪/雨雪是混合降水，必须排在通用「雨」「雪」之前：否则先命中 Contains("雨") 变成普通雨。
         if (value.Contains("雨夹雪") || value.Contains("雨雪")) return 68;
         if (value.Contains("暴雨")) return 65;
