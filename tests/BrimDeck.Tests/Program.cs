@@ -38,6 +38,7 @@ try
     WeatherPageTests.Run(Check);
     await PlaceSearchTests.Run(Check);
     await PiUsageTests.Run(root, Check);
+    await HermesUsageTests.Run(root, Check);
     await CodeAgentUsageTests.Run(root, Check);
     await CommandCodeUsageTests.Run(root, Check);
     await WorkBuddyUsageTests.Run(root, Check);
