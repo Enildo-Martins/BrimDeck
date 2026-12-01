@@ -493,6 +493,24 @@ public partial class MainWindow
     // "已不存在" and other cautions on the page: the amber of the dark themes, darkened where the theme's surface is light.
     private string WarnColor => Look.Readable("#E5C890");
     private double TabWidth(string text, ShelfLayout layout, bool dot) => Math.Min(140, TextWidth(text, layout.Body, FontWeights.Normal)) + 12 + (dot ? 11 : 0);
+    // A filter's height. Its text stays in the middle and the underline sits at its bottom, so the height sets the space between
+    // them: 28 leaves about 5 DIP under the text; the compact page's header (26) allows only its own height.
+    private static double TabHeight(ShelfLayout layout) => Math.Min(28, layout.Header);
+    // The line under the filter shown, from left to right DIP inside its edges.
+    private Border Underline(double left, double right) => new()
+    {
+        Height = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(Look.Accent), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(left, 0, right, 0)
+    };
+    // A category's dot with the space after it. It is moved from the middle of the line box to the middle of the strokes
+    // (Fonts.InkRise), which lie lower in the panel's font.
+    // DotReach: how far the underline of a filter with a dot runs past the end of its name.
+    private const double DotWidth = 11, DotReach = 2;
+    private Ellipse CategoryDot(string color, ShelfLayout layout)
+    {
+        var line = new FormattedText("0", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Fonts.Face(UiFontRole.Panel), layout.Body, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        double shift = line.Baseline - Fonts.InkRise * layout.Body - line.Height / 2;
+        return new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(color), Margin = new Thickness(0, 0, DotWidth - 6, 0), VerticalAlignment = VerticalAlignment.Center, RenderTransform = new TranslateTransform(0, shift) };
+    }
     // The user's categories when they do not all fit: "分类 ⌄", or the one shown, underlined, with "⌄". A click lists them.
     // all: the list starts with "全部" (the header of a narrow strip, which has no room for it beside the name).
     private Border FilterPicker(ShelfSide side, ShelfCategory? shown, ShelfLayout layout, double labelRoom, bool all = false)
@@ -501,7 +519,7 @@ public partial class MainWindow
         var content = new DockPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 4, 0) };
         if (shown is not null)
         {
-            var dot = new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(shown.Color), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+            var dot = CategoryDot(shown.Color, layout);
             DockPanel.SetDock(dot, System.Windows.Controls.Dock.Left); content.Children.Add(dot);
         }
         // Without the settings' 1 DIP drop: beside the panel's filters that put the arrow below their middle (measured on screen).
@@ -520,25 +538,32 @@ public partial class MainWindow
         }
         var face = new Grid();
         face.Children.Add(content);
-        if (shown is not null) face.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(Look.Accent), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6, 0, 6, 0) });
-        var picker = new Border { Height = 22, CornerRadius = new CornerRadius(Look.Corner(6)), Child = face, Background = Brushes.Transparent, Cursor = Cursors.Hand,
+        // From the dot to "⌄", which balances the dot at the right.
+        if (shown is not null) face.Children.Add(Underline(6, 6));
+        var picker = new Border { Height = TabHeight(layout), CornerRadius = new CornerRadius(Look.Corner(6)), Child = face, Background = Brushes.Transparent, Cursor = Cursors.Hand,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
         AutomationProperties.SetName(picker, Loc.T("分类：", "Categories: ") + text);
+        // Where the name has no room at all, only the dot and "⌄" are left, and the tip always says which category is shown.
         if (shown is not null)
         {
-            picker.ToolTip = shown.Name;
-            picker.ToolTipOpening += (_, e) =>
-            {
-                if (label.Parent is not null && label.IsVisible && label.ActualWidth >= .5
-                    && TextWidth(shown.Name, layout.Body, FontWeights.Normal) <= label.ActualWidth + .5)
-                    e.Handled = true;
-            };
+            if (label.Parent is null) picker.ToolTip = shown.Name;
+            else CutTip(picker, label, shown.Name, layout);
         }
         picker.MouseEnter += (_, _) => { label.Foreground = UI.Brush(Look.Primary); chevron.Foreground = UI.Brush(Look.Primary); };
         picker.MouseLeave += (_, _) => { label.Foreground = UI.Brush(shown is null ? Look.Tertiary : Look.Primary); chevron.Foreground = UI.Brush(Look.Secondary); };
         picker.MouseLeftButtonUp += (_, e) => { e.Handled = true; OpenMenu(CategoryListMenu(side, all), picker); };
         picker.MouseRightButtonUp += (_, e) => e.Handled = true;
         return picker;
+    }
+    // The full name as the owner's tip, only while its label is cut short or hidden. The tip is set and taken away as the label's
+    // width changes; refusing it in ToolTipOpening instead still let it open over names shown whole.
+    private void CutTip(FrameworkElement owner, TextBlock label, string text, ShelfLayout layout)
+    {
+        double whole = TextWidth(text, layout.Body, FontWeights.Normal);
+        void Set() => owner.ToolTip = !label.IsVisible || label.ActualWidth + .5 < whole ? text : null;
+        label.SizeChanged += (_, _) => Set();
+        label.IsVisibleChanged += (_, _) => Set();
+        Set();
     }
     // An icon button's note: shown as soon as the pointer is on the button and gone as soon as it leaves. WPF's own note waits a
     // moment, and stays open while the pointer moves toward it, over the button beside.
@@ -589,26 +614,23 @@ public partial class MainWindow
     private Border Tab(ShelfSide side, Guid? id, string text, ShelfLayout layout, bool selected, string? color = null)
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
-        if (color is not null) content.Children.Add(new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(color), Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center });
+        if (color is not null) content.Children.Add(CategoryDot(color, layout));
         var label = new TextBlock { Text = text, FontFamily = UI.PanelFont, FontSize = layout.Body, Foreground = UI.Brush(selected ? Look.Primary : Look.Tertiary),
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140 };
         content.Children.Add(label);
         var face = new Grid();
         face.Children.Add(content);
-        // The underline is in the panel theme's accent, so it follows the theme.
-        if (selected) face.Children.Add(new Border { Height = 2, CornerRadius = new CornerRadius(1), Background = UI.Brush(Look.Accent), VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(6, 0, 6, 0) });
+        // The underline is in the panel theme's accent, so it follows the theme. With a dot it reaches DotReach past the name: the
+        // dot lies a little apart at the left, so a line from the dot to the name's end looked left of the filter's weight, while one
+        // starting under the dot's middle looked too far right.
+        if (selected) face.Children.Add(Underline(6, color is null ? 6 : 6 - DotReach));
         var tab = new Border
         {
-            Height = 22, CornerRadius = new CornerRadius(Look.Corner(6)), Child = face, Background = Brushes.Transparent,
+            Height = TabHeight(layout), CornerRadius = new CornerRadius(Look.Corner(6)), Child = face, Background = Brushes.Transparent,
             VerticalAlignment = VerticalAlignment.Center, Cursor = Cursors.Hand, AllowDrop = true
         };
         AutomationProperties.SetName(tab, text);
-        tab.ToolTip = text;
-        tab.ToolTipOpening += (_, e) =>
-        {
-            if (!label.IsVisible || TextWidth(text, layout.Body, FontWeights.Normal) <= label.ActualWidth + .5)
-                e.Handled = true;
-        };
+        CutTip(tab, label, text, layout);
         if (selected) AutomationProperties.SetItemStatus(tab, Loc.T("已选中", "Selected"));
         _shelfTabs.Add((tab, id, side));
         tab.MouseEnter += (_, _) => label.Foreground = UI.Brush(Look.Primary);

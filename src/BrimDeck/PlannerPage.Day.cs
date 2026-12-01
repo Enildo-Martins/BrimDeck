@@ -335,32 +335,13 @@ internal sealed partial class PlannerPage
             double bellSize = size - 0.5;
             var bell = AgendaDraw.Icon(AgendaRemindField.BellIcon, bellSize, Look.Reminder);
             bell.Margin = new Thickness(0, 0, 3, 0);
-            bell.RenderTransform = new TranslateTransform(0, bellSize * (24 - 11.5) / 24 - InkRise * size);
+            bell.RenderTransform = new TranslateTransform(0, bellSize * (24 - 11.5) / 24 - Fonts.InkRise * size);
             block.Inlines.Add(new InlineUIContainer(bell) { BaselineAlignment = BaselineAlignment.Baseline });
             block.Inlines.Add(new Run(remind));
         }
         if (marked) { Gap(); block.Inlines.Add(new Run(Loc.T("刚加入", "Just added"))); }
         return any ? block : null;
     }
-
-    // How far the middle of the panel font's ink for Chinese and digits lies above the baseline, for each DIP of its size: from the
-    // outlines of "提前 0123456789 分钟", the words a reminder shows.
-    private static double InkRise
-    {
-        get
-        {
-            if (_inkRiseFont == Fonts.Version) return _inkRise;
-            const double size = 100;
-            var text = new FormattedText("提前 0123456789 分钟", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, Fonts.Face(UiFontRole.Panel), size, Brushes.Black, 1);
-            var ink = text.BuildGeometry(new Point()).Bounds;
-            // A font that draws none of them: about what Segoe UI and YaHei give.
-            _inkRise = ink.IsEmpty || ink.Height <= 0 ? .35 : Math.Clamp((text.Baseline - (ink.Top + ink.Bottom) / 2) / size, .2, .5);
-            _inkRiseFont = Fonts.Version;
-            return _inkRise;
-        }
-    }
-    private static double _inkRise;
-    private static int _inkRiseFont = -1;
 
     // ---- Events as blocks ----
 
