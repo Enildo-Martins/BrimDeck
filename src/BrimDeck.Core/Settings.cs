@@ -716,9 +716,9 @@ public sealed class DeckSettings
     // Collapsed notch/capsule backdrop while music plays (Settings › Music › When collapsed). Default none keeps the plain surface.
     public MusicBackdrop MusicCompactBackdrop { get => _musicCompactBackdrop; set => _musicCompactBackdrop = Enum.IsDefined(value) ? value : MusicBackdrop.None; }
     private MusicBackdrop _musicCompactBackdrop = MusicBackdrop.None;
-    // Expanded music page backdrop: plain surface, soft cover tint, or blurred cover (Settings › Music › When expanded).
-    public MusicBackdrop MusicBackdrop { get => _musicBackdrop; set => _musicBackdrop = Enum.IsDefined(value) ? value : MusicBackdrop.Cover; }
-    private MusicBackdrop _musicBackdrop = MusicBackdrop.Cover;
+    // Expanded music page backdrop: plain surface, soft cover tint, or blurred cover (Settings › Music › When expanded). Default none.
+    public MusicBackdrop MusicBackdrop { get => _musicBackdrop; set => _musicBackdrop = Enum.IsDefined(value) ? value : MusicBackdrop.None; }
+    private MusicBackdrop _musicBackdrop = MusicBackdrop.None;
     // What dragging with the left button over the expanded music page does in each direction, and a two-finger touchpad swipe
     // to either side (MusicGestures). A number not listed does nothing.
     public MusicGestureAction MusicDragLeft { get => _musicDragLeft; set => _musicDragLeft = Gesture(value); }
@@ -1372,7 +1372,7 @@ public sealed class DeckSettings
         if (!Enum.IsDefined(MusicLyricsAlign)) MusicLyricsAlign = MusicLyricsAlign.Left;
         if (!Enum.IsDefined(MusicCaptionOrder)) MusicCaptionOrder = MusicCaptionOrder.TitleArtist;
         if (!Enum.IsDefined(MusicCompactBackdrop)) MusicCompactBackdrop = MusicBackdrop.None;
-        if (!Enum.IsDefined(MusicBackdrop)) MusicBackdrop = MusicBackdrop.Cover;
+        if (!Enum.IsDefined(MusicBackdrop)) MusicBackdrop = MusicBackdrop.None;
         if (!Enum.IsDefined(ClockStyle)) ClockStyle = ClockStyle.Minimal;
         if (!Enum.IsDefined(ClockColor)) ClockColor = ClockColor.White;
         if (!Enum.IsDefined(ClockDatePosition)) ClockDatePosition = ClockDatePosition.Right;

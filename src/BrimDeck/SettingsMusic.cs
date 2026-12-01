@@ -295,8 +295,6 @@ public sealed partial class SettingsWindow
             MusicChoice(Loc.T("背景", "Backdrop"), S.MusicCompactBackdrop,
                 [(MusicBackdrop.None, Loc.T("无", "None")), (MusicBackdrop.Cover, Loc.T("模糊封面", "Blurred cover")), (MusicBackdrop.Glow, Loc.T("封面色晕", "Cover glow"))],
                 v => Change(s => s.MusicCompactBackdrop = v),
-                help: Loc.T("收起播放音乐时：无则只用主题表面；模糊封面用当前封面的模糊图；封面色晕用从封面取的淡色。",
-                    "While collapsed and music is playing: None keeps the plain surface; Blurred cover uses a soft copy of the artwork; Cover glow uses a tint taken from it."),
                 width: 320, group: nameof(DeckSettings.MusicCompactBackdrop))]);
         SectionTitle(Loc.T("展开时", "When expanded"));
         var lyricColor = Row(Loc.T("当前歌词颜色", "Current lyric color"), ColorSwatches("MusicLyricColor", Loc.T("当前歌词颜色 ", "Current lyric color "),
@@ -310,8 +308,6 @@ public sealed partial class SettingsWindow
             MusicChoice(Loc.T("背景", "Backdrop"), S.MusicBackdrop,
                 [(MusicBackdrop.None, Loc.T("无", "None")), (MusicBackdrop.Cover, Loc.T("模糊封面", "Blurred cover")), (MusicBackdrop.Glow, Loc.T("封面色晕", "Cover glow"))],
                 v => Change(s => s.MusicBackdrop = v),
-                help: Loc.T("展开音乐页时：无则与其他页面一样只用主题表面；模糊封面用当前封面的模糊图；封面色晕用从封面取的淡色。",
-                    "On the expanded music page: None keeps the same plain surface as other pages; Blurred cover uses a soft copy of the artwork; Cover glow uses a tint taken from it."),
                 enabled: S.MusicPage, width: 320, group: nameof(DeckSettings.MusicBackdrop)),
         };
         if (PageLayoutCards() is { } layout) rows.Add(layout);
