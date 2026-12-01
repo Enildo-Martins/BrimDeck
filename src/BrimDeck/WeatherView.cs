@@ -67,7 +67,7 @@ internal sealed partial class WeatherView : Grid
         {
             if (!IsVisible) { Pause(); return; }
             // Opened again: the hours start where they do by default.
-            _hourShift = HourDefault;
+            _hourShift = HourDefault; DropMove();
             if (!IsLoaded) return;
             state = WeatherData.Load(() => _app.Settings);
             await ResumeAsync();
@@ -100,6 +100,7 @@ internal sealed partial class WeatherView : Grid
     private void Pause()
     {
         _timer.Stop(); _minute.Stop();
+        DropMove();
         CloseMenu();
         Cancel();
     }
@@ -134,7 +135,7 @@ internal sealed partial class WeatherView : Grid
         CloseMenu();
         if (state.Selected == index) return;
         state.Selected = index; _app.QueueSave();
-        _warning = null; _hourShift = HourDefault;
+        _warning = null; _hourShift = HourDefault; DropMove();
         foreach (var deck in _app.Decks) deck.WeatherSelectionChanged(this);
         await Refresh();
     }
@@ -144,7 +145,7 @@ internal sealed partial class WeatherView : Grid
     {
         if (key.Length > 0 && state.TrySnapshot(key, out var cached)) { _snapshot = cached; _shownKey = key; }
         else { _snapshot = null; _shownKey = key; }
-        _warning = null; _hourShift = HourDefault;
+        _warning = null; _hourShift = HourDefault; DropMove();
     }
 
     // ---- Fetching ----
@@ -282,6 +283,8 @@ internal sealed partial class WeatherView : Grid
     internal void Show(bool force = false)
     {
         if (_width <= 0 || _height <= 0) return;
+        // The hours are moving: drawn once they settle (WeatherView.Hours.cs), with whatever changed meanwhile.
+        if (_chartMoving) return;
         string key = ShownKey();
         if (!force && key == _drawnKey) return;
         _drawnKey = key;

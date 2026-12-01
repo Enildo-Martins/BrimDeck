@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Shapes;
+using System.Windows.Threading;
 using BrimDeck.Core;
 
 namespace BrimDeck;
@@ -43,6 +44,41 @@ internal sealed partial class WeatherView
     // A drag of the chart: where the pointer went down, and what follows it and ends it.
     private (double X, Action<double> Follow, Action End)? _drag;
     private Action<int>? _moveHours;
+    // Where the window is heading: the arrows step on from there, not from where it last settled.
+    private int _hourTarget = HourDefault;
+    // The strip is moving (a slide, a drag, or the wait after a wheel step): the page is not drawn again meanwhile (Show), so a
+    // refresh of the data or the clock does not put the window back where it last settled. It is drawn once the window settles.
+    private bool _chartMoving;
+    // Wheel steps smaller than a notch (a touchpad, a fine wheel), added up until they make an hour.
+    private double _wheelRest;
+    // After a wheel step the page waits this long for the next one before it is drawn again, so a run of steps draws it once.
+    private static readonly TimeSpan SettleWait = TimeSpan.FromMilliseconds(350);
+    private DispatcherTimer? _settleTimer;
+    private Action? _settle;
+
+    private void SettleLater(Action settle)
+    {
+        if (!_chartMoving) return;
+        _settle = settle;
+        if (_settleTimer is null)
+        {
+            _settleTimer = new DispatcherTimer { Interval = SettleWait };
+            _settleTimer.Tick += (_, _) => { _settleTimer.Stop(); var action = _settle; _settle = null; action?.Invoke(); };
+        }
+        _settleTimer.Stop(); _settleTimer.Start();
+    }
+
+    private void StopSettle() { _settleTimer?.Stop(); _settle = null; }
+
+    // Ends a move without settling (the page hidden, another place chosen): the next Show draws the page again.
+    private void DropMove()
+    {
+        StopSettle();
+        _wheelRest = 0;
+        if (!_chartMoving) return;
+        _chartMoving = false;
+        _drawnKey = "";
+    }
     // Puts the chart's line at now where the minute has moved it.
     private Action? MoveNow;
 
@@ -103,28 +139,50 @@ internal sealed partial class WeatherView
         var (chart, slideTo, offset) = Chart(s, line, temperatures, nowAt, start, now, width, height, min < 0 || max > 0);
         // The window settles on a whole hour: the page is drawn again there (the strip lies where it was, so nothing jumps), with
         // the title, the arrows and the figures that belong to the window.
-        int target = shift;
-        void Settle(int to) { _hourShift = to; Show(force: true); }
-        void Move(int to)
+        int target = _hourTarget = shift;
+        void Settle(int to)
+        {
+            // A move dropped meanwhile (the page hidden, another place chosen) leaves the window where the page puts it.
+            if (!_chartMoving) return;
+            StopSettle();
+            _chartMoving = false; _wheelRest = 0;
+            _hourShift = to;
+            Show(force: true);
+        }
+        // The wheel waits for its next step before the page is drawn again; the arrows and a drag settle as the slide ends.
+        void Move(int to, bool wait)
         {
             to = Math.Clamp(to, min, max);
-            if (to == target) return;
-            target = to;
-            slideTo(current + to, true, () => Settle(to));
+            if (to == target) { _wheelRest = 0; return; }
+            target = _hourTarget = to;
+            _chartMoving = true; StopSettle();
+            slideTo(current + to, true, wait ? () => SettleLater(() => Settle(to)) : () => Settle(to));
         }
-        _moveHours = Move;
+        _moveHours = to => Move(to, false);
         if (min < 0 || max > 0)
         {
-            chart.MouseWheel += (_, e) => { e.Handled = true; Move(target + (e.Delta < 0 ? 3 : -3)); };
+            // A notch of 120 is three hours; finer steps add up to whole hours.
+            chart.MouseWheel += (_, e) =>
+            {
+                e.Handled = true;
+                double hours = -e.Delta / 120.0 * 3;
+                if (Math.Sign(hours) != Math.Sign(_wheelRest)) _wheelRest = 0;
+                _wheelRest += hours;
+                int step = (int)Math.Truncate(_wheelRest);
+                if (step == 0) return;
+                _wheelRest -= step;
+                Move(target + step, true);
+            };
             chart.MouseLeftButtonDown += (_, e) =>
             {
                 double from = offset(), slot = width / Shown;
+                _chartMoving = true; StopSettle(); _wheelRest = 0;
                 _drag = (e.GetPosition(this).X,
                     x => slideTo(Math.Clamp(from - x / slot, current + min, current + max), false, null),
                     () =>
                     {
                         int to = Math.Clamp((int)Math.Round(offset()) - current, min, max);
-                        target = to;
+                        target = _hourTarget = to;
                         slideTo(current + to, true, () => Settle(to));
                     });
                 CaptureMouse(); e.Handled = true;
@@ -163,9 +221,9 @@ internal sealed partial class WeatherView
     private FrameworkElement HourTools(int shift, int min, int max, int home)
     {
         var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) };
-        var earlier = IconButton(BackIcon, Loc.T("向前 12 小时", "12 hours earlier"), () => _moveHours?.Invoke(_hourShift - 12));
+        var earlier = IconButton(BackIcon, Loc.T("向前 12 小时", "12 hours earlier"), () => _moveHours?.Invoke(_hourTarget - 12));
         earlier.IsEnabled = shift > min;
-        var later = IconButton(NextIcon, Loc.T("向后 12 小时", "12 hours later"), () => _moveHours?.Invoke(_hourShift + 12));
+        var later = IconButton(NextIcon, Loc.T("向后 12 小时", "12 hours later"), () => _moveHours?.Invoke(_hourTarget + 12));
         later.IsEnabled = shift < max;
         foreach (var button in new[] { earlier, later })
         {
