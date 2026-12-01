@@ -887,9 +887,11 @@ internal sealed class MusicMarquee : FrameworkElement
         dc.PushTransform(_shift);
         double x = Wrap || overflow > 0 || !CenterWhenFits ? 0 : Snap((size.Width - text.Width) / 2);
         ApplyKaraoke(text, x);
-        // Wrapped lyrics sit at the top so the next line can sit tight underneath; other marquees stay vertically centred, or
-        // on the row's baseline when one is given.
-        double y = Wrap ? 0 : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
+        // Wrapped lyrics are as tall as their rows (MeasureWrapHeight), so the next line sits tight underneath; a single row is
+        // shorter than the line it stands in and is centred in it, as the lines around it are, so it keeps the same gap above
+        // and below. Other marquees stay vertically centred, or on the row's baseline when one is given.
+        double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2))
+            : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
         dc.DrawText(text, new Point(x, y));
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));
