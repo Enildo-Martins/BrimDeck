@@ -87,7 +87,7 @@ internal sealed partial class MonitorView : Grid
     // plan's order. temperatures: the gauges carry the processor's and the graphics adapter's temperatures after their figures, and
     // the drives' entries theirs (the layout's StorageLines and StorageColumns are the places kept for the volumes under memory and
     // network); smallTemperature: the gauge shown small may have a temperature, so its line is widened for one.
-    public MonitorView(ExpandedPlan plan, MonitorColors colors, MonitorMain main, ProcessSort sort, MonitorProcessView processView,
+    public MonitorView(ExpandedPlan plan, MonitorColors colors, MonitorMain main, ProcessSort sort,
         Action<MonitorMain> mainChanged, Action<ProcessSort> sortChanged, Action<bool> hold, Action<GpuSample> gpuChanged, bool temperatures, bool smallTemperature,
         PowerOptions power, FrameworkElement? message = null, CoreDisplay coreDisplay = CoreDisplay.Auto, bool free = false, int matrixColumns = 0)
     {
@@ -309,13 +309,13 @@ internal sealed partial class MonitorView : Grid
         if (plan.List == ExpandedList.Full)
         {
             // The list alone: it fills the page.
-            _list = new ProcessListView(layout, sort, processView, sortChanged, hold, Open);
+            _list = new ProcessListView(layout, sort, sortChanged, hold, Open);
             Children.Add(_list);
         }
         else if (layout.List == ListPlacement.None) { if (bands.Count > 0) Children.Add(readings); }
         else
         {
-            _list = new ProcessListView(layout, sort, processView, sortChanged, hold, Open);
+            _list = new ProcessListView(layout, sort, sortChanged, hold, Open);
             if (layout.List == ListPlacement.Side)
             {
                 // The list keeps its share of the width within its bounds; the readings keep at least 260 DIP.
@@ -516,7 +516,7 @@ internal sealed partial class MonitorView : Grid
         if (_card is not null)
         {
             var sample = _processes?.For(_card.Id, _list?.Sort ?? ProcessSort.Cpu);
-            if (sample is null) CloseCard(animate: true); else _card.Show(sample, _cores, _layout.Body, _layout.Caption);
+            if (sample is null) CloseCard(animate: true); else _card.Show(sample, _cores, _layout.Body, _layout.Caption, _processes!.GpuReadable);
         }
     }
 
@@ -546,7 +546,7 @@ internal sealed partial class MonitorView : Grid
         if (_card?.Id == sample.Id) { CloseCard(animate: true); return; }
         CloseCard(animate: true);
         var card = new ProcessCard(_layout.Body, _layout.Caption, Look);
-        card.Show(sample, _cores, _layout.Body, _layout.Caption);
+        card.Show(sample, _cores, _layout.Body, _layout.Caption, _processes?.GpuReadable ?? true);
         card.MouseLeftButtonUp += (_, e) => { e.Handled = true; CloseCard(animate: true); };
         card.Switched += () => CloseCard(animate: true);
         card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));

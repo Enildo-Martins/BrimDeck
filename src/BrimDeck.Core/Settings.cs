@@ -888,7 +888,6 @@ public sealed class DeckSettings
     public string? MonitorGpuName { get; set; }
     // Where the graphics adapters' usage comes from, on the page and the collapsed row alike (GpuUsageSource).
     public GpuUsageSource MonitorGpuUsage { get; set; }
-    public MonitorProcessView MonitorProcessView { get; set; }
     // The expanded page shows the temperatures the system reports (Temperatures); off, none are read for it. Off by default: asking
     // a driver for a temperature froze one laptop (SensorStops), so a new user turns them on knowingly.
     public bool MonitorTemperatures { get; set; }
@@ -1349,7 +1348,6 @@ public sealed class DeckSettings
         if (!Enum.IsDefined(MonitorGpuUsage)) MonitorGpuUsage = GpuUsageSource.Driver;
         MonitorGpu = string.IsNullOrWhiteSpace(MonitorGpu) ? null : MonitorGpu.Trim();
         MonitorGpuName = MonitorGpu is null || string.IsNullOrWhiteSpace(MonitorGpuName) ? null : MonitorGpuName.Trim();
-        if (!Enum.IsDefined(MonitorProcessView)) MonitorProcessView = MonitorProcessView.Auto;
         if (!Enum.IsDefined(CompactSmoothing)) CompactSmoothing = CompactSmoothing.Ten;
         if (!Enum.IsDefined(CoreDisplay)) CoreDisplay = CoreDisplay.Auto;
         CoreMatrixColumns = CoreMatrix.NormalizeColumns(CoreMatrixColumns);

@@ -161,6 +161,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (Wants("stills")) await Stills();
             if (Wants("themes")) await Themes();
             if (Wants("monitor")) await Monitor();
+            if (scenes.Contains("process-gpu")) await ProcessGpuScene();
             if (Wants("devices")) await DevicesScene();
             if (Wants("shelf")) await ShelfScene();
             if (Wants("hero")) await Hero();
@@ -1089,6 +1090,64 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Save("compact-monitor-heat", scale);
         _settings.CompactReadings = readings;
         _settings.NotchMonitor = false; _settings.NotchMusic = true; Refresh();
+        Program.SetProperty(app, "Exiting", false);
+        _settings.Animations = true;
+        await Settle();
+    }
+
+    // For checking the process list's GPU (only when asked for, "process-gpu"): rows sorted by GPU, detailed and compact, on a
+    // wide and a narrow page; the CPU sort, which has no GPU column; the figures before they are read ("—"); a machine that cannot
+    // read them (two pills, the GPU sort shown as CPU); an app's card with the GPU, before it is read, and without it.
+    private async Task ProcessGpuScene()
+    {
+        const double scale = 2;
+        Program.SetProperty(app, "Exiting", true);
+        _settings.Animations = false;
+        var sample = MonitorSample();
+        var plain = sample.Processes.OrDefault!;
+        // By pid, as MonitorSample names the apps: Chrome, the desktop window manager, Cursor, Code, Edge, NetEase, Explorer, PowerShell.
+        var gpu = new Dictionary<int, double> { [6388] = 23.4, [1876] = 12, [9012] = 8.1, [4120] = 4.6, [2210] = 1.2, [5320] = 0.8, [7740] = 0.3, [3304] = 0 };
+        ProcessSample With(ProcessSample entry, bool read) => entry with
+        {
+            GpuPercent = read ? gpu.GetValueOrDefault(entry.Pid) : null,
+            Members = [.. entry.Members.Select((member, i) => member with { GpuPercent = read ? Math.Round(gpu.GetValueOrDefault(entry.Pid) / (i + 1.6), 1) : null })]
+        };
+        ProcessList Of(bool read, bool readable) => new(
+            [.. plain.Top.Select(entry => With(entry, read))], [.. plain.ByMemory.Select(entry => With(entry, read))],
+            [.. plain.Top.Select(entry => With(entry, read)).OrderByDescending(entry => entry.GpuPercent ?? 0).ThenByDescending(entry => entry.CpuPercent)]) { GpuReadable = readable };
+        var monitorKey = _deck.GetType().GetField("_monitorKey", Program.Any)!;
+        async Task Shot(string name, ProcessSort sort, ProcessList list, double width, double height, bool card = false)
+        {
+            _settings.MonitorSort = sort;
+            _settings.MonitorWidth = width; _settings.MonitorHeight = height;
+            // Built again for each picture, so the sort and the rows are the page's own from the start.
+            monitorKey.SetValue(_deck, "");
+            SelectPage(DeckPage.Usage); SelectPage(DeckPage.Monitor);
+            _deck.SetExpanded(true, true);
+            var snapshot = sample with { Processes = list };
+            await Settle(); Program.Call(_deck, "MonitorUpdated", [typeof(MonitorSnapshot)], snapshot); await Settle();
+            if (card)
+            {
+                var page = Program.Field(_deck, "_monitorView")!;
+                var first = list.Ranked(list.Shown(sort))[0];
+                Program.Call(page, "Open", [typeof(ProcessSample), typeof(Rect)], first, new Rect(0, 40, 300, 24));
+                await Settle();
+            }
+            await Save("process-gpu-" + name, scale);
+        }
+        // The side list from its narrowest (a page of 520 gives it 220) to wide: every column where the name keeps room, else the
+        // sorted figure alone.
+        foreach (double width in new[] { 520.0, 560, 600, 640, 760 })
+            await Shot($"gpu-{width:0}", ProcessSort.Gpu, Of(true, true), width, 260);
+        await Shot("cpu-760", ProcessSort.Cpu, Of(true, true), 760, 260);
+        await Shot("cpu-520", ProcessSort.Cpu, Of(true, true), 520, 260);
+        await Shot("waiting", ProcessSort.Gpu, Of(false, true), 760, 260);
+        await Shot("unreadable", ProcessSort.Gpu, Of(false, false), 760, 260);
+        await Shot("card", ProcessSort.Gpu, Of(true, true), 760, 300, card: true);
+        await Shot("card-waiting", ProcessSort.Cpu, Of(false, true), 760, 300, card: true);
+        await Shot("card-unreadable", ProcessSort.Cpu, Of(false, false), 760, 300, card: true);
+        _settings.MonitorSort = ProcessSort.Cpu;
+        SelectPage(DeckPage.Usage);
         Program.SetProperty(app, "Exiting", false);
         _settings.Animations = true;
         await Settle();

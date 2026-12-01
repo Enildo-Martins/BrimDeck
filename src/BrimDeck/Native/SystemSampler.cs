@@ -415,7 +415,7 @@ internal sealed class SystemSampler : IDisposable
         else if (listProcesses || !_lastProcesses.HasValue || now - _processesAt >= ProcessSeconds)
         {
             // Named after the first list is shown (Resolve): the executables' descriptions and icons take 200 to 480 ms on the first list.
-            _lastProcesses = _processes.Sample(now, _gpuWanted ? _gpu.ProcessUsage : null, name: !listProcesses); _processesAt = now;
+            _lastProcesses = _processes.Sample(now, _gpu.ProcessUsage, _gpu.ProcessUsageReadable, name: !listProcesses); _processesAt = now;
         }
         // Asked on every tick, so the zones' counters leave the query once temperatures are no longer wanted or a better source gives them.
         if (_zones!.Sample(temperatures && !_processorHeat && counters, now) is { } zone) cpu = cpu.Map(sample => sample with { Temperature = zone.Celsius, TemperatureZone = zone.Zone });
@@ -719,15 +719,18 @@ internal sealed class ProcessProvider : IDisposable
 
     // The rows of the last list that were left without their names and icons (Sample with name false), for Resolve.
     private List<ProcessSample>? _unnamedByCpu, _unnamedByMemory, _unnamedByGpu, _plainByCpu, _plainByMemory, _plainByGpu;
+    private bool _gpuReadable = true;
 
     // The list left unnamed is let go: it is old once the readings pause or the page no longer lists processes.
     public void Forget() => _unnamedByCpu = _unnamedByMemory = _unnamedByGpu = _plainByCpu = _plainByMemory = _plainByGpu = null;
 
     // name false: the rows carry the executables' names (or the descriptions already found) and no icons, and Resolve names them later.
-    // gpu: each process's busiest engine in percent from the graphics counters (GpuCounters.ProcessUsage); null when the adapters are not read.
-    public Reading<ProcessList> Sample(double now, IReadOnlyDictionary<int, double>? gpu = null, bool name = true)
+    // gpu: the processes' shares of the graphics engines (GpuProvider.ProcessUsage); null while the engines are not read, which
+    // leaves every GPU figure unknown. gpuReadable: false once the machine is known to give none (ProcessList.GpuReadable).
+    public Reading<ProcessList> Sample(double now, GpuProcessUsage? gpu = null, bool gpuReadable = true, bool name = true)
     {
         Forget();
+        _gpuReadable = gpuReadable;
         if (!Read()) return Reading<ProcessList>.Unavailable(Why.NoProcesses);
         var current = new Dictionary<int, (long, long)>();
         var samples = new List<ProcessSample>(512);
@@ -745,8 +748,7 @@ internal sealed class ProcessProvider : IDisposable
                 var image = length > 0 ? Marshal.PtrToStringUni(Marshal.ReadIntPtr(entry, 64), length / 2) : pid == 4 ? "System" : "";
                 current[pid] = (created, time);
                 double cpu = _previous.TryGetValue(pid, out var before) && before.Created == created ? MonitorMetrics.CpuPercent(before.Time, time, seconds) ?? 0 : 0;
-                double gpuPercent = gpu is not null && gpu.TryGetValue(pid, out var share) ? share : 0;
-                if (image.Length > 0) samples.Add(new ProcessSample(pid, image, cpu, memory, image.ToLowerInvariant()) { GpuPercent = gpuPercent });
+                if (image.Length > 0) samples.Add(new ProcessSample(pid, image, cpu, memory, image.ToLowerInvariant()) { GpuPercent = gpu?.Of(pid) });
             }
             int next = Marshal.ReadInt32(entry);
             if (next == 0) break;
@@ -758,13 +760,13 @@ internal sealed class ProcessProvider : IDisposable
         NameCache.Trim(_apps, samples.Select(sample => sample.AppKey ?? sample.Name), MaximumApps);
         if (then is null) return Reading<ProcessList>.Unavailable(Why.Waiting);
         double elapsed = seconds;
-        var top = _cpuRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Cpu), sample => sample.CpuPercent, elapsed, Hold);
-        var byMemory = _memoryRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Memory), sample => sample.MemoryBytes, elapsed, Hold);
-        var byGpu = _gpuRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Gpu), sample => sample.GpuPercent, elapsed, Hold);
-        if (name) return new ProcessList(Named(top.Take(Kept)), Named(byMemory.Take(Kept)), Named(byGpu.Take(Kept)));
+        var top = _cpuRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Cpu, gpu), sample => sample.CpuPercent, elapsed, Hold);
+        var byMemory = _memoryRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Memory, gpu), sample => sample.MemoryBytes, elapsed, Hold);
+        var byGpu = _gpuRanking.Arrange(ProcessSample.Folded(samples, ProcessSort.Gpu, gpu), sample => sample.GpuPercent ?? 0, elapsed, Hold);
+        if (name) return new ProcessList(Named(top.Take(Kept)), Named(byMemory.Take(Kept)), Named(byGpu.Take(Kept))) { GpuReadable = gpuReadable };
         _unnamedByCpu = top.Take(Kept).ToList(); _unnamedByMemory = byMemory.Take(Kept).ToList(); _unnamedByGpu = byGpu.Take(Kept).ToList();
         _plainByCpu = Plain(_unnamedByCpu); _plainByMemory = Plain(_unnamedByMemory); _plainByGpu = Plain(_unnamedByGpu);
-        return new ProcessList(_plainByCpu, _plainByMemory, _plainByGpu);
+        return new ProcessList(_plainByCpu, _plainByMemory, _plainByGpu) { GpuReadable = gpuReadable };
     }
 
     // The list left unnamed by the last Sample, named now (the descriptions and the icons are looked up here); null when there is none, or
@@ -778,7 +780,7 @@ internal sealed class ProcessProvider : IDisposable
         var byCpu = Named(cpu); var byMemory = Named(memory); var byGpu = Named(gpu);
         bool same = ProcessIcons.Prepared == icons && Same(byCpu, plainCpu) && Same(byMemory, plainMemory) && Same(byGpu, plainGpu);
         if (same) return null;
-        return new ProcessList(byCpu, byMemory, byGpu);
+        return new ProcessList(byCpu, byMemory, byGpu) { GpuReadable = _gpuReadable };
     }
     private static bool Same(List<ProcessSample> named, List<ProcessSample> plain)
         => named.Count == plain.Count && named.Zip(plain).All(pair => pair.First.Name == pair.Second.Name && pair.First.Path == pair.Second.Path);

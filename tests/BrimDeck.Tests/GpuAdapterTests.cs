@@ -64,13 +64,23 @@ internal static class GpuAdapterTests
         check("GPU totals: each adapter on its own, processes summed", totals[Nvidia].Engines["3D"] == 30 && totals[Intel].Engines["3D"] == 55 && totals.Count == 4);
         check("GPU totals: an adapter's usage is its busiest engine type", totals[Nvidia].Usage == 40 && totals[Intel].Usage == 55);
         check("GPU totals: memory per adapter, unlisted is unknown", totals[Nvidia].Dedicated == 1_180_934_144 && totals[Intel].Shared == 600_000_000 && totals[Warp].Shared is null);
-        check("GPU process usage: each process's busiest engine (Task Manager)", counters.ProcessUsage[100] == 40 && counters.ProcessUsage[200] == 15
-            && counters.ProcessUsage[300] == 90 && counters.ProcessUsage[400] == 70);
+        var usage = counters.ProcessUsage!;
+        check("GPU process usage: each process's busiest engine (Task Manager)", usage.Of(100) == 40 && usage.Of(200) == 15
+            && usage.Of(300) == 90 && usage.Of(400) == 70 && usage.Of(999) == 0);
+        // 100 and 200 share the NVIDIA 3D engine (15 + 15) and 100 also decodes video at 40: the busiest engine is 40, not 40 + 15.
+        check("GPU process usage: an app's processes are summed per engine, then the busiest kept", usage.Of([100, 200]) == 40);
+        // 300 is at 55 on the Intel adapter and 90 on another: the adapters are not added up.
+        check("GPU process usage: engines of other adapters are not added up", usage.Of([300]) == 90 && usage.Of([100, 300]) == 90);
+        check("GPU process usage: none listed is 0", usage.Of([998, 999]) == 0 && GpuProcessUsage.None.Of(1) == 0);
+        check("GPU process usage: one process listed twice on an engine is summed",
+            new GpuProcessUsage([(1, 0, 10), (1, 0, 5), (1, 1, 12), (2, 0, 30)]).Of(1) == 15
+            && new GpuProcessUsage([(1, 0, 10), (1, 0, 5), (1, 1, 12), (2, 0, 30)]).Of([1, 2]) == 45);
         counters.ForgetProcessUsage();
-        check("GPU process usage: a failed or closed reading drops the last shares", counters.ProcessUsage.Count == 0);
+        check("GPU process usage: a failed or closed reading drops the last shares", counters.ProcessUsage is null);
         var again = Counters(counters, nvidia3D: 80);
         check("GPU totals: a new reading starts from nothing", again[Nvidia].Engines["3D"] == 80 && again[Nvidia].Usage == 80);
-        check("GPU process usage: a new reading fills the shares again", counters.ProcessUsage[100] == 40 && counters.ProcessUsage[200] == 40);
+        check("GPU process usage: a new reading fills the shares again", counters.ProcessUsage!.Of(100) == 40 && counters.ProcessUsage.Of(200) == 40
+            && counters.ProcessUsage.Of([100, 200]) == 80);
         var copies = counters.Sum([("pid_1_luid_0x00000000_0x0001795E_phys_0_eng_3_engtype_Copy", 35), ("pid_2_luid_0x00000000_0x0001795E_phys_0_eng_3_engtype_Copy", 25),
             ("pid_1_luid_0x00000000_0x0001795E_phys_0_eng_4_engtype_Copy", 50), ("pid_1_luid_0x00000000_0x0001795E_phys_1_eng_3_engtype_Copy", 20)], [], []);
         check("GPU totals: engines of one type are read apart, the busiest kept (Task Manager)", copies[Nvidia].Engines["Copy"] == 60 && copies[Nvidia].Usage == 60);
