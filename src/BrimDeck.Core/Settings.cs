@@ -199,8 +199,9 @@ public sealed class WeatherSettings
 public enum CompactPart { Rings, Music, Monitor, Equalizer, Clock, Transfer, Devices, Notices, Agents, Agenda, Weather }
 public static class CompactParts
 {
-    // The order of new settings and of restoring the defaults: the equalizer and the clock come last, the clock at the very end.
-    public static IReadOnlyList<CompactPart> Default { get; } = [CompactPart.Rings, CompactPart.Music, CompactPart.Monitor, CompactPart.Transfer, CompactPart.Devices, CompactPart.Weather, CompactPart.Notices, CompactPart.Agenda, CompactPart.Equalizer, CompactPart.Clock];
+    // The order of new settings and of restoring the defaults: the weather after the planner, then the equalizer and the clock,
+    // the clock at the very end.
+    public static IReadOnlyList<CompactPart> Default { get; } = [CompactPart.Rings, CompactPart.Music, CompactPart.Monitor, CompactPart.Transfer, CompactPart.Devices, CompactPart.Notices, CompactPart.Agenda, CompactPart.Weather, CompactPart.Equalizer, CompactPart.Clock];
     // The order in which parts missing from a saved file are added after its own. A file saved before the equalizer and the clock
     // were put in order adds them after its parts, the clock last, where they stood; the devices' batteries (1.3.0) and then the
     // notices' count join last, and after them the planner's part.
@@ -665,12 +666,13 @@ public sealed class DeckSettings
     // color, Cover the playing song's, Custom EqualizerCustomColor. Gradient is not offered and reads as White.
     public ClockColor EqualizerColor { get; set; } = ClockColor.Cover;
     public string EqualizerCustomColor { get; set; } = ClockColors.DefaultCustom;
-    // The notch and the capsule each switch the clock on; its style, color, hour format and seconds are shared.
-    public bool NotchClock { get; set; }
-    public bool CapsuleClock { get; set; }
-    // The file transfer's count on the notch and the capsule; shown only while the file transfer holds files.
-    public bool NotchTransfer { get; set; } = true;
-    public bool CapsuleTransfer { get; set; } = true;
+    // The notch and the capsule each switch the clock on; its style, color, hour format and seconds are shared. Both show it by
+    // default. A file without the switch predates the clock, which then starts as a new part does.
+    public bool NotchClock { get; set; } = true;
+    public bool CapsuleClock { get; set; } = true;
+    // The file transfer's count on the notch and the capsule; shown only while the file transfer holds files. Off by default.
+    public bool NotchTransfer { get; set; }
+    public bool CapsuleTransfer { get; set; }
     public ClockStyle ClockStyle { get; set; }
     public ClockColor ClockColor { get; set; }
     public string ClockCustomColor { get; set; } = ClockColors.DefaultCustom;
@@ -913,9 +915,9 @@ public sealed class DeckSettings
     public AgendaView AgendaView { get; set; }
     public bool AgendaBlocks { get; set; }
     // The notch and the capsule each show the planner's part (CompactPart.Agenda): today's event, to-dos and note, as chosen
-    // below; shown only while there is any. On by default.
-    public bool NotchAgenda { get; set; } = true;
-    public bool CapsuleAgenda { get; set; } = true;
+    // below; shown only while there is any. Off by default.
+    public bool NotchAgenda { get; set; }
+    public bool CapsuleAgenda { get; set; }
     // What the planner's part shows. The three switches choose the kinds it may show; AgendaStripMode, whether one of them at a
     // time (Auto, AgendaStrip.Shown) or all that have something. The event shows its time with or without its title, the to-dos
     // their number or the first one's words.
@@ -958,9 +960,9 @@ public sealed class DeckSettings
     public bool NotchDevices { get; set; }
     public bool CapsuleDevices { get; set; }
     // The notch and the capsule each show the notices (CompactPart.Notices): the unread notices and, with NoticeStripAgents,
-    // the coding agents' sessions; shown only while there is any. On by default.
-    public bool NotchNotices { get; set; } = true;
-    public bool CapsuleNotices { get; set; } = true;
+    // the coding agents' sessions; shown only while there is any. Off by default.
+    public bool NotchNotices { get; set; }
+    public bool CapsuleNotices { get; set; }
     // The coding agents found on this PC the last time the settings looked (AgentHarnesses ids), listed again without looking.
     public List<string> AgentHarnessesFound { get; set; } = [];
     // The coding agents (AgentHarnesses ids) whose approvals, and whose questions, are answered on the island although the tool

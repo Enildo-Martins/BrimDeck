@@ -326,12 +326,12 @@ internal static class ShelfTests
             && new DeckSettings { ShelfShown = ShelfShown.Files }.Copy() is { ShelfShown: ShelfShown.Files }
             && new DeckSettings { ShelfArrangement = ShelfArrangement.Stacked }.ShelfStacked()
             && !new DeckSettings { ShelfArrangement = ShelfArrangement.Stacked, ShelfShown = ShelfShown.Clipboard }.ShelfStacked()
-            && !new DeckSettings { ShelfShown = ShelfShown.Clipboard }.ShowsTransfer(CompactStyle.Notch)
-            && new DeckSettings { ShelfShown = ShelfShown.Files }.ShowsTransfer(CompactStyle.Notch));
+            && !new DeckSettings { ShelfShown = ShelfShown.Clipboard, CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule)
+            && new DeckSettings { ShelfShown = ShelfShown.Files, CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule));
         DeckPages.SetSize(settings, DeckPage.Clipboard, 2000, 100);
         check("Shelf settings: the page's size is its own and kept within the limits", DeckPages.Size(settings, DeckPage.Clipboard) == (1200, 140) && settings.MonitorWidth == MonitorSizes.Default.Width);
-        settings.ClipboardPage = false;
-        check("Shelf settings: the file transfer's count needs the page", !settings.ShowsTransfer(CompactStyle.Notch) && new DeckSettings().ShowsTransfer(CompactStyle.Capsule)
+        settings.ClipboardPage = false; settings.NotchTransfer = true;
+        check("Shelf settings: the file transfer's count needs the page", !settings.ShowsTransfer(CompactStyle.Notch) && new DeckSettings { CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule)
             && !new DeckSettings().ShowsTransfer(CompactStyle.Line));
         var normalized = new DeckSettings { ClipboardExcluded = ["KeePass.exe", " keepass ", "", "1Password", @" C:\Apps\Bitwarden.exe ", "bitwarden", @"D:\.exe"], ClipboardWidth = double.NaN };
         normalized.Normalize();

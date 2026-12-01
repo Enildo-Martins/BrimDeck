@@ -585,8 +585,8 @@ internal static class NoticeCoreTests
         check("The notices page is saved as number 5, after the devices page; as the opening page, 7, after the part under the pointer", (int)DeckPage.Devices == 4 && (int)DeckPage.Notices == 5 && (int)DefaultDeckPage.Notices == 7);
         DeckPages.SetSize(settings, DeckPage.Notices, 100, 9999);
         check("Dragging the notices page keeps it within the page limits", settings.NoticesWidth == DeckPages.MinWidth && settings.NoticesHeight == DeckPages.MaxHeight);
-        var strip = new DeckSettings { NotchNotices = false, NoticesPage = false };
-        check("The notices' count is on by default, shows the apps' icons and needs the notices page", new DeckSettings().NotchNotices && new DeckSettings().CapsuleNotices
+        var strip = new DeckSettings { NotchNotices = false, CapsuleNotices = true, NoticesPage = false };
+        check("The notices' count is off in the notch and the capsule by default, shows the apps' icons and needs the notices page", !new DeckSettings().NotchNotices && !new DeckSettings().CapsuleNotices
             && new DeckSettings().NoticeStripIcons && !strip.ShowsNotices(CompactStyle.Capsule));
         strip.NoticesPage = true;
         check("The notices' count shows on the style it is on for, never on the indicator", strip.ShowsNotices(CompactStyle.Capsule) && !strip.ShowsNotices(CompactStyle.Notch) && !strip.ShowsNotices(CompactStyle.Line));
