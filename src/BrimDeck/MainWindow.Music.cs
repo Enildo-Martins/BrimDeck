@@ -672,7 +672,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // Keep the transport layer attached: replacing a hovered button restarts
         // hit testing and its fade-in on every metadata, artwork or lyric update.
         _handover.Hold(MusicContent, keep: _musicControls);
-        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricAfter.Clear(); _lyricAdvancing = false; _musicMessage = null; _musicInfo = null;
+        _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricBefore.Clear(); _lyricAfter.Clear(); _lyricView = null; _lyricStack = null; _lyricLeaving = null; _musicMessage = null; _musicInfo = null;
         MusicContent.Margin = new Thickness(c.Side, 0, c.Side, c.Bottom);
         if (track is null)
         {
@@ -754,7 +754,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
                 // The lyrics take the room under the titles, as MusicLayout.Calculate counts their lines.
                 double room = layout.MiddleHeight - c.MiddleGap;
                 var (font, line, wrap) = MusicLayout.CurrentLyricMetrics(c, room, lyrics: true);
-                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, layout.LyricAfter, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
+                middle.Children.Add(BuildTimedLyrics(c, font, line, wrap, room, align, layout.ShowMessage ? Visibility.Collapsed : Visibility.Visible));
             }
             else if (hasLyrics && lyricLines > 0)
             {
@@ -1084,16 +1084,21 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         double inset = Math.Min(c.MiddleGap, columns.Height / 4);
         // Drag grip between the player column and the lyrics; the thin line is the visible divider.
         upper.Children.Add(MusicLyricsSplitGrip(layout, columns, inset, Settings.MusicPageCover));
-        // When the equalizer sits at the upper-right, the whole lyrics column ends before its bars (wrapped lines included).
-        _musicSplitBarsClear = columns.EqualizerBelow ? 0 : barsRoom;
+        // When the equalizer sits at the upper-right, untimed lyrics and the lookup's status end before its bars. Timed lyrics
+        // have the whole width: only their lines and rows level with the bars keep clear of them (BuildTimedLyrics), and so
+        // does a message that is.
+        bool timed = hasLyrics && synchronized;
+        _musicSplitBarsClear = columns.EqualizerBelow || timed ? 0 : barsRoom;
+        if (timed && MeetsBars((columns.Height - c.LyricLine) / 2, c.LyricLine)) _musicMessage.Margin = new Thickness(0, 0, barsRoom, 0);
         middle.HorizontalAlignment = HorizontalAlignment.Left;
         middle.Width = Math.Max(0, columns.LyricsWidth - _musicSplitBarsClear);
         middle.Margin = new Thickness(columns.LyricsX, 0, 0, 0);
         upper.Children.Add(middle); _musicSplitLyrics = middle;
         var lyricsVisibility = message.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (hasLyrics && synchronized)
+        if (timed)
         {
-            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.After, TextAlignment.Left, lyricsVisibility));
+            middle.Children.Add(BuildTimedLyrics(c, columns.CurrentLyric, columns.CurrentLine, columns.WrapLines, columns.Height, TextAlignment.Left, lyricsVisibility,
+                columns.Height, (top, height) => !columns.EqualizerBelow && top < barsTop + c.Equalizer && top + height > barsTop, barsRoom));
         }
         else if (hasLyrics)
         {
@@ -1242,10 +1247,10 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
         if (page && _lyricCurrent is not null)
         {
-            // The current line and as many after it as the window has lines for; before the timeline comes they stand at the
-            // song's start (LyricsAwaitTimeline, in CurrentLyricWindow).
-            var window = CurrentLyricWindow(track, 0, _lyricAfter.Count);
-            UpdateTimedLyrics(window.Current, window.After, words, Animated(sweep));
+            // The current line and as many lines before and after it as the window has; before the timeline comes they stand at
+            // the song's start (LyricsAwaitTimeline, in CurrentLyricWindow).
+            var window = CurrentLyricWindow(track, _lyricBefore.Count, _lyricAfter.Count);
+            UpdateTimedLyrics(window.Current, window.Before, window.After, words, Animated(sweep));
         }
         // While a track change's title shows in the lyric's place (_trackInPart), the line waits; the row is built again when it ends.
         if (CompactLyrics && !_trackInPart && !PausedHides(PausedMusicHide.Text) && _compactLyric != line.Current)
@@ -1292,7 +1297,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         bool page = _expanded && IsMusicPage;
         // Nothing on screen would take this sample: stop the frame loop instead of burning frames on a hidden
         // or non-lyric row. The 250 ms position tick starts it again when a target becomes visible.
-        if (page ? _lyricCurrent is null || _lyricAdvancing : !_karaokeCompact || _compactMarquee is null) return false;
+        if (page ? _lyricCurrent is null : !_karaokeCompact || _compactMarquee is null) return false;
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
         if (words is null) return false;
         if (page) _lyricCurrent!.Karaoke(words, sweep);

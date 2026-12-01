@@ -380,17 +380,37 @@ internal sealed class MusicMarquee : FrameworkElement
     // The open page's current lyric may wrap (2–3 rows) instead of scrolling; karaoke still sweeps each character.
     public bool Wrap { get; init; }
     public int WrapLines { get; init; } = 2;
+    // How much of the width each wrapped row leaves free at its right, from the first row: the row beside the equalizer at the
+    // top right of the column layout keeps clear of it, and the rows under it have the whole width.
+    private double[]? _rowInsets;
+    public double[]? RowInsets
+    {
+        get => _rowInsets;
+        set
+        {
+            if (_rowInsets is null ? value is null : value is not null && _rowInsets.SequenceEqual(value)) return;
+            _rowInsets = value; ResetText();
+        }
+    }
+    // The width the text was wrapped at (Format), so it is wrapped again only at another width, and the width the draw under way
+    // has: the drawing child renders during this element's arrange, before this element's own width is set, so the first draw
+    // of a new line wrapped it at no width at all and the line ran on in one row past the window.
+    private double _wrapWidth = -1, _drawWidth;
+    private void WrapAt(FormattedText text, double width)
+    {
+        text.MaxTextWidth = width;
+        text.MaxLineCount = Math.Max(1, WrapLines);
+        text.Trimming = TextTrimming.WordEllipsis;
+        if (_rowInsets is { Length: > 0 } insets && insets.Any(inset => inset > 0))
+            text.SetMaxTextWidths([.. Enumerable.Range(0, Math.Max(1, WrapLines)).Select(row => Math.Max(1, width - insets[Math.Min(row, insets.Length - 1)]))]);
+    }
     // How tall the wrapped line is at `width` (capped by WrapLines), so the lyrics host can sit tight above the next line.
     public double MeasureWrapHeight(double width)
     {
         if (!Wrap || width <= 0 || Text.Length == 0) return 0;
         var text = new FormattedText(Text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            _typeface, FontSize, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
-        {
-            MaxTextWidth = width,
-            MaxLineCount = Math.Max(1, WrapLines),
-            Trimming = TextTrimming.WordEllipsis,
-        };
+            _typeface, FontSize, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        WrapAt(text, width);
         return text.Height;
     }
     // Without a color of its own, the primary text color of the panel it is drawn in.
@@ -672,10 +692,10 @@ internal sealed class MusicMarquee : FrameworkElement
             _typeface, FontSize, _ink ?? Foreground, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         if (Wrap)
         {
-            double width = ActualWidth > 0 ? ActualWidth : RenderSize.Width;
-            if (width > 0) text.MaxTextWidth = width;
-            text.MaxLineCount = Math.Max(1, WrapLines);
-            text.Trimming = TextTrimming.WordEllipsis;
+            double width = _drawWidth > 0 ? _drawWidth : ActualWidth > 0 ? ActualWidth : RenderSize.Width;
+            if (width > 0) WrapAt(text, width);
+            else { text.MaxLineCount = Math.Max(1, WrapLines); text.Trimming = TextTrimming.WordEllipsis; }
+            _wrapWidth = width > 0 ? width : -1;
             text.TextAlignment = CenterWhenFits ? TextAlignment.Center : TextAlignment.Left;
         }
         if (Tail.Length > 0)
@@ -822,7 +842,8 @@ internal sealed class MusicMarquee : FrameworkElement
     private void Draw(DrawingContext dc, Size size)
     {
         if (size.Width <= 0) return;
-        if (Wrap && (_formatted is null || Math.Abs((_formatted.MaxTextWidth > 0 ? _formatted.MaxTextWidth : -1) - size.Width) > .5))
+        _drawWidth = size.Width;
+        if (Wrap && (_formatted is null || Math.Abs(_wrapWidth - size.Width) > .5))
             _formatted = null;
         var text = Formatted;
         double scale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
