@@ -174,8 +174,10 @@ internal static class CompactText
                 context.DrawGeometry(brush, Weight(brush, size, dpi), glyphs);
             }
         }
-        // A brush that moves (the title's fading ends) cannot be frozen, nor kept: the drawing is made for this draw alone.
-        if (!group.CanFreeze) return group;
+        // A brush its owner still changes (the title's fading ends, whose stops and transform follow the scroll) is not frozen here:
+        // freezing the drawing would freeze the brush with it, and the owner's next change would throw. Nor is the drawing kept: it
+        // is made for this draw alone.
+        if (!brush.IsFrozen || !group.CanFreeze) return group;
         group.Freeze();
         if (Drawings.Count > 1024) Drawings.Clear();
         return Drawings[key] = group;
@@ -187,7 +189,8 @@ internal static class CompactText
     {
         double pixels = size * dpi;
         var pen = new Pen(brush, Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)) / dpi) { LineJoin = PenLineJoin.Round };
-        if (pen.CanFreeze) pen.Freeze();
+        // Frozen only with a frozen brush: freezing the pen freezes its brush (see Made).
+        if (brush.IsFrozen && pen.CanFreeze) pen.Freeze();
         return pen;
     }
 
