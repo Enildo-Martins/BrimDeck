@@ -194,7 +194,7 @@ public partial class MainWindow
         // button, or to the page's button, instead of the keyboard going back to the window it came from.
         if (PanelKeys.Holding)
         {
-            Dispatcher.BeginInvoke(() => { if (PanelKeys.Holding && _expanded) Keyboard.Focus(ShelfSearchButton.IsVisible ? ShelfSearchButton : PageButton(CurrentPage)); },
+            Dispatcher.BeginInvoke(() => { if (PanelKeys.Holding && _expanded) Keyboard.Focus(ShelfSearchButton.IsVisible ? ShelfSearchButton : SwitchButton(CurrentPage)); },
                 System.Windows.Threading.DispatcherPriority.Input);
             return;
         }
@@ -388,7 +388,7 @@ public partial class MainWindow
                     {
                         e.Handled = true;
                         if (!copyOnly) _app.Shelf.Paste(ShelfService.TextData(value), result => text.Text = value + "  " + PasteWord(result));
-                        else if (_app.Shelf.Put(ShelfService.TextData(value))) text.Text = value + "  " + Loc.T("已复制", "Copied");
+                        else text.Text = value + "  " + (_app.Shelf.Put(ShelfService.TextData(value)) ? Loc.T("已复制", "Copied") : ClipboardBusyWord);
                     };
                     forms.Children.Add(row);
                 }
@@ -573,7 +573,7 @@ public partial class MainWindow
         }
         if (gone.Count > 0) RemoveFiles(gone);
     }
-    private void CopyPath(TransferFile file) { if (_app.Shelf.Put(ShelfService.TextData(file.Path))) Flash(file.Id, Loc.T("已复制路径", "Path copied")); }
+    private void CopyPath(TransferFile file) => Flash(file.Id, _app.Shelf.Put(ShelfService.TextData(file.Path)) ? Loc.T("已复制路径", "Path copied") : ClipboardBusyWord);
 
     // ---- Menus ----
     // The panel's menus only use and file what is here; categories and phrases are made and changed in the settings. A row has an
@@ -595,7 +595,8 @@ public partial class MainWindow
     }
     private ContextMenu NewMenu() => new() { Style = (Style)FindResource("ShelfMenu") };
     // check: null for an action; false or true for a choice, whose check column shows the one chosen.
-    private MenuItem Item(string label, Action act, string? icon = null, string? hint = null, bool danger = false, bool? check = null, bool enabled = true, string? dot = null, bool star = false)
+    private MenuItem Item(string label, Action act, string? icon = null, string? hint = null, bool danger = false, bool? check = null, bool enabled = true, string? dot = null, bool star = false,
+        FrameworkElement? glyph = null)
     {
         string color = danger ? Look.Hex("danger") : Look.Primary;
         var header = new DockPanel { LastChildFill = true };
@@ -604,6 +605,7 @@ public partial class MainWindow
             Lead(new Path { Data = Geometry.Parse("M 1.5,5.2 L 4,7.7 L 8.5,2.5"), Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round, Width = 10, Height = 10, Margin = new Thickness(1, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = chosen ? Visibility.Visible : Visibility.Hidden });
         if (icon is not null) Lead(MenuGlyph(icon, danger ? color : Look.Secondary));
+        if (glyph is not null) Lead(glyph);
         if (star) { var mark = StarGlyph(10, Look.Secondary, filled: false); mark.Margin = new Thickness(0, 0, 7, 0); mark.VerticalAlignment = VerticalAlignment.Center; Lead(mark); }
         if (dot is not null) Lead(new Ellipse { Width = 7, Height = 7, Fill = UI.Brush(dot), Margin = new Thickness(1, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center });
         var text = new TextBlock { Text = label, Foreground = UI.Brush(color), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -647,14 +649,17 @@ public partial class MainWindow
         if (_shelfMenu is { IsOpen: true } menu) menu.IsOpen = false;
     }
     // The menu's frame keeps 12 DIP around it for its shadow (ShelfResources.xaml); the offsets take that back.
+    // 从按钮下方弹出时，偏移量按按钮的坐标计算，WPF 换算到屏幕时已经乘上面板的缩放；
+    // 跟随鼠标弹出时，WPF 只按屏幕 DPI 换算偏移量，所以只在这种情况下乘 _scale。
     private void OpenMenu(ContextMenu menu, FrameworkElement target, bool atPointer = false)
     {
         CloseMenu();
         _shelfMenu = menu;
         menu.PlacementTarget = target;
         menu.Placement = atPointer ? PlacementMode.MousePoint : PlacementMode.Bottom;
-        menu.HorizontalOffset = -12 * _scale;
-        menu.VerticalOffset = (atPointer ? -12 : 4 - 12) * _scale;
+        double scale = atPointer ? _scale : 1;
+        menu.HorizontalOffset = -12 * scale;
+        menu.VerticalOffset = (atPointer ? -12 : 4 - 12) * scale;
         UI.Scale(menu, _scale);
         // The panel does not take the foreground, so a press in another app goes to that app and the menu never learns of it:
         // the menu would stay open, and hold the panel open with it. A press outside this app's windows closes it.
