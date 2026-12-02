@@ -860,9 +860,7 @@ public partial class MainWindow
         }
         NameTip(facts);
         Grid.SetColumn(name, 1); grid.Children.Add(name);
-        // In a column too narrow for all four buttons beside a name, "在文件夹中显示" goes first.
-        var aux = AuxSlot(showFacts ? facts : "", layout, () => OpenDetail(ShelfSide.Files, file.Id), warn: !exists,
-            extras: FileDeeds(file, exists, layout.FileColumn >= 200 ? 4 : 3));
+        var aux = AuxSlot(showFacts ? facts : "", layout, () => OpenDetail(ShelfSide.Files, file.Id), warn: !exists, extras: FileDeeds(file, exists));
         Grid.SetColumn(aux, 2); grid.Children.Add(aux);
         // The icon arrives after the row is built (ShelfFiles.Icon, FolderFiguresChanged), a folder's figures likewise; a flash
         // shows its word meanwhile and keeps the figures to put back (label.Tag).
@@ -890,7 +888,7 @@ public partial class MainWindow
     }
 
     // The time or size at the end of a row; under the pointer it gives way to "›", which shows the whole entry, and to the
-    // row's other buttons at its left (extras): "粘贴为纯文本" on a text; on a file "打开", "在文件夹中显示" and "从文件中转中移除".
+    // row's other buttons at its left (extras): "粘贴为纯文本" on a text; on a file "在文件夹中显示" and "从文件中转中移除".
     private Grid AuxSlot(string text, ShelfLayout layout, Action open, bool warn = false, IReadOnlyList<RowDeed>? extras = null)
     {
         var slot = new Grid { VerticalAlignment = VerticalAlignment.Center, MinWidth = 22, Margin = new Thickness(8, 0, 0, 0) };
@@ -1164,10 +1162,39 @@ public partial class MainWindow
             RenderShelf();
             return;
         }
+        // A second click on the same file within the double-click time opens it, and the first click's paste is dropped.
+        if (_fileClickWait is { IsEnabled: true } && _fileClickPending?.Id == file.Id)
+        {
+            _fileClickWait.Stop(); _fileClickPending = null;
+            if (ShelfFiles.Exists(file.Path)) OpenFile(file.Path);
+            return;
+        }
         if (_picked.Count > 0) { _picked.Clear(); RenderShelf(); }
         _pickAnchor = file.Id;
         if (!ShelfFiles.Exists(file.Path)) return;
-        PasteFiles([file]);
+        WaitForSecondClick(file);
+    }
+    // A single click pastes the file only after the double-click time has passed without a second click on it. A click on
+    // another file meanwhile pastes the waiting file at once and then waits for its own second click.
+    private System.Windows.Threading.DispatcherTimer? _fileClickWait;
+    private TransferFile? _fileClickPending;
+    private void WaitForSecondClick(TransferFile file)
+    {
+        if (_fileClickWait is null)
+        {
+            _fileClickWait = new System.Windows.Threading.DispatcherTimer();
+            _fileClickWait.Tick += (_, _) =>
+            {
+                _fileClickWait.Stop();
+                if (_fileClickPending is not { } waiting) return;
+                _fileClickPending = null;
+                PasteFiles([waiting]);
+            };
+        }
+        if (_fileClickWait.IsEnabled && _fileClickPending is { } earlier) { _fileClickWait.Stop(); _fileClickPending = null; PasteFiles([earlier]); }
+        _fileClickPending = file;
+        _fileClickWait.Interval = TimeSpan.FromMilliseconds(GetDoubleClickTime());
+        _fileClickWait.Start();
     }
     private void PasteFiles(IReadOnlyList<TransferFile> files)
     {

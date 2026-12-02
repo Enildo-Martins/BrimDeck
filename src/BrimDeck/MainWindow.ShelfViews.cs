@@ -150,13 +150,13 @@ public partial class MainWindow
     // A button of a row: its icon (MenuIcons), what it does, said when the pointer rests on it, and the action.
     // Solid: the icon is filled, for a state that is on ("常用" on an entry that is in it).
     private readonly record struct RowDeed(string Icon, string Note, Action Act, bool Solid = false);
-    // A file's buttons before "›": open it, show it in its folder, take it off the list. `room` is how many buttons the place has
-    // room for, "›" among them: short of it "在文件夹中显示" goes first, then "打开". A file that is gone can only be taken off.
-    private List<RowDeed> FileDeeds(TransferFile file, bool exists, int room)
+    // A file's buttons before "›": show it in its folder, take it off the list. A double click opens the file (ClickFile), so there
+    // is no open button. `room` is how many buttons the place has room for, "›" among them: short of it "在文件夹中显示" goes. A file
+    // that is gone can only be taken off.
+    private List<RowDeed> FileDeeds(TransferFile file, bool exists, int room = 3)
     {
         var deeds = new List<RowDeed>();
-        if (exists && room >= 3) deeds.Add(new(MenuIcons.Open, Loc.T("打开", "Open"), () => OpenFile(file.Path)));
-        if (exists && room >= 4) deeds.Add(new(MenuIcons.Folder, Loc.T("在文件夹中显示", "Show in folder"), () => ShowInFolder(file.Path)));
+        if (exists && room >= 3) deeds.Add(new(MenuIcons.Folder, Loc.T("在文件夹中显示", "Show in folder"), () => ShowInFolder(file.Path)));
         deeds.Add(new(BinIcon, Loc.T("从文件中转中移除", "Remove from the file transfer"), () => RemoveFiles([file])));
         return deeds;
     }
@@ -257,10 +257,10 @@ public partial class MainWindow
         names.Children.Add(first); names.Children.Add(second);
         var label = Label(exists ? "" : Loc.T("已不存在", "Missing"), layout.Aux, exists ? Look.Tertiary : WarnColor, HorizontalAlignment.Center);
         label.TextAlignment = TextAlignment.Center;
-        // As many buttons as the name's width holds at 16 DIP each, four at most, and each no wider than 18 (16 on the compact
+        // As many buttons as the name's width holds at 16 DIP each, three at most, and each no wider than 18 (16 on the compact
         // page): together they are never wider than the name's lines.
         double room = width - 6;
-        int count = (int)Math.Clamp(Math.Floor(room / 16), 2, 4);
+        int count = (int)Math.Clamp(Math.Floor(room / 16), 2, 3);
         double each = Math.Min(layout.Tier == ShelfTier.Compact ? 16 : 18, Math.Floor(room / count));
         var slot = DeedLine(label, DeedStrip(FileDeeds(file, exists, count), () => OpenDetail(ShelfSide.Files, file.Id), each, line), line, HorizontalAlignment.Center);
         var end = (RowEnd)slot.Tag;
@@ -393,9 +393,8 @@ public partial class MainWindow
         if (TextWidth(file.Name, layout.Body, FontWeights.Normal) > room) WholeNameTip(name, () => file.Name);
         var facts = Label(Facts(), layout.Aux, exists ? Look.Tertiary : WarnColor, HorizontalAlignment.Left);
         Typography.SetNumeralAlignment(facts, FontNumeralAlignment.Tabular);
-        // The row's end as the one-line row has it: empty at rest, the buttons under the pointer, "已粘贴" after a paste. In a
-        // column too narrow for all four buttons beside a name, "在文件夹中显示" goes first.
-        var aux = AuxSlot("", layout, () => OpenDetail(ShelfSide.Files, file.Id), extras: FileDeeds(file, exists, layout.FileColumn >= 200 ? 4 : 3));
+        // The row's end as the one-line row has it: empty at rest, the buttons under the pointer, "已粘贴" after a paste.
+        var aux = AuxSlot("", layout, () => OpenDetail(ShelfSide.Files, file.Id), extras: FileDeeds(file, exists));
         // A folder's figures arrive after the row is built (FolderFiguresChanged), a picture's own picture likewise.
         ((RowEnd)aux.Tag).Refresh = () =>
         {
