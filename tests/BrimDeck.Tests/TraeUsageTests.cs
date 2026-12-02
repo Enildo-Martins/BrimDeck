@@ -178,6 +178,29 @@ internal static class TraeUsageTests
         var walPlain = TraeUsage.DecryptBytes(TraeUsage.EncryptBytes(walSqlite), null);
         check("TRAE SQLCipher 4 marks a decrypted WAL-mode image as a rollback-journal database so SQLite can open it in memory",
             walPlain is not null && walPlain[18] == 1 && walPlain[19] == 1 && walPlain.AsSpan(20).SequenceEqual(walSqlite.AsSpan(20)));
+        var cipherFile = Path.Combine(root, "trae-cipher", "database.db");
+        Directory.CreateDirectory(Path.GetDirectoryName(cipherFile)!);
+        File.WriteAllBytes(cipherFile, cipherDb);
+        using (var opened = TraeUsage.Database.Open(cipherFile))
+        {
+            var whole = new byte[fakeSqlite.Length];
+            var across = new byte[200];
+            var past = new byte[64];
+            Array.Fill(past, (byte)0xff);
+            check("TRAE SQLCipher 4 reads a database file in pieces that cross pages and stops at its end",
+                opened is { Length: 4096 * 2 }
+                && opened.Read(across, 4000) && across.AsSpan().SequenceEqual(fakeSqlite.AsSpan(4000, 200))
+                && opened.Read(whole, 0) && whole.SequenceEqual(fakeSqlite)
+                && opened.Read(past, 4096 * 2 - 32) && past.AsSpan(0, 32).SequenceEqual(fakeSqlite.AsSpan(4096 * 2 - 32)) && past.AsSpan(32).IndexOfAnyExcept((byte)0) < 0
+                && opened.Unchanged());
+        }
+        byte[] version;
+        using (var first = TraeUsage.Database.Open(cipherFile)) version = first!.Version;
+        File.WriteAllBytes(cipherFile, TraeUsage.EncryptBytes(fakeSqlite));
+        File.SetLastWriteTimeUtc(cipherFile, DateTime.UtcNow.AddMinutes(1));
+        using (var reopened = TraeUsage.Database.Open(cipherFile))
+            check("TRAE database version changes when the file is written again",
+                reopened is not null && !reopened.Version.AsSpan().SequenceEqual(version));
         cipherDb[500] ^= 0x01;
         check("TRAE SQLCipher 4 rejects corrupted ciphertext page via HMAC",
             TraeUsage.DecryptBytes(cipherDb, null) is null);

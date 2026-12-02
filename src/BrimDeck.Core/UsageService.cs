@@ -38,7 +38,7 @@ public interface IDesktopSources
     // The sign-in a QwenWork desktop app (either edition) keeps in its data folder (QwenWorkUsage.SignInFile, encrypted the same way), decrypted;
     // null when there is none or it cannot be decrypted.
     string? ReadQwenWorkSignIn(string folder) => null;
-    // Runs a read-only query against an encrypted local Trae database (TraeUsage.DecryptDatabase) in memory without writing plaintext to disk;
+    // Runs a read-only query against an encrypted local Trae database (TraeUsage.Database) in memory without writing plaintext to disk;
     // null when the database cannot be decrypted or queried.
     IReadOnlyList<string?[]>? QueryTraeDatabase(string database, string sql) => null;
     // The Doubao (ProviderId.Doubao) or Dola (ProviderId.Dola) browser sign-in kept in BrimDeck (DoubaoQuotaUsage.Session, serialized);
