@@ -422,21 +422,25 @@ public static class TraeUsage
         return list;
     }
 
+    // Fills page with the bytes of a file from offset on; what lies past the file's end is left zero.
     internal delegate void PageReader(long offset, Span<byte> page);
 
-    // A SQLCipher 4 raw-key Trae database opened for reading, with its committed WAL frames merged in. Nothing is decrypted up
-    // front: Read decrypts only the pages asked for, one at a time, and BrimDeck hands it to SQLite as the file to query. A
-    // heavily used database runs to hundreds of megabytes, and decrypting all of it into memory on every refresh took that much
-    // and more each time.
+    // A SQLCipher 4 raw-key Trae database opened for reading, with its committed WAL frames merged in. Nothing is decrypted or
+    // kept up front: Read decrypts only the pages asked for, one at a time, from the database file or the WAL frame that holds
+    // the page's newest version, and BrimDeck hands it to SQLite as the file to query. The WAL is gone through once when the
+    // database is opened, a frame at a time, and only where each page's newest frame lies is kept. A heavily used database runs
+    // to hundreds of megabytes and its WAL can grow large as well; holding either whole took that much memory on every refresh.
     public sealed class Database : IDisposable
     {
         private readonly string? _path;
-        private readonly SafeFileHandle? _file;
+        private readonly SafeFileHandle? _file, _walFile;
         private readonly PageReader _readDb;
-        private readonly long _dbLength;
+        private readonly PageReader? _readWal;
+        private readonly long _dbLength, _walLength;
         private readonly (long Length, DateTime WriteUtc)? _dbStamp;
-        private readonly byte[]? _wal;
-        private readonly Dictionary<int, int> _walPages = [];
+        // The WAL's 32-byte header when it holds one; SQLite writes a new one, with new salts, each time the WAL starts over.
+        private readonly byte[]? _walHeader;
+        private readonly Dictionary<int, long> _walPages = [];
         private readonly byte[] _hmacKey;
         private readonly HMACSHA512 _hmac;
         private readonly Aes _aes;
@@ -446,22 +450,32 @@ public static class TraeUsage
 
         // Length of the decrypted database in bytes.
         public long Length { get; }
-        // Identifies the contents read: the database file's size and write time and the whole WAL. The database file changes
-        // only when SQLite copies WAL frames into it, which leaves the WAL as it was until it starts over, so equal versions
-        // hold the same data.
+        // Identifies the contents read: the database file's size and write time and the WAL's header and valid frames. The
+        // database file changes only when SQLite copies WAL frames into it, which leaves the WAL as it was until it starts over,
+        // so equal versions hold the same data.
         public byte[] Version { get; }
 
-        private Database(string? path, SafeFileHandle? file, PageReader readDb, long dbLength, (long, DateTime)? dbStamp, byte[]? wal, byte[] key)
+        private Database(string? path, SafeFileHandle? file, PageReader readDb, long dbLength, (long, DateTime)? dbStamp,
+            SafeFileHandle? walFile, PageReader? readWal, long walLength, byte[] key)
         {
-            (_path, _file, _readDb, _dbLength, _dbStamp, _wal) = (path, file, readDb, dbLength, dbStamp, wal);
+            (_path, _file, _readDb, _dbLength, _dbStamp, _walFile, _readWal, _walLength) = (path, file, readDb, dbLength, dbStamp, walFile, readWal, walLength);
+            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            Span<byte> stamp = stackalloc byte[16];
+            BitConverter.TryWriteBytes(stamp, dbLength);
+            BitConverter.TryWriteBytes(stamp[8..], dbStamp?.Item2.Ticks ?? 0);
+            hash.AppendData(stamp);
+
             long totalPages = dbLength / PageSize;
-            if (wal is { Length: >= 32 })
+            if (readWal is not null && walLength >= 32)
             {
-                if (!TryIndexWal(wal, _walPages, out var walPageCount)) throw new InvalidDataException();
+                _walHeader = new byte[32];
+                readWal(0, _walHeader);
+                if (!TryIndexWal(readWal, walLength, _walHeader, _walPages, hash, out var walPageCount)) throw new InvalidDataException();
                 if (walPageCount is { } committed) totalPages = committed;
             }
             if (totalPages <= 0 || totalPages > int.MaxValue / PageSize) throw new InvalidDataException();
             Length = totalPages * PageSize;
+            Version = hash.GetHashAndReset();
 
             ReadCipherPage(1);
             var salt = new byte[16];
@@ -470,15 +484,16 @@ public static class TraeUsage
             _hmac = new HMACSHA512(_hmacKey);
             _aes = Aes.Create();
             _aes.Key = key;
-
-            using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            Span<byte> stamp = stackalloc byte[16];
-            BitConverter.TryWriteBytes(stamp, dbLength);
-            BitConverter.TryWriteBytes(stamp[8..], dbStamp?.Item2.Ticks ?? 0);
-            hash.AppendData(stamp);
-            if (wal is not null) hash.AppendData(wal);
-            Version = hash.GetHashAndReset();
         }
+
+        // Reads a file through an open handle; a file cut short meanwhile leaves the rest of the page zero, which fails its
+        // HMAC or WAL checksum.
+        private static PageReader Reader(SafeFileHandle handle) => (offset, page) =>
+        {
+            int read = 0, count;
+            while (read < page.Length && (count = RandomAccess.Read(handle, page[read..], offset + read)) > 0) read += count;
+            if (read < page.Length) page[read..].Clear();
+        };
 
         // Opens the database at path; null when it cannot be read, keeps changing while being opened, or is not a Trae database.
         public static Database? Open(string path, byte[]? keyOverride = null)
@@ -489,25 +504,19 @@ public static class TraeUsage
             for (int attempt = 0; attempt < 3; attempt++)
             {
                 var dbStamp = FileStamp(path);
-                var walStamp = FileStamp(walPath);
                 if (dbStamp is null) return null;
-                // The WAL is read whole (by default SQLite copies it back into the database every thousand pages, so it is usually
-                // small). Frames appended later do not touch the frames read; Unchanged tells whether the files moved on meanwhile.
-                byte[]? wal = walStamp is not null ? ReadShared(walPath) : null;
-                if (FileStamp(walPath) != walStamp) continue;
-                SafeFileHandle? file = null;
+                SafeFileHandle? file = null, wal = null;
                 try
                 {
                     file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                    var handle = file;
-                    var length = RandomAccess.GetLength(handle);
+                    var length = RandomAccess.GetLength(file);
                     if (length < PageSize || length % PageSize != 0) { file.Dispose(); return null; }
-                    var database = new Database(path, handle, (offset, page) =>
-                    {
-                        // A file cut short meanwhile leaves the rest of the page zero, which fails its HMAC check.
-                        int read = RandomAccess.Read(handle, page, offset);
-                        if (read < page.Length) page[read..].Clear();
-                    }, length, dbStamp, wal, key);
+                    // Only the length the WAL had when opened is gone through: frames appended later do not touch the ones before
+                    // them, and Unchanged tells whether the files moved on meanwhile.
+                    try { wal = File.OpenHandle(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+                    catch (FileNotFoundException) { }
+                    var database = new Database(path, file, Reader(file), length, dbStamp,
+                        wal, wal is null ? null : Reader(wal), wal is null ? 0 : RandomAccess.GetLength(wal), key);
                     if (database.LoadPage(1)) return database;
                     database.Dispose();
                     // A concurrent checkpoint can cause an HMAC mismatch; retry once or twice before giving up.
@@ -515,6 +524,7 @@ public static class TraeUsage
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
                 {
                     file?.Dispose();
+                    wal?.Dispose();
                     if (ex is not InvalidDataException) return null;
                 }
             }
@@ -525,10 +535,15 @@ public static class TraeUsage
         internal static Database? Open(byte[] dbBytes, byte[]? walBytes, byte[]? keyOverride = null)
         {
             if (dbBytes.Length < PageSize || dbBytes.Length % PageSize != 0) return null;
+            static PageReader Bytes(byte[] bytes) => (offset, page) =>
+            {
+                page.Clear();
+                if (offset < bytes.Length) bytes.AsSpan((int)offset, (int)Math.Min(page.Length, bytes.Length - offset)).CopyTo(page);
+            };
             try
             {
-                var database = new Database(null, null, (offset, page) => dbBytes.AsSpan((int)offset, page.Length).CopyTo(page),
-                    dbBytes.Length, null, walBytes, keyOverride ?? DbKey);
+                var database = new Database(null, null, Bytes(dbBytes), dbBytes.Length, null,
+                    null, walBytes is null ? null : Bytes(walBytes), walBytes?.Length ?? 0, keyOverride ?? DbKey);
                 if (database.LoadPage(1)) return database;
                 database.Dispose();
             }
@@ -554,7 +569,7 @@ public static class TraeUsage
         }
 
         // Whether the files still hold what was opened. New WAL frames, or a WAL that started over, mean SQLite may have copied
-        // pages newer than the ones opened into the database file while it was being read.
+        // pages newer than the ones opened into the database file, or written over the frames opened, while it was being read.
         public bool Unchanged()
         {
             if (_path is null) return true;
@@ -565,18 +580,18 @@ public static class TraeUsage
                 if (!File.Exists(walPath)) return true;
                 using var wal = File.OpenHandle(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var length = RandomAccess.GetLength(wal);
-                if (_wal is not { Length: >= 32 }) return length <= 32;
-                if (length != _wal.Length) return false;
+                if (_walHeader is null) return length <= 32;
+                if (length != _walLength) return false;
                 Span<byte> header = stackalloc byte[32];
-                return RandomAccess.Read(wal, header, 0) == 32 && header.SequenceEqual(_wal.AsSpan(0, 32));
+                return RandomAccess.Read(wal, header, 0) == 32 && header.SequenceEqual(_walHeader);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
         }
 
         private void ReadCipherPage(int pno)
         {
-            if (_wal is not null && _walPages.TryGetValue(pno, out var walOffset))
-                _wal.AsSpan(walOffset, PageSize).CopyTo(_cipher);
+            if (_readWal is not null && _walPages.TryGetValue(pno, out var walOffset))
+                _readWal(walOffset, _cipher);
             else if ((long)pno * PageSize <= _dbLength)
                 _readDb((long)(pno - 1) * PageSize, _cipher);
             else
@@ -621,6 +636,7 @@ public static class TraeUsage
         public void Dispose()
         {
             _file?.Dispose();
+            _walFile?.Dispose();
             _hmac.Dispose();
             _aes.Dispose();
             CryptographicOperations.ZeroMemory(_hmacKey);
@@ -690,52 +706,63 @@ public static class TraeUsage
         return output;
     }
 
-    private static bool TryIndexWal(byte[] wal, Dictionary<int, int> pages, out int? pageCount)
+    // Goes through the WAL a frame at a time, as SQLite does when it recovers one: frames count up to the first that does not
+    // carry the header's salts or whose running checksum does not hold, and only frames up to the last commit among them are
+    // used. Where each page's newest committed frame lies is kept in pages, and every valid frame goes into hash.
+    private static bool TryIndexWal(PageReader wal, long length, byte[] header, Dictionary<int, long> pages, IncrementalHash hash, out int? pageCount)
     {
         pageCount = null;
-        uint magic = ReadU32(wal, 0, true);
+        uint magic = ReadU32(header, 0, true);
         if (magic is not (0x377f0682 or 0x377f0683)) return false;
-        if (ReadU32(wal, 4, true) != 3007000 || ReadU32(wal, 8, true) != PageSize) return false;
+        if (ReadU32(header, 4, true) != 3007000 || ReadU32(header, 8, true) != PageSize) return false;
         bool be = magic == 0x377f0683;
         uint s0 = 0, s1 = 0;
-        WalSum(wal, 0, 24, be, ref s0, ref s1);
-        if (s0 != ReadU32(wal, 24, true) || s1 != ReadU32(wal, 28, true)) return false;
+        WalSum(header.AsSpan(0, 24), be, ref s0, ref s1);
+        if (s0 != ReadU32(header, 24, true) || s1 != ReadU32(header, 28, true)) return false;
+        hash.AppendData(header);
 
-        var pending = new Dictionary<int, int>();
-        int frameSize = 24 + PageSize;
-        for (int off = 32; off + frameSize <= wal.Length; off += frameSize)
+        var pending = new Dictionary<int, long>();
+        const int frameSize = 24 + PageSize;
+        var frame = new byte[frameSize];
+        try
         {
-            if (!wal.AsSpan(off + 8, 8).SequenceEqual(wal.AsSpan(16, 8))) break;
-            WalSum(wal, off, 8, be, ref s0, ref s1);
-            WalSum(wal, off + 24, PageSize, be, ref s0, ref s1);
-            if (s0 != ReadU32(wal, off + 16, true) || s1 != ReadU32(wal, off + 20, true)) break;
-
-            uint pno = ReadU32(wal, off, true);
-            uint commit = ReadU32(wal, off + 4, true);
-            if (pno == 0 || pno == uint.MaxValue || commit == uint.MaxValue) return false;
-            pending[(int)pno] = off + 24;
-            if (commit > 0)
+            for (long off = 32; off + frameSize <= length; off += frameSize)
             {
-                int committed = (int)commit;
-                foreach (var (page, pos) in pending) pages[page] = pos;
-                pending.Clear();
-                pageCount = committed;
-                foreach (var stale in pages.Keys.Where(k => k > committed).ToList()) pages.Remove(stale);
+                wal(off, frame);
+                if (!frame.AsSpan(8, 8).SequenceEqual(header.AsSpan(16, 8))) break;
+                WalSum(frame.AsSpan(0, 8), be, ref s0, ref s1);
+                WalSum(frame.AsSpan(24, PageSize), be, ref s0, ref s1);
+                if (s0 != ReadU32(frame, 16, true) || s1 != ReadU32(frame, 20, true)) break;
+                hash.AppendData(frame);
+
+                uint pno = ReadU32(frame, 0, true);
+                uint commit = ReadU32(frame, 4, true);
+                if (pno == 0 || pno == uint.MaxValue || commit == uint.MaxValue) return false;
+                pending[(int)pno] = off + 24;
+                if (commit > 0)
+                {
+                    int committed = (int)commit;
+                    foreach (var (page, pos) in pending) pages[page] = pos;
+                    pending.Clear();
+                    pageCount = committed;
+                    foreach (var stale in pages.Keys.Where(k => k > committed).ToList()) pages.Remove(stale);
+                }
             }
         }
+        finally { CryptographicOperations.ZeroMemory(frame); }
         return true;
     }
 
-    private static uint ReadU32(byte[] b, int off, bool be) => be
+    private static uint ReadU32(ReadOnlySpan<byte> b, int off, bool be) => be
         ? ((uint)b[off] << 24) | ((uint)b[off + 1] << 16) | ((uint)b[off + 2] << 8) | b[off + 3]
         : b[off] | ((uint)b[off + 1] << 8) | ((uint)b[off + 2] << 16) | ((uint)b[off + 3] << 24);
 
-    private static void WalSum(byte[] data, int off, int len, bool be, ref uint s0, ref uint s1)
+    private static void WalSum(ReadOnlySpan<byte> data, bool be, ref uint s0, ref uint s1)
     {
-        for (int i = 0; i < len; i += 8)
+        for (int i = 0; i < data.Length; i += 8)
         {
-            s0 = unchecked(s0 + ReadU32(data, off + i, be) + s1);
-            s1 = unchecked(s1 + ReadU32(data, off + i + 4, be) + s0);
+            s0 = unchecked(s0 + ReadU32(data, i, be) + s1);
+            s1 = unchecked(s1 + ReadU32(data, i + 4, be) + s0);
         }
     }
 
@@ -745,22 +772,6 @@ public static class TraeUsage
         {
             var info = new FileInfo(path);
             return info.Exists ? (info.Length, info.LastWriteTimeUtc) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
-    }
-
-    private static byte[]? ReadShared(string path)
-    {
-        try
-        {
-            // Only the length the file had when opened is read: frames appended meanwhile are not needed.
-            using var file = File.OpenHandle(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var length = RandomAccess.GetLength(file);
-            if (length > int.MaxValue) return null;
-            var bytes = new byte[length];
-            int read = 0, count;
-            while (read < bytes.Length && (count = RandomAccess.Read(file, bytes.AsSpan(read), read)) > 0) read += count;
-            return read == bytes.Length ? bytes : bytes[..read];
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
