@@ -78,7 +78,7 @@ internal sealed partial class IslandNotice
         words.Width = width;
         words.Measure(new Size(width, double.PositiveInfinity));
         Canvas.SetLeft(words, left + available - width);
-        CompactLine.Place(words, CompactLine.Baseline(_island.Height, words.FontSize, _dpi));
+        CompactLine.Centre(words, _island.Height / 2, _dpi);
         _content.Children.Add(words);
         if (notice.Call && notice.SourcePresent)
         {

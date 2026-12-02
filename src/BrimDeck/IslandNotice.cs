@@ -1149,8 +1149,8 @@ internal sealed partial class IslandNotice : Window
         if (!withIcon) plate = gap = 0;
         var (title, summary) = Texts();
         var icon = withIcon ? Plate(plate) : new Canvas();
-        // The icon is centred on the island's midline and the words stand on its baseline, as the collapsed row's parts do
-        // (CompactLine): centred by its line box, which holds the font's ascent and descent, Chinese stood two device pixels low.
+        // The icon is centred on the island's midline, on a whole device pixel, and the words by their ink as drawn (CompactLine.Centre):
+        // centred by their line box, which holds the font's ascent and descent, Chinese stood two device pixels low.
         double middle = CompactLine.Middle(_island.Height, _dpi);
         Canvas.SetTop(icon, middle - plate / 2);
         _content.Children.Add(icon);
@@ -1172,7 +1172,7 @@ internal sealed partial class IslandNotice : Window
         var window = new Canvas { Width = viewport - shift, Height = _island.Height, ClipToBounds = true };
         Canvas.SetLeft(window, origin + inset + shift + plate + gap);
         _content.Children.Add(window);
-        CompactLine.Place(line, CompactLine.Above(middle, line.FontSize, _dpi));
+        CompactLine.Centre(line, _island.Height / 2, _dpi);
         window.Children.Add(line);
         if (width <= viewport) return;
         if (!Soft.Enabled) { line.Width = viewport; line.TextTrimming = TextTrimming.CharacterEllipsis; return; }
@@ -1245,8 +1245,8 @@ internal sealed partial class IslandNotice : Window
                 if (label.DesiredSize.Width > labelRoom) label.Text = brief;
                 label.MaxWidth = labelRoom;
             }
-            // The label stands on the button's baseline (CompactLine), as the words beside it do.
-            CompactLine.Place(label, CompactLine.Baseline(height, label.FontSize, _dpi));
+            // The label is centred in the button by its ink as drawn (CompactLine.Centre), as the words beside it are on the island.
+            CompactLine.Centre(label, height / 2, _dpi);
             var face = new Border
             {
                 Height = height, CornerRadius = new CornerRadius(height / 2), Padding = new Thickness(side, 0, side, 0), Child = label,
