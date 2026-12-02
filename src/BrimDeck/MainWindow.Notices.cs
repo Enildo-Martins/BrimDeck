@@ -52,7 +52,7 @@ public partial class MainWindow
 
     private void SubscribeNotices()
     {
-        if (_noticesSubscribed || _app.Notices is null) return;
+        if (_retiring || _noticesSubscribed || _app.Notices is null) return;
         _noticesSubscribed = true;
         _app.Notices.Changed += NoticesChanged;
         // Hooks found installed or removed change whether the source filter offers "Agent".
@@ -84,6 +84,8 @@ public partial class MainWindow
         _noticesSubscribed = false;
         UnsubscribeAgenda();
         UnsubscribeAgents();
+        UnsubscribeSessions();
+        _noticePrebuild?.Stop(); _noticePrebuildAt = 0;
         if (_app.Notices is not null) { _liveRows.Clear(); WatchPageLive(); }
         _noticeWindow?.Close(); _noticeWindow = null;
         _bootNotice?.Stop(); _noticeAfterBoot = null;
