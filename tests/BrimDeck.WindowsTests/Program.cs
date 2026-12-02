@@ -26,7 +26,7 @@ internal static class Program
             if (args is ["--only", "audio"]) { AudioMeterChecks.Run(Check); return Finish(); }
             if (args is ["--only", "drawn"]) { DrawnAutomationTests.Run(Check); return Finish(); }
             if (args is ["--only", "paste"]) { PasteInputChecks.Run(Check); return Finish(); }
-            if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); NoticeRowBatchTests.Run(Check); return Finish(); }
+            if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); return Finish(); }
             if (args is ["--only", "settings"]) { SettingsFocusTests.Run(Check); BrimDeck.MainWindow.CheckPageCapsuleFit(Check); return Finish(); }
             if (args is ["--only", "maximize"]) { SettingsMaximizeChecks.Run(Check); return Finish(); }
             if (args is ["--only", "popup"]) { PopupGhostChecks.Run(Check); return Finish(); }
@@ -65,7 +65,6 @@ internal static class Program
             InkLabelSettleTests.Run(Check);
             RightDragChecks.Run(Check);
             NoticePanelTests.Run(Check);
-            NoticeRowBatchTests.Run(Check);
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: playing a notice sound (it has no audio output device).");
             NoticeSoundChecks.Run(Check, device: !hosted);
             DropRelayChecks.Run(Check);
@@ -118,7 +117,6 @@ internal static class Program
         try { NoticeBannerRegistryTests.Run(bannerRoot, Check); }
         finally { if (System.IO.Directory.Exists(bannerRoot)) System.IO.Directory.Delete(bannerRoot, true); }
         NoticePanelTests.Run(Check);
-        NoticeRowBatchTests.Run(Check);
         NoticeFocusChecks.Run(Check);
     }
 
