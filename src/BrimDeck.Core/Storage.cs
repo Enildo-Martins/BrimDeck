@@ -35,11 +35,16 @@ public sealed record StorageDrive(int Number, string Model, IReadOnlyList<Storag
 public sealed record StorageDisk(string Model, int Bus, bool Removable);
 
 // One entry of the page's storage block: a physical drive with its letters ("C: D:") and its activity, or (Others) the drives that
-// did not fit, together, the busiest one's share and their rates summed. Drives: the physical drives it stands for. The level
-// follows the busy share.
+// did not fit, together, the busiest one's share and their rates summed. Drives: the physical drives it stands for; its space is
+// theirs summed. The level follows the share of the space in use.
 public sealed record StorageRow(string Label, DiskActivity? Activity, IReadOnlyList<StorageDrive> Drives, bool Others)
 {
-    public MemoryLevel Level => Activity is { } activity ? ReadingLevels.OfShare(activity.Busy) : MemoryLevel.Normal;
+    public ulong Total => Drives.Aggregate(0UL, (sum, drive) => sum + drive.Total);
+    public ulong Used => Drives.Aggregate(0UL, (sum, drive) => sum + drive.Used);
+    public double UsedFraction => Total > 0 ? Math.Clamp((double)Used / Total, 0, 1) : 0;
+    // The share shown: of the space in use, or of the space free (DeckSettings.MonitorShowFree).
+    public double ShownFraction(bool free) => Total > 0 ? free ? 1 - UsedFraction : UsedFraction : 0;
+    public MemoryLevel Level => Total > 0 ? ReadingLevels.OfShare(UsedFraction) : MemoryLevel.Normal;
 }
 
 // The drives' activity from Windows' PhysicalDisk counters, whose instances are named by the drive's number and its letters

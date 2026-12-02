@@ -195,10 +195,14 @@ static class StorageTests
         var readings = CompactMonitor.Normalize(defaults.CompactReadings);
         readings.Single(r => r.Item == Storage_).Sources = ["D:"];
         CompactMonitor.Apply(readings, CompactMonitorMode.Full);
-        check("Compact drive: Full shows it with both figures and keeps its letters", (CompactMonitor.Shown(readings) & Storage_) != 0 && CompactMonitor.Preset(readings) == CompactMonitorMode.Full
-            && readings.Single(r => r.Item == Storage_) is { Figures: [CompactFigures.Usage, CompactFigures.Temperature], Sources: ["D:"] });
-        readings.Single(r => r.Item == Storage_).Figures = [CompactFigures.Usage];
-        check("Compact drive: without its temperature, Full no longer matches", CompactMonitor.Preset(readings) is null);
+        check("Compact drive: Full shows it with its rates and keeps its letters", (CompactMonitor.Shown(readings) & Storage_) != 0 && CompactMonitor.Preset(readings) == CompactMonitorMode.Full
+            && readings.Single(r => r.Item == Storage_) is { Figures: [CompactFigures.Speed], Sources: ["D:"], ShowValue: true, Gauge: DriveGauge.Space });
+        readings.Single(r => r.Item == Storage_).ShowValue = false;
+        check("Compact drive: with its figures off, Full no longer matches", CompactMonitor.Preset(readings) is null);
+        CompactMonitor.Apply(readings, CompactMonitorMode.Full);
+        check("Compact drive: Full turns its figures on again", readings.Single(r => r.Item == Storage_).ShowValue && CompactMonitor.Preset(readings) == CompactMonitorMode.Full);
+        readings.Single(r => r.Item == Storage_).Figures = [CompactFigures.Speed, CompactFigures.Usage];
+        check("Compact drive: with the share as a figure too, Full no longer matches", CompactMonitor.Preset(readings) is null);
         CompactMonitor.Apply(readings, CompactMonitorMode.Brief);
         check("Compact drive: Brief hides it", !readings.Single(r => r.Item == Storage_).Visible);
         var width = CompactMonitor.Widths(CompactMonitor.Rings, 12, _ => 30, 14, 20, 50, 40);
@@ -216,14 +220,35 @@ static class StorageTests
         var plain = new CompactReading { Item = Storage_ };
         check("Compact drive: shows its rates without a choice; the rings their share", CompactFigures.Of(plain).SequenceEqual([CompactFigures.Speed])
             && CompactFigures.Of(new CompactReading { Item = CompactMonitorItems.Cpu }).SequenceEqual([CompactFigures.Usage]));
-        check("Compact drive: offers its rates and busy share before its space and temperature; the rings do not",
-            CompactFigures.Offered(Storage_).SequenceEqual([CompactFigures.Speed, CompactFigures.Activity, CompactFigures.Usage, CompactFigures.Temperature])
-            && !CompactFigures.Offered(CompactMonitorItems.Cpu).Contains(CompactFigures.Speed) && !CompactFigures.Offered(CompactMonitorItems.Gpu).Contains(CompactFigures.Activity));
-        check("Compact drive: a choice of its figures is kept in their order; a saved choice from before stays",
-            CompactFigures.Normalize(Storage_, ["Temperature", "Activity", "Speed"]) is [CompactFigures.Speed, CompactFigures.Activity, CompactFigures.Temperature]
-            && CompactFigures.Normalize(Storage_, ["Usage"]) is [CompactFigures.Usage] && CompactFigures.Normalize(CompactMonitorItems.Cpu, ["Speed"]) is null);
+        check("Compact drive: offers its rates before the boxes' share, no temperature; the rings no rates",
+            CompactFigures.Offered(Storage_).SequenceEqual([CompactFigures.Speed, CompactFigures.Usage])
+            && !CompactFigures.Offered(CompactMonitorItems.Cpu).Contains(CompactFigures.Speed) && !CompactFigures.Offered(CompactMonitorItems.Gpu).Contains(CompactFigures.Speed));
+        check("Compact drive: a choice of its figures is kept in their order; what it no longer offers is dropped",
+            CompactFigures.Normalize(Storage_, ["Usage", "Activity", "Speed"]) is [CompactFigures.Speed, CompactFigures.Usage]
+            && CompactFigures.Normalize(Storage_, ["Temperature"]) is null && CompactFigures.Normalize(CompactMonitorItems.Cpu, ["Speed"]) is null);
         check("Compact drive: the rates count as two values for the arrangement", CompactFigures.Values([CompactFigures.Speed]) == 2
-            && CompactFigures.Values([CompactFigures.Usage]) == 1 && CompactFigures.Values([CompactFigures.Activity, CompactFigures.Usage]) == 2);
+            && CompactFigures.Values([CompactFigures.Usage]) == 1 && CompactFigures.Values([CompactFigures.Speed, CompactFigures.Usage]) == 3);
+        var gauges = CompactMonitor.Normalize([new CompactReading { Item = Storage_ }, new CompactReading { Item = CompactMonitorItems.Cpu, Gauge = DriveGauge.Activity }]);
+        check("Compact drive: its boxes trace the space unless chosen; other readings have no boxes",
+            gauges.Single(r => r.Item == Storage_).Gauge == DriveGauge.Space && gauges.Where(r => r.Item != Storage_).All(r => r.Gauge is null));
+        DriveMigration(check);
+    }
+
+    // The drive figures saved before the boxes start again from the defaults: boxes tracing the space, the rates alone; the figures
+    // are switched on, as the drives always showed them before. Read again, a converted file stays as it is.
+    private static void DriveMigration(Action<string, bool> check)
+    {
+        CompactReading Drives(string figures, string extra = "") => SettingsMigrations.Read(
+            $$"""{"AppVersion":"1.4.0","CompactReadings":[{"Item":128,"Visible":true,"ShowValue":false{{figures}}{{extra}}}]}""")
+            .CompactReadings.Single(r => r.Item == CompactMonitorItems.Storage);
+        check("Drive boxes: any figures saved before become the default, boxes of space and the rates",
+            Drives(""","Figures":["Speed","Activity"]""") is { Gauge: DriveGauge.Space, Figures: null, ShowValue: true }
+            && Drives(""","Figures":["Usage","Activity","Temperature"]""") is { Gauge: DriveGauge.Space, Figures: null, ShowValue: true }
+            && Drives(""","Figures":["Temperature"]""") is { Gauge: DriveGauge.Space, Figures: null } && Drives("") is { Gauge: DriveGauge.Space, Figures: null, ShowValue: true });
+        check("Drive boxes: a converted choice is kept", Drives(""","Figures":["Usage"]""", ""","Gauge":1""") is { Gauge: DriveGauge.Activity, Figures: [CompactFigures.Usage], ShowValue: false });
+        var profile = SettingsMigrations.Read("""{"AppVersion":"1.4.0","Profiles":[{"Name":"A","Values":{"CompactReadings":[{"Item":128,"Figures":["Activity"]}]}}]}""");
+        check("Drive boxes: profiles are converted too", profile.Profiles.Single().Values["CompactReadings"]?.AsArray().OfType<System.Text.Json.Nodes.JsonObject>()
+            .Single() is { } converted && converted["Gauge"]?.GetValue<int>() == (int)DriveGauge.Space && !converted.ContainsKey("Figures"));
     }
 
     // The drives' bars take the scheme's memory color, so every scheme (and the panel theme's own, and a custom one) colors them.

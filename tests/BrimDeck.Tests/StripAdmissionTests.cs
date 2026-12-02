@@ -156,31 +156,37 @@ static class StripAdmissionTests
             && CompactSources.Share("C:", snapshot) is { Share: .4 } && CompactSources.Share("F:", snapshot) is null && CompactSources.Share("C:", null) is null);
         check("Letters: the space free keeps the level of the space in use", CompactSources.Share("D:", snapshot, free: true) is { Share: var left, Level: MemoryLevel.Elevated }
             && Math.Abs(left - .1) < 1e-9 && CompactSources.Share("F:", snapshot, free: true) is null);
-        check("Letters: the temperature of the drive holding the volume", CompactSources.Heat("D:", snapshot) is { Celsius: 41 } && CompactSources.Heat("E:", snapshot) is null);
+        check("Letters: a box traces the volume's space by default", CompactSources.Gauge("D:", snapshot, DriveGauge.Space) is { Share: .9, Level: MemoryLevel.Elevated }
+            && CompactSources.Gauge("D:", snapshot, DriveGauge.Activity) is null);
+        check("Letters: the physical drive of each letter", CompactSources.DriveOf("C:", snapshot) == 0 && CompactSources.DriveOf("D:", snapshot) == 0
+            && CompactSources.DriveOf("E:", snapshot) == 1 && CompactSources.DriveOf("F:", snapshot) is null && CompactSources.DriveOf("C:", null) is null);
         var states = States(Found, Found, Found, Found);
-        check("Letters: a letter not found and a hard disk's temperature are missing once the drives are read",
-            CompactSources.Missing("F:", snapshot, states) && !CompactSources.Missing("E:", snapshot, states) && CompactSources.HeatMissing("E:", snapshot, states)
-            && !CompactSources.HeatMissing("C:", snapshot, states) && !CompactSources.Missing("F:", snapshot, States(Found, Found, Unknown))
-            && CompactSources.HeatMissing("C:", snapshot, States(Found, Found, Found, None)));
+        check("Letters: a letter not found is missing once the drives are read", CompactSources.Missing("F:", snapshot, states) && !CompactSources.Missing("E:", snapshot, states)
+            && !CompactSources.Missing("F:", snapshot, States(Found, Found, Unknown)) && CompactSources.GaugeMissing("F:", snapshot, states, DriveGauge.Space)
+            && !CompactSources.GaugeMissing("E:", snapshot, states, DriveGauge.Space));
+        check("Letters: a busy box is missing without the drives' counters", CompactSources.GaugeMissing("C:", snapshot, states with { DiskActivity = None }, DriveGauge.Activity)
+            && !CompactSources.GaugeMissing("C:", snapshot, states with { DiskActivity = Found }, DriveGauge.Activity)
+            && !CompactSources.GaugeMissing("C:", snapshot, states with { DiskActivity = None }, DriveGauge.Space));
 
-        var readings = Readings(Storage_, heat: true);
+        var readings = Readings(Storage_);
         var drives = readings.Single(r => r.Item == Storage_);
-        drives.Sources = ["C:", "E:", "F:"];
+        drives.Sources = ["C:", "E:", "D:", "F:"];
         var admission = new StripAdmission();
         admission.Update(snapshot, readings, states);
-        check("Letters: only the letters with a figure show, in order", admission.Letters(drives).SequenceEqual(["C:", "E:"])
-            && admission.Shows(Storage_, "C:" + Heat) && !admission.Shows(Storage_, "E:" + Heat));
+        check("Letters: the letters with a box show, those of one drive side by side", admission.Letters(drives).SequenceEqual(["C:", "D:", "E:"])
+            && admission.DriveOf("D:") == 0 && admission.DriveOf("E:") == 1 && admission.DriveOf("F:") is null);
         string layout = admission.Layout;
-        drives.Figures = [CompactFigures.Temperature];
-        check("Letters: with only the temperature chosen, a hard disk's letter does not show", admission.Letters(drives).SequenceEqual(["C:"]));
+        drives.Gauge = DriveGauge.Activity;
+        check("Letters: with the busy share chosen, a letter waits for its drive's counters", admission.Letters(drives).Count == 0);
         admission.Update(snapshot, readings, states);
-        check("Letters: a change of the figures builds the row again", admission.Layout != layout);
-        drives.Sources = ["D:"];
+        check("Letters: a change of what the boxes trace builds the row again", admission.Layout != layout);
+        drives.Gauge = DriveGauge.Space;
+        drives.Sources = ["F:"];
         check("Letters: a letter taken out of the choice no longer shows", admission.Letters(drives).Count == 0);
     }
 
-    // The drives' rates and busy share (the rates are the default): each drive's once, after the first chosen letter on it; they join
-    // with their first reading, and never where the counters are missing or a volume has no drive of its own.
+    // The drives' rates (the default figure): each drive's once, after the first chosen letter on it; the boxes tracing the busy share,
+    // one per letter. Both join with their first reading, and never where the counters are missing or a volume has no drive of its own.
     private static void Activity(Action<string, bool> check)
     {
         static MonitorSnapshot Busy(bool read) => Drives() with
@@ -195,21 +201,31 @@ static class StripAdmissionTests
         var found = States(Found, Found, Found, Found) with { DiskActivity = Found };
         var admission = new StripAdmission();
         admission.Update(Busy(false), readings, found);
-        check("Drive rates: none before their first reading, and the row waits for them", admission.Letters(drives).Count == 0 && admission.Awaits(readings, Busy(false), found));
+        check("Drive rates: none before their first reading; the boxes of space show at once", !admission.Shows(Storage_, "C:" + StripAdmission.Rates)
+            && admission.Letters(drives).SequenceEqual(["C:", "D:", "E:", "G:"]));
         admission.Update(Busy(true), readings, found);
         check("Drive rates: once per drive, after its first chosen letter; none for a volume without a drive of its own",
-            admission.Letters(drives).SequenceEqual(["C:", "E:"]) && admission.Shows(Storage_, "C:" + StripAdmission.Rates) && !admission.Shows(Storage_, "D:" + StripAdmission.Rates)
-            && !admission.Shows(Storage_, "G:" + StripAdmission.Rates));
-        check("Drive rates: the drive's activity for any of its letters", CompactSources.Activity("D:", Busy(true)) is { Busy: .3 } && CompactSources.Activity("G:", Busy(true)) is null);
-        drives.Figures = [CompactFigures.Activity, CompactFigures.Usage];
-        admission.Update(Busy(true), readings, found);
-        check("Drive rates: the busy share likewise; a later letter on the drive shows its space alone", admission.Shows(Storage_, "C:" + StripAdmission.Busy)
-            && !admission.Shows(Storage_, "D:" + StripAdmission.Busy) && admission.Shows(Storage_, "D:") && admission.Letters(drives).SequenceEqual(["C:", "D:", "E:", "G:"]));
-        drives.Figures = null;
+            admission.Shows(Storage_, "C:" + StripAdmission.Rates) && !admission.Shows(Storage_, "D:" + StripAdmission.Rates)
+            && admission.Shows(Storage_, "E:" + StripAdmission.Rates) && !admission.Shows(Storage_, "G:" + StripAdmission.Rates));
+        check("Drive rates: the drive's activity for any of its letters", CompactSources.Activity("D:", Busy(true)) is { Busy: .3 } && CompactSources.Activity("G:", Busy(true)) is null
+            && CompactSources.Gauge("D:", Busy(true), DriveGauge.Activity) is { Share: .3 });
+        drives.Gauge = DriveGauge.Activity;
+        var busy = new StripAdmission();
+        busy.Update(Busy(false), readings, found);
+        check("Busy boxes: none before the first reading, and the row waits for them", busy.Letters(drives).Count == 0 && busy.Awaits(readings, Busy(false), found));
+        busy.Update(Busy(true), readings, found);
+        check("Busy boxes: one per letter, each on its drive's busy share; none for a volume without a drive of its own",
+            busy.Shows(Storage_, "C:" + StripAdmission.Busy) && busy.Shows(Storage_, "D:" + StripAdmission.Busy) && !busy.Shows(Storage_, "D:")
+            && busy.Letters(drives).SequenceEqual(["C:", "D:", "E:"]));
         var none = new StripAdmission();
         var missing = States(Found, Found, Found, Found) with { DiskActivity = SensorState.None };
         none.Update(Busy(false), readings, missing);
-        check("Drive rates: without the counters they never join and the row stops asking", none.Letters(drives).Count == 0 && !none.Awaits(readings, Busy(false), missing));
+        check("Busy boxes: without the counters they never join and the row stops asking", none.Letters(drives).Count == 0 && !none.Awaits(readings, Busy(false), missing));
+        drives.Gauge = DriveGauge.Space;
+        var spaces = new StripAdmission();
+        spaces.Update(Busy(false), readings, missing);
+        check("Drive rates: without the counters the boxes of space still show, without rates", spaces.Letters(drives).Count == 4
+            && !spaces.Shows(Storage_, "C:" + StripAdmission.Rates));
     }
 
     // The row's presence: a reading that arrives comes in from nothing and eases to its place; one the settings choose shows at once;

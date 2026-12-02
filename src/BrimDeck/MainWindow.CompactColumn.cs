@@ -45,16 +45,16 @@ public partial class MainWindow
         // The planner's part stands its kinds one below the other (AgendaStripView.Column).
         var agenda = CompactAgendaColumn(scale, column);
         var layout = CompactMusicLayout.Calculate(10000, scale, media, apps.Count, text.Length > 0, FixedFace(scale, clock?.ReservedWidth ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, agenda?.Width ?? 0), 0, equalizer, Settings.EqualizerBars, ring: QuotaRing.Diameter(Settings.QuotaRingStyle));
-        // One strip per reading, each alone on its line and centred in it. The drives show no glyph here: each drive has a line with its
-        // letter and its figures, stacked or side by side as chosen in the settings, so any number of drives stand one below the other.
+        // One strip per reading, each alone on its line and centred in it. Each drive letter has a line of its own, its box and its
+        // figures, stacked or side by side as chosen in the settings, so any number of drives stand one below the other.
         var strips = new List<MonitorStrip>();
         if (Settings.ShowsMonitor(EffectiveStyle))
         {
             var colors = MonitorThemeColors.Strip(Settings, Look);
             _stripUnavailable = _stripAdmission.Hidden;
-            void Line(CompactReading reading, MonitorStrip.DriveParts drives = MonitorStrip.DriveParts.All)
+            void Line(CompactReading reading)
             {
-                var strip = new MonitorStrip([reading], colors, scale, true, _stripPresence, dpi, _stripUnavailable, _stripAdmission, drives, Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns,
+                var strip = new MonitorStrip([reading], colors, scale, true, _stripPresence, dpi, _stripUnavailable, _stripAdmission, Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns,
                     _app.Monitor?.Latest?.Cpu.OrDefault?.Cores.Count ?? 0);
                 if (strip.PreferredWidth > 0) strips.Add(strip);
             }
@@ -64,7 +64,7 @@ public partial class MainWindow
                 foreach (var letter in CompactSources.Of(reading))
                 {
                     var drive = reading.Copy(); drive.Sources = [letter];
-                    Line(drive, MonitorStrip.DriveParts.Letters);
+                    Line(drive);
                 }
             }
         }

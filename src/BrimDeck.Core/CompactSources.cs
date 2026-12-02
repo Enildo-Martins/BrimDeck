@@ -17,13 +17,13 @@ public readonly record struct SensorStates(SensorState Cpu, SensorState Gpu, Sen
 // What CPU, GPU and the drives show after their glyph in the collapsed row (CompactReading.Figures): the share in use, the
 // temperature, or both, the share above the temperature in two smaller lines or, when chosen (CompactReading.FiguresInLine),
 // side by side in the row's type. The graphics adapter also offers the share of its dedicated memory in use (Vram), between the
-// two; three figures always sit side by side, as three lines would not fit the row. The drives also offer their read and write
-// rates (Speed, two figures, read above write) and their busy share (Activity), both their physical drive's, before the space and
-// the temperature; in two lines the figures stack two by two in that order (DriveFigures). A temperature, a memory share or an
-// activity the machine cannot read is left out, so a reading set to show only that shows its glyph alone.
+// two; three figures always sit side by side, as three lines would not fit the row. A temperature or a memory share the machine
+// cannot read is left out, so a reading set to show only that shows its glyph alone. The drives offer their physical drive's read
+// and write rates (Speed, two figures, read above write) and, as Usage, the share their boxes trace as a figure (the space in use or
+// the busy share, CompactReading.Gauge).
 public static class CompactFigures
 {
-    public const string Usage = "Usage", Temperature = "Temperature", Vram = "VRAM", Speed = "Speed", Activity = "Activity";
+    public const string Usage = "Usage", Temperature = "Temperature", Vram = "VRAM", Speed = "Speed";
     public static bool Has(CompactMonitorItems item) => item is CompactMonitorItems.Cpu or CompactMonitorItems.Gpu or CompactMonitorItems.Storage;
 
     // Without a choice: the drives' rates, the others' share in use.
@@ -32,11 +32,11 @@ public static class CompactFigures
     public static bool Shows(CompactReading reading, string figure) => Of(reading).Contains(figure);
 
     // The figures a reading offers, in their order: the graphics adapter's memory sits between the share and the temperature; the
-    // drives' rates and busy share come first.
+    // drives' rates come before their share.
     public static IReadOnlyList<string> Offered(CompactMonitorItems item) => item switch
     {
         CompactMonitorItems.Gpu => [Usage, Vram, Temperature],
-        CompactMonitorItems.Storage => [Speed, Activity, Usage, Temperature],
+        CompactMonitorItems.Storage => [Speed, Usage],
         _ => [Usage, Temperature]
     };
 
@@ -98,10 +98,9 @@ public static class CompactFrames
         parts is null ? null : [.. new[] { Icon }.Where(part => parts.Any(chosen => string.Equals(chosen?.Trim(), part, StringComparison.OrdinalIgnoreCase)))];
 }
 
-// The drive letters the collapsed row's drive reading shows (CompactReading.Sources): as chosen (CompactFigures), the read and write
-// rates and the busy share of the physical drive holding each lettered volume, the volume's space in use, and the temperature of
-// the solid-state drive holding it. Several letters show side by side after one glyph, each after its letter: "C 45% D 60%". A
-// drive's rates and busy share show once, after the first chosen letter on it.
+// The drive letters the collapsed row's drive reading shows (CompactReading.Sources): a box each with the letter inside, its
+// outline tracing the volume's space in use or its physical drive's busy share (DriveGauge); the letters of one physical drive
+// side by side, then, as chosen (CompactFigures), that drive's read and write rates once and the boxes' shares as figures.
 public static class CompactSources
 {
     // Without a choice, the volume holding Windows.
@@ -120,34 +119,45 @@ public static class CompactSources
     // The letter before a volume's figures when the reading shows more than one: "D".
     public static string Tag(string letter) => letter[..1];
 
-    // A volume's share in use (or free, DeckSettings.MonitorShowFree) and its level, which follows the share in use either way, and
-    // the temperature of the drive holding it and its level; null while there is none.
+    // A volume's share in use (or free, DeckSettings.MonitorShowFree) and its level, which follows the share in use either way; null
+    // while there is none.
     public static (double Share, MemoryLevel Level)? Share(string letter, MonitorSnapshot? snapshot, bool free = false) =>
         snapshot is not null && Storage.Find(snapshot.Storage, letter) is { } found
             ? (free ? found.Volume.FreeFraction : found.Volume.UsedFraction, ReadingLevels.OfShare(found.Volume.UsedFraction)) : null;
-    public static (double Celsius, MemoryLevel Level)? Heat(string letter, MonitorSnapshot? snapshot) =>
-        snapshot is not null && Storage.Find(snapshot.Storage, letter)?.Drive.Temperature is { } disk ? (disk.Celsius, Temperatures.OfDisk(disk)) : null;
+
+    // What a letter's box traces (DriveGauge) and its level: the volume's space, or its drive's busy share; null while there is none.
+    public static (double Share, MemoryLevel Level)? Gauge(string letter, MonitorSnapshot? snapshot, DriveGauge gauge, bool free = false) =>
+        gauge == DriveGauge.Activity
+            ? Activity(letter, snapshot) is { } activity ? (activity.Busy, ReadingLevels.OfShare(activity.Busy)) : null
+            : Share(letter, snapshot, free);
 
     // Whether a letter is known to have nothing to show: no drive is listed at all, or, once the drives are read, none holds it (a
-    // drive taken out). Its temperature also when the drive holding it is not solid-state, or once no drive gives one.
+    // drive taken out).
     public static bool Missing(string letter, MonitorSnapshot? snapshot, SensorStates states)
     {
         if (states.Storage == SensorState.None) return true;
         return states.Storage == SensorState.Found && snapshot is { Storage.Count: > 0 } && Storage.Find(snapshot.Storage, letter) is null;
     }
-    public static bool HeatMissing(string letter, MonitorSnapshot? snapshot, SensorStates states)
+    // Whether a letter's box is known to have nothing to trace: the letter is missing, or, for the busy share, the counters are, or
+    // its volume has no drive of its own (it spans drives).
+    public static bool GaugeMissing(string letter, MonitorSnapshot? snapshot, SensorStates states, DriveGauge gauge)
     {
-        if (Missing(letter, snapshot, states) || states.DiskTemperatures == SensorState.None) return true;
-        return states.Storage == SensorState.Found && snapshot is { Storage.Count: > 0 } && Storage.Find(snapshot.Storage, letter) is { Drive.SolidState: false };
+        if (Missing(letter, snapshot, states)) return true;
+        if (gauge == DriveGauge.Space) return false;
+        return states.DiskActivity == SensorState.None || snapshot is { Storage.Count: > 0 } && Storage.Find(snapshot.Storage, letter) is { Drive.Number: < 0 };
     }
+
+    // The physical drive holding a letter's volume, by number; null while it is not known, and for a volume spanning drives.
+    public static int? DriveOf(string letter, MonitorSnapshot? snapshot) =>
+        snapshot is not null && Storage.Find(snapshot.Storage, letter) is { } found && found.Drive.Number >= 0 ? found.Drive.Number : null;
 
     // The activity of the physical drive holding a letter's volume (its rates and busy share); null while there is none.
     public static DiskActivity? Activity(string letter, MonitorSnapshot? snapshot) =>
         snapshot is not null ? Storage.Find(snapshot.Storage, letter)?.Drive.Activity : null;
 
-    // Whether a letter is known to have no activity of its own to show: the counters are missing, its volume has no drive of its
-    // own (it spans drives), or a letter before it among those chosen (letters) lies on the same drive, which shows the drive's
-    // activity once, after that first letter.
+    // Whether a letter is known to have no rates of its own to show: the counters are missing, its volume has no drive of its own
+    // (it spans drives), or a letter before it among those chosen (letters) lies on the same drive, which shows the drive's rates
+    // once, for all its letters.
     public static bool ActivityMissing(string letter, IReadOnlyList<string> letters, MonitorSnapshot? snapshot, SensorStates states)
     {
         if (Missing(letter, snapshot, states) || states.DiskActivity == SensorState.None) return true;
