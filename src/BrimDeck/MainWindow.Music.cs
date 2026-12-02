@@ -235,13 +235,17 @@ public partial class MainWindow
     private void DevicesPage_Click(object sender, RoutedEventArgs e) => SelectPage(DeckPage.Devices);
     private void AgendaPage_Click(object sender, RoutedEventArgs e) => SelectPage(DeckPage.Agenda);
     private PanelHeader _header = PanelHeader.For(36, 20);
-    private void ApplyPageHeader(PanelHeader page)
+    // The toolbar every page shares: sized from the first visible tab, even on a shorter or taller page.
+    private PanelHeader SharedHeader()
     {
-        // Size the toolbar from the first visible tab, even on a shorter or taller page.
         var settings = Settings;
         double wanted = DeckPages.Size(settings, DeckPages.FirstVisible(settings)).Height;
-        double height = PageHeight(wanted, PanelFor(wanted));
-        var header = page.WithControlsOf(PanelHeader.ForPanel(height));
+        return PanelHeader.ForPanel(PageHeight(wanted, PanelFor(wanted)));
+    }
+
+    private void ApplyPageHeader(PanelHeader page)
+    {
+        var header = page.WithControlsOf(SharedHeader());
         bool gripBoundaryChanged = _header.Height != header.Height;
         _header = header;
         ToolbarRow.Height = new GridLength(header.Row);
