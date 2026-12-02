@@ -59,6 +59,9 @@ public partial class MainWindow
     private readonly LyricHold _lyricHold = new();
     // Whether the collapsed row is showing a word-timed lyric, so the frame loop knows whose sweep to drive.
     private bool _karaokeCompact;
+    // The words of the line the lyric areas show, as the last position update gave them: a frame that finds other words knows
+    // the next line has started (KaraokeFrame).
+    private IReadOnlyList<LyricWord>? _karaokeWords;
     // Keeps the progress bar's room while the player moves to its next song; the timer lays the page out again when it ends.
     private readonly MusicTimelineHold _timelineHold = new();
     private DispatcherTimer? _timelineHoldEnd;
@@ -1249,6 +1252,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // How far the current line is sung (Karaoke): the lyric area lights each character up as it is sung, sweeping through
         // them, in the open page's line and in the collapsed row's middle text.
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
+        _karaokeWords = words;
         if (page && _lyricCurrent is not null)
         {
             // The current line and as many lines before and after it as the window has; before the timeline comes they stand at
@@ -1303,6 +1307,9 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // or non-lyric row. The 250 ms position tick starts it again when a target becomes visible.
         if (page ? _lyricCurrent is null : !_karaokeCompact || _compactMarquee is null) return false;
         var (words, sweep) = _lyrics.Karaoke(track, DateTimeOffset.UtcNow, _lyricHold, Settings.MusicSimulatedKaraoke);
+        // The next line started between position updates (TickMusic, at most four a second): move the lines on now. Its words
+        // handed to the line still on show lit that line again from its first character until the update came.
+        if (!ReferenceEquals(words, _karaokeWords)) { UpdateMusicPosition(); return words is not null; }
         if (words is null) return false;
         if (page) _lyricCurrent!.Karaoke(words, sweep);
         else _compactMarquee!.Karaoke(words, sweep);
