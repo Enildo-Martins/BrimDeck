@@ -23,6 +23,7 @@ internal static class Program
             if (args is ["--only", "capture"]) { CaptureChecks.Run(Check); return Finish(); }
             if (args is ["--only", "frames"]) { FrameRateChecks.Run(Check); return Finish(); }
             if (args is ["--only", "ringletter", ..]) { RingLetterChecks.Run(Check, args.Length > 2 ? args[2] : null); return Finish(); }
+            if (args is ["--only", "audio"]) { AudioMeterChecks.Run(Check); return Finish(); }
             if (args is ["--only", "drawn"]) { DrawnAutomationTests.Run(Check); return Finish(); }
             if (args is ["--only", "paste"]) { PasteInputChecks.Run(Check); return Finish(); }
             if (args is ["--only", "notices"]) { NoticePanelTests.Run(Check); NoticeRowBatchTests.Run(Check); return Finish(); }
@@ -68,6 +69,7 @@ internal static class Program
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: playing a notice sound (it has no audio output device).");
             NoticeSoundChecks.Run(Check, device: !hosted);
             DropRelayChecks.Run(Check);
+            AudioMeterChecks.Run(Check);
             DrawnAutomationTests.Run(Check);
             RingLetterChecks.Run(Check);
             SettingsFocusTests.Run(Check);
