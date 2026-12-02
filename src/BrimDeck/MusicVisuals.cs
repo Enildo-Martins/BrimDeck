@@ -615,6 +615,18 @@ internal sealed class MusicMarquee : FrameworkElement
         _drawnOrigin = origin; _drawnFirst = first; _drawnScale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         PlaceSweep(from);
     }
+    // The colors ApplyKaraoke gave the line, for the collapsed row, which lays the line out in pieces of its own (CompactText):
+    // the characters before the first the sweep's edge touches in the line's own color, the rest in the sweep's brush. None
+    // without words.
+    private List<(int Start, int Length, Brush Brush)>? KaraokeRuns()
+    {
+        if (!_faded || _drawnFirst < 0) return null;
+        int total = Text.Length;
+        var runs = new List<(int, int, Brush)>(2);
+        if (_drawnFirst > 0) runs.Add((0, Math.Min(_drawnFirst, total), _ink ?? Foreground));
+        if (_drawnFirst < total) runs.Add((_drawnFirst, total - _drawnFirst, SweepBrush));
+        return runs;
+    }
     // The left edge of each character of Text in the laid-out line (and the line's end last), from the start of the line. A
     // surrogate pair's halves split its width, as the sweep counts them as two characters. Kept until the text is laid out again.
     private double[] Edges(FormattedText text)
@@ -891,7 +903,7 @@ internal sealed class MusicMarquee : FrameworkElement
         // Wrapped lyrics are as tall as their rows (MeasureWrapHeight), so the next line sits tight underneath; a single row is
         // shorter than the line it stands in and is centred in it, as the lines around it are, so it keeps the same gap above
         // and below. Other marquees stay vertically centred, or on the row's midline when one is given.
-        if (Middle is { } middle && !Wrap && Tail.Length == 0) CompactText.Draw(dc, this, Text, _typeface, FontSize, _ink ?? Foreground, x, middle, scale);
+        if (Middle is { } middle && !Wrap && Tail.Length == 0) CompactText.Draw(dc, this, Text, _typeface, FontSize, _ink ?? Foreground, x, middle, scale, KaraokeRuns());
         else
         {
             double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2)) : Snap((size.Height - text.Height) / 2 + text.Baseline) - text.Baseline;

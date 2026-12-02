@@ -235,6 +235,15 @@ internal static class CompactLineChecks
         yield return ("files", CompactStacks.Tray(18, scale, dpi, look));
         // The title, in Chinese, Latin letters and figures.
         yield return ("title", new MusicMarquee { Text = "晴天 Jay 2003", Width = 120 * scale, Height = layout.TextHeight, FontSize = layout.TextFont, Middle = CompactLine.Middle(layout.TextHeight, dpi) });
+        // A lyric being sung (its sweep's brushes on its characters): fitting, and too long with fading ends, whose sung part
+        // takes the fading brush and the rest the sweep's.
+        LyricWord[] words = [new(0, 3), new(1, 4), new(2, 5)];
+        foreach (var (name, width, fade) in new[] { ("lyric", 160.0, false), ("lyric fading", 60.0, true) })
+        {
+            var lyric = new MusicMarquee { Text = "晴天 Jay 2003", Width = width * scale, Height = layout.TextHeight, FontSize = layout.TextFont, Middle = CompactLine.Middle(layout.TextHeight, dpi), InkFade = fade };
+            lyric.Karaoke(words, new LyricSweep(4.5, 4, 0));
+            yield return (name, lyric);
+        }
         yield return ("equalizer", new MusicEqualizer { Bars = 4, Width = layout.EqualizerSize, Height = layout.EqualizerHeight, BarWidth = layout.EqualizerBar, OnRowLine = true });
         // The planner: an event soon, the to-dos and a note, each form, at each level of shortening.
         var now = new DateTime(2026, 11, 22, 16, 10, 0);

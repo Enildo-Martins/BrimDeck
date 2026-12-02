@@ -95,28 +95,80 @@ internal static class CompactText
     }
 
     // Draws the words from x, each piece's middle on the line at middle (both in the coordinates of the visual drawn into, whose
-    // top left corner lies on a whole device pixel), and returns their width.
-    public static double Draw(DrawingContext drawing, Visual owner, string text, Typeface face, double size, Brush brush, double x, double middle, double dpi)
+    // top left corner lies on a whole device pixel), and returns their width. runs: brushes of their own for ranges of the words
+    // (by index in text; the rest takes brush), as a lyric's sweep colors the characters sung and still to come (MusicMarquee).
+    public static double Draw(DrawingContext drawing, Visual owner, string text, Typeface face, double size, Brush brush, double x, double middle, double dpi,
+        IReadOnlyList<(int Start, int Length, Brush Brush)>? runs = null)
     {
         KeepFresh();
         dpi = Scale(dpi);
         double start = x;
+        int offset = 0;
         foreach (var (piece, kind) in Split(text))
         {
-            var formatted = Format(piece, face, size, brush, dpi);
+            // A piece in runs is laid out for this draw alone, as its brushes are set on it.
+            var formatted = runs is null ? Format(piece, face, size, brush, dpi)
+                : new FormattedText(piece, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, brush, dpi);
             var (baseline, outline) = Place(face, size, kind, middle, dpi, piece);
             double top = baseline - formatted.Baseline;
             if (piece.Trim().Length > 0)
             {
-                var made = Made(formatted, face, size, brush, dpi, top, outline);
-                drawing.PushTransform(new TranslateTransform(x, 0));
-                drawing.DrawDrawing(made);
-                drawing.Pop();
+                if (runs is not null) Painted(drawing, formatted, Ranges(piece.Length, offset, brush, runs), size, dpi, new Point(x, top), outline);
+                else
+                {
+                    var made = Made(formatted, face, size, brush, dpi, top, outline);
+                    drawing.PushTransform(new TranslateTransform(x, 0));
+                    drawing.DrawDrawing(made);
+                    drawing.Pop();
+                }
                 if (Drawn is { } record) record(new Piece(owner, piece, face, size, kind, middle, x, formatted.WidthIncludingTrailingWhitespace, outline, InkHeight(face, size, kind, piece)));
             }
             x += formatted.WidthIncludingTrailingWhitespace;
+            offset += piece.Length;
         }
         return x - start;
+    }
+
+    // The brushes of a piece's characters, from offset in the words, as ranges of one brush each.
+    private static List<(int Start, int Length, Brush Brush)> Ranges(int length, int offset, Brush brush, IReadOnlyList<(int Start, int Length, Brush Brush)> runs)
+    {
+        var each = new Brush[length];
+        Array.Fill(each, brush);
+        foreach (var (start, count, own) in runs)
+            for (int i = Math.Max(start - offset, 0); i < Math.Min(start + count - offset, length); i++) each[i] = own;
+        var ranges = new List<(int, int, Brush)>();
+        for (int i = 0; i < length;)
+        {
+            int end = i + 1;
+            while (end < length && ReferenceEquals(each[end], each[i])) end++;
+            ranges.Add((i, end - i, each[i]));
+            i = end;
+        }
+        return ranges;
+    }
+
+    // A piece with brushes of its own, drawn where it stands in the visual drawn into, not moved there by a transform: a brush
+    // placed by absolute position (the lyric's sweep) is then where its owner put it. Nothing is frozen or kept, as its owner
+    // moves the brushes between draws. As its outline, each range is filled between its characters' left and right edges.
+    private static void Painted(DrawingContext drawing, FormattedText text, List<(int Start, int Length, Brush Brush)> ranges, double size, double dpi, Point at, bool outline)
+    {
+        if (!outline)
+        {
+            foreach (var (start, length, brush) in ranges) text.SetForegroundBrush(brush, start, length);
+            drawing.DrawText(text, at);
+            return;
+        }
+        var glyphs = text.BuildGeometry(at);
+        if (glyphs.CanFreeze) glyphs.Freeze();
+        if (ranges.Count == 1) { drawing.DrawGeometry(ranges[0].Brush, Weight(ranges[0].Brush, size, dpi), glyphs); return; }
+        foreach (var (start, length, brush) in ranges)
+        {
+            if (text.BuildHighlightGeometry(at, start, length)?.Bounds is not { IsEmpty: false } box) continue;
+            // As high as anything the glyphs or their stroke may reach: only the sides cut the range.
+            drawing.PushClip(new RectangleGeometry(new Rect(box.Left, at.Y - size, box.Width, text.Height + 2 * size)));
+            drawing.DrawGeometry(brush, Weight(brush, size, dpi), glyphs);
+            drawing.Pop();
+        }
     }
 
     // Where a piece of this kind, font and size stands for its ink's middle to lie on middle: its baseline, and whether it is drawn
