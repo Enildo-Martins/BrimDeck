@@ -11,7 +11,7 @@ using BrimDeck.Core.Agents;
 namespace BrimDeck;
 
 // The collapsed row's coding agents (CompactPart.Agents): a round icon per session that works, waits for the user or finished a
-// short while ago, each tool's own program icon, stacked as the notices' applications are (AgentStacks: at most three, the
+// short while ago, each tool's own program icon, stacked as the notices' applications are (AgentStacks: at most five, the
 // session that most needs the user at the right, on top). That front icon carries its session's state (CompactStacks.State),
 // and the words after the stack say what the sessions are doing: what one waits for, how many wait, the time one has worked,
 // how many work. Nothing shows without such a session. Pointed at, the panel opens on the notices page, where approvals and

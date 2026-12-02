@@ -532,8 +532,8 @@ internal static partial class AgentHookTests
         var waiting = AgentStacks.Of([Session("claude", "a", AgentState.Approval, 5), Session("claude", "b", AgentState.Question, 2), Session("codex", "c", AgentState.Working, 1)])!;
         check("Stack: more than one waiting counts them; the one that has waited longest is in front",
             waiting is { Label: AgentLabel.Waiting, Count: 2 } && waiting.Front.Id == "b");
-        var many = AgentStacks.Of([.. Enumerable.Range(0, 5).Select(i => Session("claude", "s" + i, AgentState.Working, i))])!;
-        check("Stack: at most three icons, the count says all", many is { Label: AgentLabel.Working, Count: 5, Shown.Count: AgentStacks.MaxShown });
+        var many = AgentStacks.Of([.. Enumerable.Range(0, 7).Select(i => Session("claude", "s" + i, AgentState.Working, i))])!;
+        check("Stack: at most five icons, the count says all", many is { Label: AgentLabel.Working, Count: 7, Shown.Count: AgentStacks.MaxShown });
         check("Stack: only finished sessions say so", AgentStacks.Of([Session("claude", "a", AgentState.Done, 1)]) is { Label: AgentLabel.Done });
         check("Stack: the time reads m:ss, then h:mm:ss, and its pattern keeps the width",
             AgentStacks.Elapsed(TimeSpan.FromSeconds(192)) == "3:12" && AgentStacks.Elapsed(TimeSpan.FromSeconds(3725)) == "1:02:05"

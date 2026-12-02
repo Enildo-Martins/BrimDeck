@@ -20,7 +20,7 @@ namespace BrimDeck;
 public partial class MainWindow
 {
     // At most this many applications' icons; the number counts every unread notice.
-    private const int NoticeStripApps = 3;
+    private const int NoticeStripApps = 5;
     private FrameworkElement? _compactNotices;
     // What the count was last built from (NoticeStripKey): a change of it builds the collapsed row again.
     private string _noticeStripShown = "";
