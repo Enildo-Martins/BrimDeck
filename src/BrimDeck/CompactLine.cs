@@ -33,10 +33,6 @@ internal static class CompactLine
     // Where a part this tall starts below the row's top, so that its midline is the row's.
     public static double Top(double row, double height, double dpi) => Middle(row, dpi) - Middle(height, dpi);
 
-    // The same for a part that centres what it draws on the exact half of its own height, which need not be a whole device pixel
-    // (the clock: its digits are fitted about the half of its face): the part starts on the whole pixel that brings that half
-    // nearest the row's midline.
-    public static double TopOfCentred(double row, double height, double dpi) => Snap(Middle(row, dpi) - Math.Max(0, double.IsFinite(height) ? height : 0) / 2, dpi);
 
     // The baseline of text of this size in a box this tall, below the box's top.
     public static double Baseline(double height, double size, double dpi) => Above(Middle(height, dpi), size, dpi);
@@ -137,3 +133,28 @@ internal static class CompactLine
     // Whether a text holds Chinese, Japanese or Korean characters, which stand taller than digits and are fitted apart.
     private static bool Wide(string text) => text.Any(c => c is >= '⺀' and <= '鿿' or >= '가' and <= '힯' or >= '豈' and <= '﫿' or >= '＀' and <= '￯');
 }
+
+// A mark of a part of the collapsed row (an icon) whose box is centred on the part's midline (CompactLine.Middle of the part's
+// height, a whole device pixel), whatever its own height: centred in the part's height instead, a 15 DIP icon in a 14 DIP part
+// stood half a device pixel above the row's midline at 150 %.
+internal sealed class CompactMark : System.Windows.Controls.Decorator
+{
+    public CompactMark(UIElement child) { Child = child; UseLayoutRounding = false; }
+
+    protected override Size MeasureOverride(Size available)
+    {
+        if (Child is null) return default;
+        Child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        return new(Child.DesiredSize.Width, double.IsFinite(Height) ? Height : Child.DesiredSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        if (Child is null) return size;
+        var own = Child.DesiredSize;
+        double middle = CompactLine.Middle(size.Height, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        Child.Arrange(new Rect(0, middle - own.Height / 2, own.Width, own.Height));
+        return size;
+    }
+}
+

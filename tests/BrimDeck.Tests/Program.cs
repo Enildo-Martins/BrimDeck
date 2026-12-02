@@ -151,6 +151,7 @@ try
     DeviceProtocolTests.Run(Check);
     DeviceSafetyTests.Run(Check);
     DevicePollingTests.Run(Check);
+    CompactTextRuleTests.Run(Check);
     TextClarityTests.Run(Check);
     OwnerModalTests.Run(Check);
     DeviceReadTests.Run(Check);

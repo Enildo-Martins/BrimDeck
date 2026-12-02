@@ -287,9 +287,13 @@ internal sealed class MonitorStrip : FrameworkElement
         return _cpu.Moving(now) || _memory.Moving(now) || _gpu.Moving(now);
     }
 
-    // The baseline of the row's figures and of the smaller type, for a midline (CompactLine): on whole device pixels, with the
-    // middle of the font's digits on the midline.
-    private double Line(double center) => CompactLine.Above(center, _font, _dpi);
+    // The row's words (CompactText): each piece's ink centred on the line at middle, the midline or a line of two stacked ones.
+    private double Words(DrawingContext drawing, string text, double size, string color, double x, double middle)
+        => CompactText.Draw(drawing, this, text, Fonts.Face(UiFontRole.Panel), size, UI.Brush(color), x, middle, _dpi);
+    // The middles of two lines stacked about the midline in the smaller type: the upper line's baseline half the gap above it, the
+    // lower line's digits starting half the gap below it.
+    private double Upper(double center) => center - 2.25 * _scale - CompactLine.DigitHeight * _small / 2;
+    private double Lower(double center) => center + 2.25 * _scale + CompactLine.DigitHeight * _small / 2;
     private double Pixel(double value) => CompactLine.Snap(value, _dpi);
     // A size on an even number of device pixels: a mark with straight edges (the core columns, a program's icon) centred on the
     // midline then has its edges on whole pixels and is drawn sharp.
@@ -356,7 +360,7 @@ internal sealed class MonitorStrip : FrameworkElement
     // rest (Steady).
     private void Draw(DrawingContext drawing, Layer layer, double now)
     {
-        // The row's midline (CompactLine): every mark is centred on it, and every figure stands on the baseline of its size.
+        // The row's midline (CompactLine): every mark and every piece of text is centred on it (CompactText).
         double ppd = MonitorDraw.PixelsPerDip(this), center = CompactLine.Middle(_row, _dpi);
         var s = _snapshot;
         var dial = layer switch { Layer.Steady => DialParts.Face, Layer.Moving => DialParts.Share, _ => DialParts.All };
@@ -499,37 +503,33 @@ internal sealed class MonitorStrip : FrameworkElement
         string ShareColor() => FigureColor(usage!.Value.Level, _colors.At(item, usage.Value.Level));
         string HeatColor() => FigureColor(heatLevel, _colors.At(item, heatLevel));
         string MemoryColor() => FigureColor(memory?.Level ?? MemoryLevel.Normal, _colors.At(item, memory?.Level ?? MemoryLevel.Normal));
-        double baseline = Line(center);
         int count = (shareText is null ? 0 : 1) + (heatText is null ? 0 : 1) + (memoryText is null ? 0 : 1);
         if (count > 1 && (memoryText is not null || (_inline & item) != 0))
         {
             double at = x;
-            Side(drawing, ref at, shareText, shareText is null ? "" : ShareColor(), baseline, ppd);
-            Side(drawing, ref at, memoryText, memoryText is null ? "" : MemoryColor(), baseline, ppd);
-            Side(drawing, ref at, heatText, heatText is null ? "" : HeatColor(), baseline, ppd);
+            Side(drawing, ref at, shareText, shareText is null ? "" : ShareColor(), center);
+            Side(drawing, ref at, memoryText, memoryText is null ? "" : MemoryColor(), center);
+            Side(drawing, ref at, heatText, heatText is null ? "" : HeatColor(), center);
             return;
         }
-        if (count == 1 && memoryText is not null) { MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(memoryText, _font, MemoryColor(), ppd), x, baseline); return; }
+        if (count == 1 && memoryText is not null) { Words(drawing, memoryText, _font, MemoryColor(), x, center); return; }
         if (shareText is not null && heatText is not null)
         {
-            // The two lines stand as far above the midline as below it: the upper line's baseline half the gap above it, the lower
-            // line's digits starting half the gap below it. The gap is about four and a half DIPs, within the row's height.
-            double half = 2.25 * _scale;
-            MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(shareText, _small, ShareColor(), ppd), x, Pixel(center - half));
-            MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(heatText, _small, HeatColor(), ppd), x, Pixel(center + half + CompactLine.DigitHeight * _small));
+            // The two lines stand as far above the midline as below it (Upper, Lower). The gap is about four and a half DIPs,
+            // within the row's height.
+            Words(drawing, shareText, _small, ShareColor(), x, Upper(center));
+            Words(drawing, heatText, _small, HeatColor(), x, Lower(center));
             return;
         }
-        if (shareText is not null) MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(shareText, _font, ShareColor(), ppd), x, baseline);
-        else if (heatText is not null) MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(heatText, _font, HeatColor(), ppd), x, baseline);
+        if (shareText is not null) Words(drawing, shareText, _font, ShareColor(), x, center);
+        else if (heatText is not null) Words(drawing, heatText, _font, HeatColor(), x, center);
     }
 
     // A figure in the row's type at `at`, which moves on past it and the gap.
-    private void Side(DrawingContext drawing, ref double at, string? text, string color, double baseline, double ppd)
+    private void Side(DrawingContext drawing, ref double at, string? text, string color, double middle)
     {
         if (text is null) return;
-        var figure = MonitorDraw.Text(text, _font, color, ppd);
-        MonitorDraw.BaselineKept(drawing, figure, at, baseline);
-        at += Math.Ceiling(figure.WidthIncludingTrailingWhitespace) + InlineGap;
+        at += Math.Ceiling(Words(drawing, text, _font, color, at, middle)) + InlineGap;
     }
 
     // A figure keeps the text color while its reading is normal and takes the level's color at the warning and critical
@@ -541,8 +541,7 @@ internal sealed class MonitorStrip : FrameworkElement
     {
         double size = Math.Round(9 * _scale);
         MonitorDraw.Arrow(drawing, new Point(x, center - size / 2), size, Math.Max(1, 1.4 * _scale), glyph, color);
-        var text = MonitorDraw.Text(figure, _font, FigureColor(level, color), ppd);
-        MonitorDraw.BaselineKept(drawing, text, x + size + Math.Round(3 * _scale), Line(center));
+        Words(drawing, figure, _font, FigureColor(level, color), x + size + Math.Round(3 * _scale), center);
     }
 
     // Each group of letters: a box for each letter (MonitorDraw.DriveBox), its outline in the color of its level, then the group's
@@ -579,9 +578,8 @@ internal sealed class MonitorStrip : FrameworkElement
     {
         const CompactMonitorItems item = CompactMonitorItems.Storage;
         bool inLine = DrivesInLine;
-        double baseline = Line(center), half = 2.25 * _scale;
         // The two lines stand as far above the midline as below it, as the rings' share and temperature do (Figures).
-        double upper = Pixel(center - half), lower = Pixel(center + half + CompactLine.DigitHeight * _small);
+        double upper = Upper(center), lower = Lower(center);
         double at = x;
         if (group.Rates)
         {
@@ -592,20 +590,20 @@ internal sealed class MonitorStrip : FrameworkElement
             {
                 double size = Math.Round(9 * _scale), slot = RateSlot(true), rate = RateWidth(_font), stroke = Math.Max(1, 1.4 * _scale);
                 MonitorDraw.Arrow(drawing, new Point(at, center - size / 2), size, stroke, MonitorGlyph.DriveRead, readColor);
-                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(read, _font, ink, ppd), at + slot, baseline);
+                Words(drawing, read, _font, ink, at + slot, center);
                 at += slot + rate + InlineGap;
                 MonitorDraw.Arrow(drawing, new Point(at, center - size / 2), size, stroke, MonitorGlyph.DriveWrite, writeColor);
-                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(written, _font, ink, ppd), at + slot, baseline);
+                Words(drawing, written, _font, ink, at + slot, center);
                 at += slot + rate + InlineGap;
             }
             else
             {
-                // Each arrow centred on its figure's digits.
-                double size = Math.Round(7 * _scale), slot = RateSlot(false), stroke = Math.Max(1, 1.15 * _scale), digits = CompactLine.DigitHeight * _small;
-                MonitorDraw.Arrow(drawing, new Point(at, upper - digits / 2 - size / 2), size, stroke, MonitorGlyph.DriveRead, readColor);
-                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(read, _small, ink, ppd), at + slot, upper);
-                MonitorDraw.Arrow(drawing, new Point(at, lower - digits / 2 - size / 2), size, stroke, MonitorGlyph.DriveWrite, writeColor);
-                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(written, _small, ink, ppd), at + slot, lower);
+                // Each arrow centred on its figure's line.
+                double size = Math.Round(7 * _scale), slot = RateSlot(false), stroke = Math.Max(1, 1.15 * _scale);
+                MonitorDraw.Arrow(drawing, new Point(at, upper - size / 2), size, stroke, MonitorGlyph.DriveRead, readColor);
+                Words(drawing, read, _small, ink, at + slot, upper);
+                MonitorDraw.Arrow(drawing, new Point(at, lower - size / 2), size, stroke, MonitorGlyph.DriveWrite, writeColor);
+                Words(drawing, written, _small, ink, at + slot, lower);
                 at += slot + RateWidth(_small) + InlineGap;
             }
         }
@@ -621,22 +619,22 @@ internal sealed class MonitorStrip : FrameworkElement
             var (text, color) = Share(k);
             if (inLine || k + 1 >= group.Shares)
             {
-                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(text, _font, color, ppd), at, baseline);
+                Words(drawing, text, _font, color, at, center);
                 at += FigureWidth(WidestPercent) + InlineGap;
                 continue;
             }
             var (below, belowColor) = Share(k + 1);
-            MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(text, _small, color, ppd), at, upper);
-            MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(below, _small, belowColor, ppd), at, lower);
+            Words(drawing, text, _small, color, at, upper);
+            Words(drawing, below, _small, belowColor, at, lower);
             at += SmallWidth(WidestPercent) + InlineGap;
             k++;
         }
     }
 
-    // The figure of a reading that is a share: "83%", one size, weight and baseline for every reading that has one (the dials' figures,
+    // The figure of a reading that is a share: "83%", one size and weight for every reading that has one (the dials' figures,
     // the drives', the battery's).
     private void Figure(DrawingContext drawing, double x, double center, double? share, string color, double ppd)
-        => MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(GaugeFigure(share), _font, color, ppd), x, Line(center));
+        => Words(drawing, GaugeFigure(share), _font, color, x, center);
 
     // The whole machine's power: a bolt in the theme's curve color, then the draw in watts, "38W"; a dash
     // while there is no reading. The room is kept for the widest figure ("999W"; the font's 1 is narrower than its other digits).
@@ -646,14 +644,14 @@ internal sealed class MonitorStrip : FrameworkElement
         double size = Math.Round(14 * _scale), slot = Math.Round(9 * _scale);
         PowerIcons.Draw(drawing, PowerIcon.Bolt, new Rect(x + Math.Round((slot - size) / 2), center - size / 2, size, size), power is null ? Look.Tertiary : _powerStyle.Draw, _powerStyle, ppd);
         string figure = power is { } p ? PowerFormat.Compact(p.Watts) + "W" : "—";
-        MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(figure, _font, Look.Primary, ppd), x + slot + Math.Round(3 * _scale), Line(center));
+        Words(drawing, figure, _font, Look.Primary, x + slot + Math.Round(3 * _scale), center);
     }
 
     // The frame rate: the program's icon (when chosen and it has one) or a screen glyph in the reading's color, then the whole frames
     // a second and "FPS" in the smaller type, "60 FPS"; a dash while there is no reading.
     private void Frames(DrawingContext drawing, double x, double center, FrameSample? frames, string color, double ppd)
     {
-        double slot = FramesSlot, baseline = Line(center);
+        double slot = FramesSlot;
         if (_framesIcon && ProcessIcons.For(frames?.Path) is { } icon)
         {
             // A picture: on whole device pixels, in the middle of its room, so it is not drawn between two rows of them.
@@ -666,9 +664,8 @@ internal sealed class MonitorStrip : FrameworkElement
             MonitorDraw.Arrow(drawing, new Point(x + (slot - size) / 2, center - size / 2), size, Math.Max(1, 1.3 * _scale), MonitorGlyph.Screen, frames is null ? Look.Tertiary : color);
         }
         double at = x + slot + Math.Round(3 * _scale);
-        var figure = MonitorDraw.Text(FramesFigure(frames?.PerSecond), _font, Look.Primary, ppd);
-        MonitorDraw.BaselineKept(drawing, figure, at, baseline);
-        MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(FramesUnit, _small, Look.Tertiary, ppd), at + Math.Ceiling(figure.WidthIncludingTrailingWhitespace) + Math.Round(2 * _scale), baseline);
+        double figure = Words(drawing, FramesFigure(frames?.PerSecond), _font, Look.Primary, at, center);
+        Words(drawing, FramesUnit, _small, Look.Tertiary, at + Math.Ceiling(figure) + Math.Round(2 * _scale), center);
     }
     private static FrameSample? FrameOf(MonitorSnapshot? s) => s?.Frames.OrDefault;
     private static readonly string[] FrameFigures = [.. Enumerable.Range(0, 1000).Select(count => count.ToString(System.Globalization.CultureInfo.InvariantCulture))];
