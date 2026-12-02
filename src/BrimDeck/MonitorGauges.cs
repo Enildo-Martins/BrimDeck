@@ -813,12 +813,12 @@ internal sealed class NetworkBlock : FrameworkElement
 
 }
 
-// The internal drives' volumes, an entry each (Storage.Rows) in lines tighter than the process list's rows (MonitorLayout.StorageRow),
-// filled left to right in one or two columns: a drive glyph, the volume's letter, its space in use (or free, DeckSettings.MonitorShowFree)
-// against its size, a bar of that space as memory's bar draws it, and, where its physical drive reports one, that drive's
-// temperature at the end in its level's color (volumes on one drive show the same). The parts line up from entry to entry; the
-// temperature takes room only while an entry has one, so no entry ends in a gap. With more volumes than places the last entry
-// holds the others ("+2"). The bars ease to each reading, and the entries fade in when the first reading arrives.
+// The internal drives, an entry each (Storage.Rows) in lines tighter than the process list's rows (MonitorLayout.StorageRow), filled
+// left to right in one or two columns: a drive glyph, the drive's letters ("C: D:"), what it reads and writes each second, a bar of
+// the share of time it is busy and that share at the end in its level's color. The parts line up from entry to entry. A narrow cell
+// leaves out the bar first, then the share; the rates stay. With more drives than places the last entry holds the others ("+2").
+// The space and the temperature of each drive are in the tooltip. The bars ease to each reading, and the entries fade in when the
+// first reading arrives; an activity not read yet shows dashes.
 internal sealed class StorageBlock : FrameworkElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
@@ -828,23 +828,22 @@ internal sealed class StorageBlock : FrameworkElement
     private readonly MonitorColors _colors;
     private readonly double _body, _caption, _row, _baselineOffset;
     private readonly int _columns, _room;
-    private readonly bool _temperatures, _free;
+    private readonly bool _free;
     private IReadOnlyList<StorageRow> _rows = [];
-    private Eased[] _used = [];
-    private Eased _shown, _heat;
+    private Eased[] _busy = [];
+    private Eased _shown;
 
-    // lines and columns: the places the page keeps for the volumes; temperatures: whether entries carry temperatures; free: the
-    // entries show the space free in place of the space in use.
-    public StorageBlock(MonitorColors colors, double body, double caption, double row, int lines, int columns, bool temperatures, bool free = false, bool alignCardBaseline = false)
+    // lines and columns: the places the page keeps for the drives; free: the tooltip gives the space free in place of the space in use.
+    public StorageBlock(MonitorColors colors, double body, double caption, double row, int lines, int columns, bool free = false, bool alignCardBaseline = false)
     {
         _colors = colors; _body = body; _caption = caption; _row = row; _columns = Math.Max(1, columns);
         _baselineOffset = body * (alignCardBaseline ? .38 : .36);
-        _room = Math.Max(1, lines) * _columns; _temperatures = temperatures; _free = free;
+        _room = Math.Max(1, lines) * _columns; _free = free;
         Height = Math.Max(1, lines) * row;
         SnapsToDevicePixels = true;
     }
 
-    // For screen readers: a list of the volumes' entries, each read as its line shows it; the entries lie as OnRender places them,
+    // For screen readers: a list of the drives' entries, each read as its line shows it; the entries lie as OnRender places them,
     // filled left to right across the columns.
     protected override AutomationPeer OnCreateAutomationPeer() => new DrawnPeer(this, AutomationControlType.List, () => Loc.T("硬盘", "Drives"), parts: Parts);
     private IEnumerable<DrawnPart> Parts()
@@ -855,25 +854,22 @@ internal sealed class StorageBlock : FrameworkElement
             yield return new DrawnPart(i + " " + _rows[i].Label, Spoken(_rows[i]),
                 new Rect(i % _columns * (cell + ColumnGap), i / _columns * _row, Math.Max(0, cell), _row));
     }
-    // An entry as its line shows it: "C: · 246 / 300 GB · 44 °C", or "C: · 剩余 54 / 300 GB".
-    private string Spoken(StorageRow row)
-    {
-        var (shown, total, unit) = Storage.Sizes(row.Shown(_free), row.Total);
-        return $"{row.Label} · {FreeWord}{shown} / {total} {unit}" + (row.Celsius is { } celsius ? " · " + Temperatures.Detail(celsius) : "");
-    }
-    // Before the space free in the tooltip and for screen readers; the line itself shows the figures alone.
+    // An entry as its line shows it: "C: D: · 读取 2.8 MB/s · 写入 1.0 MB/s · 利用率 12%".
+    private static string Spoken(StorageRow row) => row.Activity is { } activity
+        ? $"{row.Label} · {Loc.T("读取", "read")} {MonitorFormat.Rate(activity.ReadBytesPerSecond).Text} · {Loc.T("写入", "write")} {MonitorFormat.Rate(activity.WriteBytesPerSecond).Text} · {Loc.T("利用率", "active")} {MonitorFormat.Percent(activity.Busy)}%"
+        : row.Label;
+    // Before the space free in the tooltip.
     private string FreeWord => _free ? Loc.T("剩余 ", "free ") : "";
 
     public void Set(IReadOnlyList<StorageDrive> drives, bool motion)
     {
-        var rows = Storage.Rows(drives, _room, _temperatures);
+        var rows = Storage.Rows(drives, _room);
         // New entries start from an empty bar, so a first reading grows into place as the page's other values do.
-        if (rows.Count != _used.Length) _used = new Eased[rows.Count];
+        if (rows.Count != _busy.Length) _busy = new Eased[rows.Count];
         bool moving = false;
-        for (int i = 0; i < rows.Count; i++) moving |= _used[i].Set(rows[i].ShownFraction(_free), motion);
+        for (int i = 0; i < rows.Count; i++) moving |= _busy[i].Set(rows[i].Activity?.Busy ?? 0, motion);
         if (rows.Count > 0) _rows = rows;
         moving |= _shown.Set(rows.Count > 0 ? 1 : 0, motion);
-        moving |= _heat.Set(rows.Any(row => row.Celsius is not null) ? 1 : 0, motion);
         ToolTip = rows.Count == 0 ? null : string.Join("\n", drives.Select(Describe));
         if (moving) Motion.Start(this, Step); else InvalidateVisual();
         // Once per reading, not per frame: the entries a screen reader lists are these.
@@ -882,8 +878,8 @@ internal sealed class StorageBlock : FrameworkElement
     private bool Step(double now)
     {
         InvalidateVisual();
-        if (_shown.Moving(now) || _heat.Moving(now)) return true;
-        foreach (var used in _used) if (used.Moving(now)) return true;
+        if (_shown.Moving(now)) return true;
+        foreach (var busy in _busy) if (busy.Moving(now)) return true;
         return false;
     }
 
@@ -913,50 +909,61 @@ internal sealed class StorageBlock : FrameworkElement
         double w = ActualWidth, ppd = MonitorDraw.PixelsPerDip(this), badge = Math.Round(_body + 5), space = Math.Round(_body * .7);
         drawing.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, ActualHeight));
         if (opacity < .999) drawing.PushOpacity(opacity);
-        // The columns: the letters, the figures (as wide as the widest size can be), and the temperature, as wide as its widest.
-        var texts = _rows.Select(row =>
-        {
-            var (used, total, unit) = Storage.Sizes(row.Shown(_free), row.Total);
-            return (Label: MonitorDraw.Text(row.Label, _body, Look.Secondary, ppd), Used: MonitorDraw.Text(used, _body + 1, Look.Primary, ppd, strong: true),
-                Size: MonitorDraw.Text($" / {total} {unit}", _caption, Look.Tertiary, ppd), Widest: MonitorDraw.Text(total, _body + 1, Look.Primary, ppd, strong: true));
-        }).ToList();
-        double labels = texts.Max(t => t.Label.WidthIncludingTrailingWhitespace), figures = texts.Max(t => t.Widest.WidthIncludingTrailingWhitespace + t.Size.WidthIncludingTrailingWhitespace);
-        var unitText = MonitorDraw.Text("°C", _caption, Look.Tertiary, ppd);
-        double heatWidth = (MonitorDraw.Text("100", _body, Look.Primary, ppd, strong: true).WidthIncludingTrailingWhitespace + 2 + unitText.WidthIncludingTrailingWhitespace + space)
-            * Math.Clamp(_heat.At(now), 0, 1);
-        double glyph = Math.Round(badge * 9 / 16), labelX = badge + Math.Round(_body * .5), figureX = labelX + labels + space, barX = figureX + figures + space;
+        // The columns: the letters, the read and the write rates (each as wide as the widest rate can be: "999.9" and its widest
+        // unit), and the busy share at the end, as wide as "100%".
+        double labels = _rows.Max(row => MonitorDraw.Text(row.Label, _body, Look.Secondary, ppd).WidthIncludingTrailingWhitespace);
+        string readTag = Loc.T("读 ", "R "), writeTag = Loc.T("写 ", "W ");
+        double tag = Math.Max(MonitorDraw.Text(readTag, _caption, Look.Tertiary, ppd).WidthIncludingTrailingWhitespace, MonitorDraw.Text(writeTag, _caption, Look.Tertiary, ppd).WidthIncludingTrailingWhitespace);
+        double number = MonitorDraw.Text("999.9", _body + 1, Look.Primary, ppd, strong: true).WidthIncludingTrailingWhitespace;
+        double unitWidth = new[] { " KB/s", " MB/s", " GB/s" }.Max(unit => MonitorDraw.Text(unit, _caption, Look.Tertiary, ppd).WidthIncludingTrailingWhitespace);
+        double rate = Math.Ceiling(tag + number + unitWidth);
+        double percent = Math.Ceiling(MonitorDraw.Text("100%", _body, Look.Primary, ppd, strong: true).WidthIncludingTrailingWhitespace);
+        double glyph = Math.Round(badge * 9 / 16), labelX = badge + Math.Round(_body * .5), readX = labelX + labels + space, writeX = readX + rate + space;
+        double barX = writeX + rate + space;
         double cell = Math.Floor((w - ColumnGap * (_columns - 1)) / _columns);
-        // A narrow cell (a grid tile a quarter of the page wide) leaves out the temperature first, then the total and the bar, so
-        // nothing is drawn over anything else.
-        if (cell < barX + 16 + heatWidth) heatWidth = 0;
-        bool sizes = cell >= barX - space;
-        double barEnd = sizes ? Math.Max(barX, cell - heatWidth) : barX;
+        // A narrow cell (a grid tile a quarter of the page wide) leaves out the bar first, then the busy share, so nothing is drawn
+        // over anything else.
+        bool share = cell >= writeX + rate + space + percent;
+        double barEnd = cell - (share ? percent + space : 0);
+        bool bar = share && barEnd - barX >= 16;
         for (int i = 0; i < _rows.Count; i++)
         {
-            var row = _rows[i]; var t = texts[i];
+            var row = _rows[i];
             double left = i % _columns * (cell + ColumnGap), top = i / _columns * _row, baseline = Math.Round(top + _row / 2 + _baselineOffset), middle = top + _row / 2;
             MonitorDraw.Arrow(drawing, new Point(left + (badge - glyph) / 2, middle - glyph / 2), glyph, Math.Max(1, glyph * .13), MonitorGlyph.Drive, Look.Secondary);
-            MonitorDraw.Baseline(drawing, t.Label, left + labelX, baseline);
-            MonitorDraw.Baseline(drawing, t.Used, left + figureX, baseline);
-            if (sizes) MonitorDraw.Baseline(drawing, t.Size, left + figureX + t.Used.WidthIncludingTrailingWhitespace, baseline);
-            if (barEnd - barX >= 16) Bar(drawing, new Rect(left + barX, Math.Round(middle - 2), barEnd - barX, 4), row, i, now);
-            if (row.Celsius is { } celsius && heatWidth > 1)
+            MonitorDraw.Baseline(drawing, MonitorDraw.Text(row.Label, _body, Look.Secondary, ppd), left + labelX, baseline);
+            Rate(drawing, left + readX, baseline, readTag, row.Activity?.ReadBytesPerSecond, ppd);
+            Rate(drawing, left + writeX, baseline, writeTag, row.Activity?.WriteBytesPerSecond, ppd);
+            if (bar) Bar(drawing, new Rect(left + barX, Math.Round(middle - 2), barEnd - barX, 4), row, i, now);
+            if (share)
             {
-                var number = MonitorDraw.Text(Temperatures.Format(celsius), _body, _colors.Level(row.Level, Look.Primary), ppd, strong: true);
-                double right = left + cell - unitText.WidthIncludingTrailingWhitespace;
-                MonitorDraw.Baseline(drawing, unitText, right, baseline);
-                MonitorDraw.Baseline(drawing, number, right - 2 - number.WidthIncludingTrailingWhitespace, baseline);
+                string figure = row.Activity is { } activity ? MonitorFormat.Percent(activity.Busy) + "%" : "—";
+                var text = MonitorDraw.Text(figure, _body, _colors.Level(row.Level, Look.Primary), ppd, strong: true);
+                MonitorDraw.Baseline(drawing, text, left + cell - text.WidthIncludingTrailingWhitespace, baseline);
             }
         }
         if (opacity < .999) drawing.Pop();
     }
 
-    // The space in use (or free), as memory's bar is drawn.
+    // "读 2.8 MB/s": the tag and the unit small and light, the number as the page's figures; a dash while there is no reading.
+    private void Rate(DrawingContext drawing, double x, double baseline, string tag, double? bytesPerSecond, double ppd)
+    {
+        var label = MonitorDraw.Text(tag, _caption, Look.Tertiary, ppd);
+        MonitorDraw.Baseline(drawing, label, x, baseline);
+        x += label.WidthIncludingTrailingWhitespace;
+        if (bytesPerSecond is not { } value) { MonitorDraw.Baseline(drawing, MonitorDraw.Text("—", _body + 1, Look.Tertiary, ppd), x, baseline); return; }
+        var quantity = MonitorFormat.Rate(value);
+        var number = MonitorDraw.Text(quantity.Number, _body + 1, Look.Primary, ppd, strong: true);
+        MonitorDraw.Baseline(drawing, number, x, baseline);
+        MonitorDraw.Baseline(drawing, MonitorDraw.Text(" " + quantity.Unit, _caption, Look.Tertiary, ppd), x + number.WidthIncludingTrailingWhitespace, baseline);
+    }
+
+    // The busy share, as memory's bar is drawn.
     private void Bar(DrawingContext drawing, Rect r, StorageRow row, int index, double now)
     {
         double radius = r.Height / 2;
         drawing.DrawRoundedRectangle(UI.Brush(Look.Track), null, r, radius, radius);
-        double used = Math.Clamp(index < _used.Length ? _used[index].At(now) : row.ShownFraction(_free), 0, 1) * r.Width;
-        if (used > .5) drawing.DrawRoundedRectangle(UI.Brush(_colors.Storage), null, new Rect(r.X, r.Y, Math.Max(r.Height, used), r.Height), radius, radius);
+        double busy = Math.Clamp(index < _busy.Length ? _busy[index].At(now) : row.Activity?.Busy ?? 0, 0, 1) * r.Width;
+        if (busy > .5) drawing.DrawRoundedRectangle(UI.Brush(_colors.Level(row.Level, _colors.Storage)), null, new Rect(r.X, r.Y, Math.Max(r.Height, busy), r.Height), radius, radius);
     }
 }

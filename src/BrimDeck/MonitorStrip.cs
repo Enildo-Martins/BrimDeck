@@ -47,7 +47,7 @@ internal sealed class MonitorStrip : FrameworkElement
     // side by side rather than one above the other.
     private readonly CompactMonitorItems _usage, _heat, _vram, _inline;
     private readonly string[] _letters, _tags;
-    private readonly bool[] _letterUsage, _letterHeat;
+    private readonly bool[] _letterUsage, _letterHeat, _letterRates, _letterBusy;
     // Whether the frame rate shows its program's icon in place of the glyph (CompactFrames).
     private readonly bool _framesIcon;
     // Memory and the drives show what is free in place of what is in use; their level still follows the share in use.
@@ -84,11 +84,14 @@ internal sealed class MonitorStrip : FrameworkElement
         }
         var drives = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Storage) ?? new CompactReading { Item = CompactMonitorItems.Storage };
         bool driveUsage = CompactFigures.Shows(drives, CompactFigures.Usage), driveHeat = CompactFigures.Shows(drives, CompactFigures.Temperature);
+        bool driveRates = CompactFigures.Shows(drives, CompactFigures.Speed), driveBusy = CompactFigures.Shows(drives, CompactFigures.Activity);
         if (drives.FiguresInLine) _inline |= CompactMonitorItems.Storage;
         _letters = [.. admission?.Letters(drives) ?? CompactSources.Of(drives)];
         _tags = [.. _letters.Select(letter => _letters.Length > 1 || parts == DriveParts.Letters ? CompactSources.Tag(letter) : "")];
         _letterUsage = [.. _letters.Select(letter => driveUsage && shows(CompactMonitorItems.Storage, letter))];
         _letterHeat = [.. _letters.Select(letter => driveHeat && shows(CompactMonitorItems.Storage, letter + StripAdmission.Heat))];
+        _letterRates = [.. _letters.Select(letter => driveRates && shows(CompactMonitorItems.Storage, letter + StripAdmission.Rates))];
+        _letterBusy = [.. _letters.Select(letter => driveBusy && shows(CompactMonitorItems.Storage, letter + StripAdmission.Busy))];
         if (_letters.Length == 0) unavailable |= CompactMonitorItems.Storage;
         var frames = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Frames) ?? new CompactReading { Item = CompactMonitorItems.Frames };
         _framesIcon = CompactFrames.Shows(frames, CompactFrames.Icon);
@@ -147,8 +150,42 @@ internal sealed class MonitorStrip : FrameworkElement
     {
         double width = _driveParts == DriveParts.Letters ? 0 : Glyph + Math.Round(3 * _scale);
         for (int i = 0; i < _letters.Length; i++)
-            width += (i > 0 ? EntryGap : 0) + (_tags[i].Length > 0 ? FigureWidth(_tags[i]) + TagGap : 0) + Column(CompactMonitorItems.Storage, _letterUsage[i], _letterHeat[i]);
+            width += (i > 0 ? EntryGap : 0) + (_tags[i].Length > 0 ? FigureWidth(_tags[i]) + TagGap : 0) + DriveColumn(i);
         return width;
+    }
+
+    // A drive letter's figures, left to right (CompactFigures): its drive's rates, read above write in the smaller type or, in one
+    // line, side by side in the row's type, each after its tag ("读", "写"); then its busy share, space and temperature. In two lines
+    // these stack two by two in that order, the first above, and one left over stands alone in the row's type; in one line each
+    // stands in the row's type. So the space and the temperature alone keep the arrangement they had before the rates.
+    private enum DriveValue { Busy, Space, Heat }
+    private List<DriveValue> DriveSingles(int i)
+    {
+        var singles = new List<DriveValue>(3);
+        if (_letterBusy[i]) singles.Add(DriveValue.Busy);
+        if (_letterUsage[i]) singles.Add(DriveValue.Space);
+        if (_letterHeat[i]) singles.Add(DriveValue.Heat);
+        return singles;
+    }
+    private static string Widest(DriveValue value) => value == DriveValue.Heat ? WidestDegrees : WidestPercent;
+    private bool DrivesInLine => (_inline & CompactMonitorItems.Storage) != 0;
+    // The tags before the rates and the widest rate ("99.9M" or "99.9G").
+    private static string ReadTag => Loc.T("读", "R");
+    private static string WriteTag => Loc.T("写", "W");
+    private double TagWidth(double size) => Math.Ceiling(Math.Max(MonitorDraw.Text(ReadTag, size, Look.Primary, 1).WidthIncludingTrailingWhitespace, MonitorDraw.Text(WriteTag, size, Look.Primary, 1).WidthIncludingTrailingWhitespace));
+    private double RateWidth(double size) => Math.Ceiling(Math.Max(MonitorDraw.Text("99.9M", size, Look.Primary, 1).WidthIncludingTrailingWhitespace, MonitorDraw.Text("99.9G", size, Look.Primary, 1).WidthIncludingTrailingWhitespace));
+    private double RateTagGap => Math.Round(2 * _scale);
+    private double DriveColumn(int i)
+    {
+        var singles = DriveSingles(i);
+        bool rates = _letterRates[i], inLine = DrivesInLine;
+        var widths = new List<double>(4);
+        if (rates) widths.Add(inLine ? 2 * (TagWidth(_small) + RateTagGap + RateWidth(_font)) + InlineGap : TagWidth(_small) + RateTagGap + RateWidth(_small));
+        if (inLine) widths.AddRange(singles.Select(value => FigureWidth(Widest(value))));
+        else
+            for (int k = 0; k < singles.Count; k += 2)
+                widths.Add(k + 1 < singles.Count ? Math.Max(SmallWidth(Widest(singles[k])), SmallWidth(Widest(singles[k + 1]))) : FigureWidth(Widest(singles[k])));
+        return widths.Count == 0 ? 0 : widths.Sum() + (widths.Count - 1) * InlineGap;
     }
 
     // The cores' room: the columns', or, as chosen or once the columns no longer fit, the dot matrix's.
@@ -512,8 +549,8 @@ internal sealed class MonitorStrip : FrameworkElement
     }
 
     // A drive glyph in the color of the highest level among the figures shown, then each letter's tag, in the tertiary text
-    // color, and its figures: "C 45% D 60%", or each share above its drive's temperature. A figure missing for the moment shows
-    // a dash.
+    // color, and its figures (DriveColumn): "C 45% D 60%", or each share above its drive's temperature, or its drive's rates. A
+    // figure missing for the moment shows a dash.
     private void Drives(DrawingContext drawing, double x, double center, MonitorSnapshot? s, double ppd)
     {
         const CompactMonitorItems item = CompactMonitorItems.Storage;
@@ -523,6 +560,11 @@ internal sealed class MonitorStrip : FrameworkElement
         {
             if (_letterUsage[i] && CompactSources.Share(_letters[i], s, _free) is { } share) { any = true; if (share.Level > level) level = share.Level; }
             if (_letterHeat[i] && CompactSources.Heat(_letters[i], s) is { } heat) { any = true; if (heat.Level > level) level = heat.Level; }
+            if ((_letterRates[i] || _letterBusy[i]) && CompactSources.Activity(_letters[i], s) is { } activity)
+            {
+                any = true;
+                if (_letterBusy[i] && ReadingLevels.OfShare(activity.Busy) is var busy && busy > level) level = busy;
+            }
         }
         double size = Glyph, baseline = Line(center);
         if (_driveParts != DriveParts.Letters)
@@ -536,11 +578,84 @@ internal sealed class MonitorStrip : FrameworkElement
                 MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(_tags[i], _font, Look.Tertiary, ppd), at, baseline);
                 at += FigureWidth(_tags[i]) + TagGap;
             }
-            var share = _letterUsage[i] ? CompactSources.Share(_letters[i], s, _free) : null;
-            var heat = _letterHeat[i] ? CompactSources.Heat(_letters[i], s) : null;
-            Figures(drawing, at, center, item, _letterUsage[i] ? (share?.Share, share?.Level ?? MemoryLevel.Normal) : null, _letterHeat[i], heat, ppd);
+            DriveFigures(drawing, at, center, i, s, ppd);
             // Each letter keeps the room of the widest figures it can show.
-            at += Column(item, _letterUsage[i], _letterHeat[i]);
+            at += DriveColumn(i);
+        }
+    }
+
+    // A letter's figures at x, as DriveColumn lays them out; each in the text color while normal and in its level's color at the
+    // warning and critical levels (the busy share by its share, the space by the share in use, the temperature by the drive's).
+    private void DriveFigures(DrawingContext drawing, double x, double center, int i, MonitorSnapshot? s, double ppd)
+    {
+        const CompactMonitorItems item = CompactMonitorItems.Storage;
+        string letter = _letters[i];
+        bool inLine = DrivesInLine;
+        var activity = _letterRates[i] || _letterBusy[i] ? CompactSources.Activity(letter, s) : null;
+        double baseline = Line(center), half = 2.25 * _scale;
+        // The two lines stand as far above the midline as below it, as the share and the temperature do (Figures).
+        double upper = Pixel(center - half), lower = Pixel(center + half + CompactLine.DigitHeight * _small);
+        double at = x;
+        if (_letterRates[i])
+        {
+            string read = RateFigure(activity?.ReadBytesPerSecond), written = RateFigure(activity?.WriteBytesPerSecond);
+            if (inLine)
+            {
+                double tag = TagWidth(_small) + RateTagGap, rate = RateWidth(_font);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(ReadTag, _small, Look.Tertiary, ppd), at, baseline);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(read, _font, Look.Primary, ppd), at + tag, baseline);
+                at += tag + rate + InlineGap;
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(WriteTag, _small, Look.Tertiary, ppd), at, baseline);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(written, _font, Look.Primary, ppd), at + tag, baseline);
+                at += tag + rate + InlineGap;
+            }
+            else
+            {
+                double tag = TagWidth(_small) + RateTagGap;
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(ReadTag, _small, Look.Tertiary, ppd), at, upper);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(read, _small, Look.Primary, ppd), at + tag, upper);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(WriteTag, _small, Look.Tertiary, ppd), at, lower);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(written, _small, Look.Primary, ppd), at + tag, lower);
+                at += tag + RateWidth(_small) + InlineGap;
+            }
+        }
+        (string Text, string Color) Single(DriveValue value)
+        {
+            switch (value)
+            {
+                case DriveValue.Busy:
+                    var busy = activity is { } a ? ReadingLevels.OfShare(a.Busy) : MemoryLevel.Normal;
+                    return (GaugeFigure(activity?.Busy), FigureColor(busy, _colors.At(item, busy)));
+                case DriveValue.Space:
+                    var share = CompactSources.Share(letter, s, _free);
+                    var used = share?.Level ?? MemoryLevel.Normal;
+                    return (GaugeFigure(share?.Share), FigureColor(used, _colors.At(item, used)));
+                default:
+                    var heat = CompactSources.Heat(letter, s);
+                    var hot = heat?.Level ?? MemoryLevel.Normal;
+                    return (TemperatureFigure(heat?.Celsius), FigureColor(hot, _colors.At(item, hot)));
+            }
+        }
+        var singles = DriveSingles(i);
+        if (inLine)
+        {
+            foreach (var value in singles) { var (text, color) = Single(value); Side(drawing, ref at, text, color, baseline, ppd); }
+            return;
+        }
+        for (int k = 0; k < singles.Count; k += 2)
+        {
+            if (k + 1 < singles.Count)
+            {
+                var (top, topColor) = Single(singles[k]); var (bottom, bottomColor) = Single(singles[k + 1]);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(top, _small, topColor, ppd), at, upper);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(bottom, _small, bottomColor, ppd), at, lower);
+                at += Math.Max(SmallWidth(Widest(singles[k])), SmallWidth(Widest(singles[k + 1]))) + InlineGap;
+            }
+            else
+            {
+                var (text, color) = Single(singles[k]);
+                MonitorDraw.BaselineKept(drawing, MonitorDraw.Text(text, _font, color, ppd), at, baseline);
+            }
         }
     }
 

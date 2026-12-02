@@ -499,8 +499,9 @@ public sealed partial class SettingsWindow
         return new Border { Child = row, Height = ReadingRowHeight, BorderBrush = UI.Brush(Divider), BorderThickness = new Thickness(0), Tag = item, RenderTransform = new TranslateTransform() };
     }
 
-    // The menu of what CPU, GPU or the drives show after their glyph: the share in use, the temperature or both, at least one, and
-    // whether both show one above the other (the default) or side by side; for the drives also which lettered volumes, at least one. A chosen letter not found now (a drive taken
+    // The menu of what CPU, GPU or the drives show after their glyph (CompactFigures.Offered): the share in use, the temperature or
+    // both, for the drives also their rates and busy share, at least one, and whether they show one above the other (the default) or
+    // side by side; for the drives also which lettered volumes, at least one. A chosen letter not found now (a drive taken
     // out) is listed as not connected. The drives come from the sampler's last reading, or, when it has none, are read once as the
     // menu opens. The menu is as wide as its button.
     private Button FiguresMenu(CompactMonitorItems item, List<Action> refresh, Action<Action<DeckSettings>> edit)
@@ -520,7 +521,12 @@ public sealed partial class SettingsWindow
         ToolTipService.SetShowOnDisabled(select, true);
         AutomationProperties.SetName(select, role);
 
-        static string FigureName(string figure) => figure == CompactFigures.Usage ? Loc.T("占用", "Usage") : figure == CompactFigures.Vram ? Loc.T("显存", "VRAM") : Loc.T("温度", "Temperature");
+        static string FigureName(string figure) => figure switch
+        {
+            CompactFigures.Usage => Loc.T("占用", "Usage"), CompactFigures.Vram => Loc.T("显存", "VRAM"),
+            CompactFigures.Speed => Loc.T("读写速度", "Read/write"), CompactFigures.Activity => Loc.T("利用率", "Activity"),
+            _ => Loc.T("温度", "Temperature")
+        };
         refresh.Add(() =>
         {
             var reading = Reading(S, item);
@@ -590,12 +596,18 @@ public sealed partial class SettingsWindow
             foreach (var figure in CompactFigures.Offered(item))
             {
                 bool on = figures.Contains(figure);
-                string? help = figure == CompactFigures.Temperature
-                    ? drives ? Loc.T("固态硬盘的温度，显示在已用空间下方；机械硬盘不显示。", "A solid-state drive's temperature, under its space in use; not shown for hard disks.")
-                        : Loc.T("显示在占用下方；读不到温度的电脑上不显示。", "Shown under the usage; not shown on a PC whose temperature cannot be read.")
-                    : figure == CompactFigures.Vram
-                        ? Loc.T("专用显存已用的比例，与其他数值排在同一行；读不到显存的显卡上不显示。", "The share of dedicated video memory in use, on the same line as the other figures; not shown for a GPU whose memory cannot be read.")
-                    : null;
+                string? help = figure switch
+                {
+                    CompactFigures.Temperature => drives ? Loc.T("固态硬盘的温度；机械硬盘不显示。", "A solid-state drive's temperature; not shown for hard disks.")
+                        : Loc.T("显示在占用下方；读不到温度的电脑上不显示。", "Shown under the usage; not shown on a PC whose temperature cannot be read."),
+                    CompactFigures.Vram => Loc.T("专用显存已用的比例，与其他数值排在同一行；读不到显存的显卡上不显示。", "The share of dedicated video memory in use, on the same line as the other figures; not shown for a GPU whose memory cannot be read."),
+                    CompactFigures.Speed => Loc.T("硬盘每秒读取和写入的数据量，分两行时读取在上、写入在下。同一块硬盘上的几个盘符只显示一次。",
+                        "The data the drive reads and writes each second; in two lines, reads above writes. Shown once for the letters on one drive."),
+                    CompactFigures.Activity => Loc.T("硬盘忙于读写的时间比例，与任务管理器的“活动时间”相同。同一块硬盘上的几个盘符只显示一次。",
+                        "The share of time the drive is busy reading and writing, as Task Manager's active time. Shown once for the letters on one drive."),
+                    CompactFigures.Usage when drives => Loc.T("盘符已用空间的比例。", "The share of the letter's space in use."),
+                    _ => null
+                };
                 Entry(FigureName(figure), on, on && figures.Count == 1, help, () =>
                 {
                     var next = CompactFigures.Of(Reading(S, item)).ToList();
@@ -605,7 +617,8 @@ public sealed partial class SettingsWindow
             }
             Header(Loc.T("排列", "Layout"));
             string? single = figures.Contains(CompactFigures.Vram) ? Loc.T("选择显存时，数值始终排在同一行。", "With VRAM chosen, the figures always sit on one line.")
-                : figures.Count < 2 ? Loc.T("同时选择占用和温度时可用。", "Available when both usage and temperature are chosen.") : null;
+                : CompactFigures.Values(figures) < 2 ? drives ? Loc.T("选择读写速度，或同时选择两项以上数值时可用。", "Available with read/write, or with two figures or more.")
+                    : Loc.T("同时选择占用和温度时可用。", "Available when both usage and temperature are chosen.") : null;
             foreach (var inLine in new[] { false, true })
             {
                 // The arrangement that holds is ticked: with VRAM chosen the figures sit on one line whatever was saved (the saved choice

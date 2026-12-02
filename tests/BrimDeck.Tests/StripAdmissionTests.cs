@@ -20,10 +20,12 @@ static class StripAdmissionTests
         OnlyDrives(check);
         Temperatures_(check);
         Letters(check);
+        Activity(check);
         Presence(check);
     }
 
-    // The table as saved by default with only these readings shown; heat: CPU, GPU and the drives show their temperatures too.
+    // The table as saved by default with only these readings shown, the drives showing their space (their rates, the default now,
+    // are in Activity); heat: CPU, GPU and the drives show their temperatures too.
     private static List<CompactReading> Readings(CompactMonitorItems shown, bool heat = false)
     {
         var readings = CompactMonitor.Normalize(null);
@@ -31,6 +33,7 @@ static class StripAdmissionTests
         {
             reading.Visible = (shown & reading.Item) != 0;
             if (heat && CompactFigures.Has(reading.Item)) reading.Figures = [CompactFigures.Usage, CompactFigures.Temperature];
+            else if (reading.Item == Storage_) reading.Figures = [CompactFigures.Usage];
         }
         return readings;
     }
@@ -174,6 +177,39 @@ static class StripAdmissionTests
         check("Letters: a change of the figures builds the row again", admission.Layout != layout);
         drives.Sources = ["D:"];
         check("Letters: a letter taken out of the choice no longer shows", admission.Letters(drives).Count == 0);
+    }
+
+    // The drives' rates and busy share (the rates are the default): each drive's once, after the first chosen letter on it; they join
+    // with their first reading, and never where the counters are missing or a volume has no drive of its own.
+    private static void Activity(Action<string, bool> check)
+    {
+        static MonitorSnapshot Busy(bool read) => Drives() with
+        {
+            Storage = [.. Drives().Storage.Select(drive => drive with { Activity = read ? new DiskActivity(.3, 2_000_000, 1_000_000) : null }),
+                new StorageDrive(-1, "", [new StorageVolume("G:", "", 100UL << 30, 50UL << 30)])]
+        };
+        var readings = Readings(Storage_);
+        var drives = readings.Single(r => r.Item == Storage_);
+        drives.Figures = null;
+        drives.Sources = ["C:", "D:", "E:", "G:"];
+        var found = States(Found, Found, Found, Found) with { DiskActivity = Found };
+        var admission = new StripAdmission();
+        admission.Update(Busy(false), readings, found);
+        check("Drive rates: none before their first reading, and the row waits for them", admission.Letters(drives).Count == 0 && admission.Awaits(readings, Busy(false), found));
+        admission.Update(Busy(true), readings, found);
+        check("Drive rates: once per drive, after its first chosen letter; none for a volume without a drive of its own",
+            admission.Letters(drives).SequenceEqual(["C:", "E:"]) && admission.Shows(Storage_, "C:" + StripAdmission.Rates) && !admission.Shows(Storage_, "D:" + StripAdmission.Rates)
+            && !admission.Shows(Storage_, "G:" + StripAdmission.Rates));
+        check("Drive rates: the drive's activity for any of its letters", CompactSources.Activity("D:", Busy(true)) is { Busy: .3 } && CompactSources.Activity("G:", Busy(true)) is null);
+        drives.Figures = [CompactFigures.Activity, CompactFigures.Usage];
+        admission.Update(Busy(true), readings, found);
+        check("Drive rates: the busy share likewise; a later letter on the drive shows its space alone", admission.Shows(Storage_, "C:" + StripAdmission.Busy)
+            && !admission.Shows(Storage_, "D:" + StripAdmission.Busy) && admission.Shows(Storage_, "D:") && admission.Letters(drives).SequenceEqual(["C:", "D:", "E:", "G:"]));
+        drives.Figures = null;
+        var none = new StripAdmission();
+        var missing = States(Found, Found, Found, Found) with { DiskActivity = SensorState.None };
+        none.Update(Busy(false), readings, missing);
+        check("Drive rates: without the counters they never join and the row stops asking", none.Letters(drives).Count == 0 && !none.Awaits(readings, Busy(false), missing));
     }
 
     // The row's presence: a reading that arrives comes in from nothing and eases to its place; one the settings choose shows at once;

@@ -131,7 +131,7 @@ internal sealed partial class MonitorView
                 { VerticalAlignment = VerticalAlignment.Top };
             case ExpandedItem.Storage when tile.Letter is { } letter:
             {
-                var drive = new StorageBlock(colors, layout.Body, layout.Caption, layout.StorageRow, 1, 1, temperatures, free, alignCardBaseline: true)
+                var drive = new StorageBlock(colors, layout.Body, layout.Caption, layout.StorageRow, 1, 1, free, alignCardBaseline: true)
                 { VerticalAlignment = VerticalAlignment.Top };
                 _driveCards.Add((letter, drive));
                 var host = new Grid();

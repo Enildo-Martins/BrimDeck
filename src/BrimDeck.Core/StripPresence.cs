@@ -40,15 +40,16 @@ public sealed class StripPresence
 }
 
 // Which parts of the collapsed row wait for their first figures, and when they join: the temperatures of CPU and GPU, each
-// chosen drive letter's space and temperature (CompactFigures, CompactSources), and the lowest device battery. No part shows before its first figure arrives,
+// chosen drive letter's space, temperature, rates and busy share (CompactFigures, CompactSources), and the lowest device battery. No part shows before its first figure arrives,
 // so the row never shows a dash for a sensor still being read, nor builds itself again when the sensor turns out to be missing:
 // a machine without one never shows it, and the drives with none of their letters showing are left out. Once a part has shown it
 // stays (a figure missing for a moment shows a dash) until its sensor is known to be missing.
 public sealed class StripAdmission
 {
     public const CompactMonitorItems Later = CompactMonitorItems.Storage | CompactMonitorItems.Power | CompactMonitorItems.Charge | CompactMonitorItems.Frames;
-    // A part: a ring's temperature (Heat), the GPU's memory share (VideoMemory), a letter's space ("C:"), a letter's temperature ("C:" + Heat), or the devices' battery ("").
-    public const string Heat = "°";
+    // A part: a ring's temperature (Heat), the GPU's memory share (VideoMemory), a letter's space ("C:"), a letter's temperature ("C:" + Heat),
+    // its drive's rates ("C:" + Rates) or busy share ("C:" + Busy), or the devices' battery ("").
+    public const string Heat = "°", Rates = "↕", Busy = "%";
     // The graphics adapter's dedicated memory share, a part of the GPU reading like its temperature.
     public const string VideoMemory = "vram";
     private readonly HashSet<(CompactMonitorItems Item, string Part)> _seen = [], _showing = [];
@@ -69,11 +70,18 @@ public sealed class StripAdmission
             if (!CompactFigures.Has(reading.Item)) continue;
             bool usage = CompactFigures.Shows(reading, CompactFigures.Usage), heat = CompactFigures.Shows(reading, CompactFigures.Temperature);
             if (reading.Item == CompactMonitorItems.Storage)
-                foreach (var letter in CompactSources.Of(reading))
+            {
+                bool rates = CompactFigures.Shows(reading, CompactFigures.Speed), busy = CompactFigures.Shows(reading, CompactFigures.Activity);
+                var letters = CompactSources.Of(reading);
+                foreach (var letter in letters)
                 {
+                    bool activityMissing = (rates || busy) && CompactSources.ActivityMissing(letter, letters, latest, states);
+                    if (rates) yield return (reading.Item, letter + Rates, activityMissing);
+                    if (busy) yield return (reading.Item, letter + Busy, activityMissing);
                     if (usage) yield return (reading.Item, letter, CompactSources.Missing(letter, latest, states));
                     if (heat) yield return (reading.Item, letter + Heat, CompactSources.HeatMissing(letter, latest, states));
                 }
+            }
             else
             {
                 if (heat && reading.ShowValue)
@@ -84,15 +92,21 @@ public sealed class StripAdmission
         }
     }
     private static bool Seen(CompactMonitorItems item, string part, MonitorSnapshot? latest, SensorStates states) => item == CompactMonitorItems.Storage
-        ? part.EndsWith(Heat, StringComparison.Ordinal) ? CompactSources.Heat(part[..^Heat.Length], latest) is not null : CompactSources.Share(part, latest) is not null
+        ? part.EndsWith(Heat, StringComparison.Ordinal) ? CompactSources.Heat(part[..^Heat.Length], latest) is not null
+            : part.EndsWith(Rates, StringComparison.Ordinal) ? CompactSources.Activity(part[..^Rates.Length], latest) is not null
+            : part.EndsWith(Busy, StringComparison.Ordinal) ? CompactSources.Activity(part[..^Busy.Length], latest) is not null
+            : CompactSources.Share(part, latest) is not null
         : part == VideoMemory ? CompactFigures.Memory(item, latest) is not null : CompactFigures.Heat(item, latest) is not null;
 
-    // Whether a part of a reading shows: a ring's temperature (Heat) or the GPU's memory (VideoMemory), a letter's space or temperature.
+    // Whether a part of a reading shows: a ring's temperature (Heat) or the GPU's memory (VideoMemory), a letter's space, temperature,
+    // rates or busy share.
     public bool Shows(CompactMonitorItems item, string part) => _showing.Contains((item, part));
-    // The drive letters that show, of those chosen, in order: a letter with its space or its temperature showing.
+    // The drive letters that show, of those chosen, in order: a letter with any of its figures showing.
     public IReadOnlyList<string> Letters(CompactReading drives) =>
         [.. CompactSources.Of(drives).Where(letter => (CompactFigures.Shows(drives, CompactFigures.Usage) && Shows(CompactMonitorItems.Storage, letter))
-            || (CompactFigures.Shows(drives, CompactFigures.Temperature) && Shows(CompactMonitorItems.Storage, letter + Heat)))];
+            || (CompactFigures.Shows(drives, CompactFigures.Temperature) && Shows(CompactMonitorItems.Storage, letter + Heat))
+            || (CompactFigures.Shows(drives, CompactFigures.Speed) && Shows(CompactMonitorItems.Storage, letter + Rates))
+            || (CompactFigures.Shows(drives, CompactFigures.Activity) && Shows(CompactMonitorItems.Storage, letter + Busy)))];
 
     // Whether the system must still be read for the row although it does not show the drives yet, only because their first
     // figures have not come. Without this a row showing only the drives would have no width, so no readings would be asked for,

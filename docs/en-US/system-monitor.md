@@ -20,7 +20,7 @@ The readings shown in the notch and capsule are chosen under "When collapsed".
 
 ## Choosing what the expanded page shows
 
-Under "When expanded", "What the page shows" has a chip for each reading, clicked to show or hide it: CPU, GPU, memory, download, upload, frame rate, drives, power and battery, the process list, and temperatures. The temperatures are shown beside the CPU, the GPU and the drives.
+Under "When expanded", "What the page shows" has a chip for each reading, clicked to show or hide it: CPU, GPU, memory, download, upload, frame rate, drives, power and battery, the process list, and temperatures. The temperatures are shown beside the CPU and the GPU, and in the drives' tooltip.
 
 "Order on the page" under it is a sketch of the expanded page, with a block for each part of the page: the CPU and GPU are one block, memory, download and upload another, and the frame rate, drives, and power and battery one each. Drag a block, or select it and press Alt+Up/Down, to move it up or down the page. Memory and the network share a block, memory on one line and the network on the next; on a very short panel they share one line, in the same order. The download and the upload sit side by side on the network's line: drag either across the other to change sides, or up or down to move memory, download and upload as one block. Drag memory up or down within the block to change it round with the network; dragged out of the block, it takes the whole block. The process list is drawn with a dashed outline: the panel's size places it, at the side or below, and it cannot be dragged. "Restore the default order" puts the order back without changing what is shown; it is grey while the order is the default.
 
@@ -79,7 +79,10 @@ Free memory matches Task Manager's "Available" and includes the system file cach
 
 ## Drives
 
-- Shows the space in use for each drive letter (or the space free, see the section above); when the page has no room for them all, the remaining letters share one line.
+- The expanded page has a line for each physical drive, led by its letters (for example "C: D:"): the data it reads and writes each second, and its activity, the share of time it is busy with reads and writes, the same as Task Manager's "Active time". High activity shows in the warning or critical color. When the page has no room for them all, the remaining drives share one line.
+- Each drive's space in use (or free, see the section above) and temperature are in the tooltip.
+- In the collapsed row, the drives' Figures menu offers read/write, activity, usage and temperature, any of them together; read/write is the default. Layout chooses two lines or one line: in two lines, reads stand above writes, and the other figures stack two by two in order. Read/write and activity belong to the physical drive, so the letters on one drive show them once, after the first letter.
+- Read/write and activity come from Windows' own drive statistics and are read only while the page or the collapsed row shows them. Reading them sends nothing to the drive, does not wake a sleeping drive, and needs no administrator rights.
 - Only internal drives are listed, not USB sticks, SD cards, external, network or optical drives.
 
 ## Temperatures
