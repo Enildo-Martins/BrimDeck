@@ -2287,13 +2287,10 @@ public sealed partial class UsageService(IDesktopSources desktop, DataLocations?
         Task pending;
         lock (kept)
         {
-            // The round a finished read asks for only shows it, without starting the next read at once.
-            if (kept.Unshown && kept.Pending is { IsCompleted: true })
-            {
-                kept.Unshown = false;
-                if (now < kept.Started) kept.Started = now;
-            }
-            else if (kept.Pending is not { IsCompleted: false } && (now - kept.Started >= QoderGap || now < kept.Started))
+            // The round a finished read asks for (BackgroundReadFinished) only shows it, without starting the next read at once.
+            // Any other round starts one once QoderGap has passed: with the automatic sync off that round never comes, and the
+            // next sync by hand must still read again. A source never read yet is read in any round.
+            if ((!_backgroundCompletion || kept.Pending is null) && kept.Pending is not { IsCompleted: false } && (now - kept.Started >= QoderGap || now < kept.Started))
             {
                 kept.Started = now;
                 kept.Unshown = false;
