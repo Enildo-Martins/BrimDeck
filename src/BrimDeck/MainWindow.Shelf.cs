@@ -503,11 +503,14 @@ public partial class MainWindow
     // (Fonts.InkRise), which lie lower in the panel's font.
     // DotReach: how far the underline of a filter with a dot runs past the end of its name.
     private const double DotWidth = 11, DotReach = 2;
-    private Ellipse CategoryDot(string color, ShelfLayout layout)
+    private Ellipse CategoryDot(string color, ShelfLayout layout) =>
+        new() { Width = 6, Height = 6, Fill = UI.Brush(color), Margin = new Thickness(0, 0, DotWidth - 6, 0), VerticalAlignment = VerticalAlignment.Center, RenderTransform = new TranslateTransform(0, InkShift(layout.Body)) };
+    // How far below the middle of a line of the panel's text at this size the middle of its strokes lies: what a mark centred
+    // on the line beside the text is moved by.
+    private double InkShift(double size)
     {
-        var line = new FormattedText("0", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Fonts.Face(UiFontRole.Panel), layout.Body, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        double shift = line.Baseline - Fonts.InkRise * layout.Body - line.Height / 2;
-        return new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(color), Margin = new Thickness(0, 0, DotWidth - 6, 0), VerticalAlignment = VerticalAlignment.Center, RenderTransform = new TranslateTransform(0, shift) };
+        var line = new FormattedText("0", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Fonts.Face(UiFontRole.Panel), size, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        return line.Baseline - Fonts.InkRise * size - line.Height / 2;
     }
     // The user's categories when they do not all fit: "分类 ⌄", or the one shown, underlined, with "⌄". A click lists them.
     // all: the list starts with "全部" (the header of a narrow strip, which has no room for it beside the name).
@@ -709,25 +712,12 @@ public partial class MainWindow
         grid.Children.Add(content);
         // In "全部", the categories an entry is in, in their order: a dot in each one's color, a star for "常用", at most three (the
         // tip names them all). Under the pointer they give way, as the time does (ShowMore).
-        FrameworkElement? mark = null;
-        var marked = _clipTab is null ? ShelfData.ClipCategories.Where(c => clip.Categories.Contains(c.Id)).ToList() : [];
-        if (marked.Count > 0)
-        {
-            var marks = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center,
-                Background = Brushes.Transparent, ToolTip = string.Join(Loc.T("、", ", "), marked.Select(Shelf.CategoryName)) };
-            foreach (var category in marked.Take(3))
-            {
-                FrameworkElement glyph = category.Id == ShelfData.Favorites ? StarGlyph(9, Look.Tertiary, filled: true) : new Ellipse { Width = 6, Height = 6, Fill = UI.Brush(category.Color) };
-                glyph.VerticalAlignment = VerticalAlignment.Center;
-                if (marks.Children.Count > 0) glyph.Margin = new Thickness(3, 0, 0, 0);
-                marks.Children.Add(glyph);
-            }
-            mark = marks;
-            Grid.SetColumn(mark, 1); grid.Children.Add(mark);
-        }
         var aux = AuxSlot(clip.Manual ? Loc.T("常用语", "Phrase") : Shelf.When(clip.Copied, DateTimeOffset.Now), layout, () => OpenDetail(ShelfSide.Clipboard, clip.Id),
             extras: ClipDeeds(clip));
-        if (aux.Tag is RowEnd end) { end.Mark = mark; TrackTime(clip, exact: false, end.Label, end.Label); }
+        var end = (RowEnd)aux.Tag;
+        var mark = ClipMarkStrip(clip, end.Label, new Thickness(8, 0, 0, 0));
+        if (mark is not null) { Grid.SetColumn(mark, 1); grid.Children.Add(mark); }
+        end.Mark = mark; TrackTime(clip, exact: false, end.Label, end.Label);
         Grid.SetColumn(aux, 2); grid.Children.Add(aux);
         frame.Child = grid;
         AutomationProperties.SetName(frame, clip.Kind == ClipKind.Image ? Loc.T("图片", "Picture") : Shelf.FirstLine(clip.Text).First);
