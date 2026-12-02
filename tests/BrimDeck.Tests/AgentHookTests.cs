@@ -503,6 +503,11 @@ internal static partial class AgentHookTests
             live.Restore(agents, T0.AddMinutes(21), Keep);
             check("Kept sessions: a session that reported meanwhile keeps its own turn, with the earlier ones before it",
                 live.Find("claude", "s1") is { Title: "Named" } merged && merged.Turns.Select(t => t.Prompt).SequenceEqual(["first", "third"]) && merged.StartedAt == T0);
+            var unprompted = new AgentSessions();
+            unprompted.Apply(Report("working", title: "third"), T0.AddMinutes(20));
+            unprompted.Restore([.. agents.Select(s => s with { FirstPrompt = null! })], T0.AddMinutes(21), Keep);
+            check("Kept sessions: one kept without a first prompt leaves the live session's own",
+                unprompted.Find("claude", "s1") is { FirstPrompt: "third" });
         }
         finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
 

@@ -125,7 +125,7 @@ internal static class NoticeDingTalkTests
             && notice!.ReplaceKey is null && notice.InstanceKey == $"dingtalk:msg:c1:{T0}" && notice.CreatedAt == DateTimeOffset.FromUnixTimeMilliseconds(T0));
         var again = DingTalkStore.Notice(DingTalkStore.Parse(Row("c1", "小林", "小林", "1", """{"text":"下班了"}""", T0 + 1000), Me)!, T0);
         check("DingTalk: the same words sent again are another notice, not an update of the first",
-            again is not null && again!.InstanceKey != notice.InstanceKey && again.ReplaceKey is null && again.Body == notice.Body);
+            again is not null && again!.InstanceKey != notice!.InstanceKey && again.ReplaceKey is null && again.Body == notice.Body);
 
         var group = DingTalkStore.Parse(Row("c2", "三组", "小林", "1", """{"text":"收到"}""", T0, type: "2"), Me);
         check("DingTalk: a group's message carries who sent it", DingTalkStore.Notice(group!, 0) is { Title: "三组", Body: "小林: 收到" });
