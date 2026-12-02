@@ -15,7 +15,7 @@ namespace BrimDeck;
 // The hours: one chart of the temperature and the chance of precipitation, one column an hour, as many hours as the width holds
 // (a column at least SlotLeast wide), from a few hours before the current one (Home). Each hour has its icon at the top, its dot
 // and figure on the temperature's smooth line (a soft fill under it) and its hour under the base line; the chance of precipitation
-// as a bar an hour on the base line, the highest one on screen with its figure; the daytime a little lighter; a line at now with
+// as a bar an hour on the base line, each with its figure; the daytime a little lighter; a line at now with
 // "现在" under it, the hours before it faded and the fill under the curve from it on; the sunset, the sunrise (each with its icon) and the day after midnight marked under the hours. The whole
 // timeline, from today's first hour with data to the source's last, is drawn once on a strip that slides behind the chart's
 // window: the arrows move it an hour with an easing, the wheel 3, a drag follows the pointer. The pointer on an hour shows that
@@ -443,29 +443,28 @@ internal sealed partial class WeatherView
         }
         Add(canvas, new Rectangle { Width = length, Height = 1, Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .16)) }, 0, baseline - .5);
 
-        // The chance of precipitation: one bar an hour, the highest in the window with its figure.
+        // The chance of precipitation: one bar an hour, each with its figure above it.
         double barMax = Math.Min(36, band * .25);
         var chances = hours.Select(item => item.Hour.RainProb).ToArray();
-        int best = -1;
+        bool anyInWindow = false;
         for (int i = 0; i < chances.Length; i++)
         {
             if (chances[i] is not { } p || p <= 0) continue;
             double h = Math.Max(2, Math.Round(barMax * Math.Min(100, p) / 100));
             var bar = new Border { Width = Math.Max(2, slot - 8), Height = h, Background = UI.Brush(Look.Accent), CornerRadius = new CornerRadius(1.5, 1.5, 0, 0), Opacity = Past(i) ? faded : 1 };
             Add(canvas, bar, X(i) - bar.Width / 2, baseline - h);
-            if (InWindow(i) && (best < 0 || p > chances[best])) best = i;
+            // "100%" is narrower than the least column (SlotLeast), so a figure centred on its hour stays in its column.
+            var figure = Words(WeatherText.Percent(Math.Min(100, p)), 10.5, 14, Look.Accent);
+            figure.Opacity = Past(i) ? faded : 1;
+            figure.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Add(canvas, figure, X(i) - figure.DesiredSize.Width / 2, baseline - h - 16);
+            anyInWindow |= InWindow(i);
         }
-        // The temperature's band: above the bars and the figure of the highest one.
+        // The temperature's band: above the bars and their figures (the tallest bar's figure with 6 to spare).
         // Without the chance of precipitation from the source, the temperature takes the room the bars would have.
-        double reserve = chances.Any(chance => chance is not null) ? Math.Min(62, band * .42) : Math.Min(12, band * .1);
+        double reserve = chances.Any(chance => chance is not null) ? Math.Max(Math.Min(62, band * .42), barMax + 22) : Math.Min(12, band * .1);
         double top = bandTop + 14, bottom = Math.Max(top + 8, baseline - reserve);
-        if (best >= 0)
-        {
-            double h = Math.Max(2, Math.Round(barMax * Math.Min(100, chances[best]!.Value) / 100));
-            var figure = Words(WeatherText.Percent(chances[best]!.Value), 10.5, 14, Look.Accent);
-            Add(canvas, figure, Inside(figure, X(best)), baseline - h - 16);
-        }
-        else if (chances.Any(chance => chance is not null) && reserve >= 40 && !hours.Skip(start).Take(shown).Any(item => WeatherSummary.Wet(item.Hour)))
+        if (!anyInWindow && chances.Any(chance => chance is not null) && reserve >= 40 && !hours.Skip(start).Take(shown).Any(item => WeatherSummary.Wet(item.Hour)))
         {
             var none = Words(Loc.T("这段时间内无降水", "No rain in this time"), 11, 14, Look.Tertiary);
             none.Width = width; none.TextAlignment = TextAlignment.Center; none.IsHitTestVisible = false;
