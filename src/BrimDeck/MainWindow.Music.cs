@@ -680,7 +680,11 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         // hit testing and its fade-in on every metadata, artwork or lyric update.
         _handover.Hold(MusicContent, keep: _musicControls);
         _musicSeek = null; _musicElapsed = null; _musicDuration = null; _musicEqualizer = null; _musicTitle = null; _lyricCurrent = null; _lyricNext = null; _lyricBefore.Clear(); _lyricAfter.Clear(); _lyricView = null; _lyricStack = null; _lyricLeaving = null; _musicMessage = null; _musicInfo = null;
-        MusicContent.Margin = new Thickness(c.Side, 0, c.Side, c.Bottom);
+        // The page is laid out from its top (MusicLayout), so the bottom margin only sets how far the content area reaches. The
+        // transport's ink ends at the body's bottom, but the buttons' hover circles reach below it into the margin; the area
+        // therefore reaches the panel's bottom, so a picture or clip of the area keeps the circles whole. The empty page is
+        // centred in the body and keeps the margin.
+        MusicContent.Margin = new Thickness(c.Side, 0, c.Side, track is null ? c.Bottom : 0);
         if (track is null)
         {
             MusicContent.Children.Clear(); _musicControls = null; _musicFullControl = null; _musicSmtcHint = null; _musicControlButtons.Clear();
