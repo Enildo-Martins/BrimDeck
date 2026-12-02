@@ -290,6 +290,7 @@ internal sealed class ColumnGraph : FrameworkElement
     private readonly bool _labels, _button;
     private readonly CoreDisplay _display;
     private readonly int _matrixColumns;
+    private readonly bool _fill;
     // The dot matrix's cells: one frozen brush per color and brightness step, made on first use.
     private readonly Dictionary<(string Color, int Step), Brush> _cellBrushes = [];
     private MatrixGrid _grid;
@@ -307,9 +308,13 @@ internal sealed class ColumnGraph : FrameworkElement
 
     // name: what the graph shows, for screen readers ("CPU 各核心占用").
     // display: columns, or a dot matrix of the cores as chosen in the settings (CoreDisplay); only the processor's graph takes it.
-    public ColumnGraph(double maxColumn, double label, bool labels, double gap = 3, string? button = null, string name = "", CoreDisplay display = CoreDisplay.Columns, int matrixColumns = 0)
+    // fill: the dot matrix fills the whole graph with cells stretched to rectangles (CoreMatrix.Fill), for a grid tile the user sized;
+    // otherwise its cells are squares of at most MaxCell.
+    public ColumnGraph(double maxColumn, double label, bool labels, double gap = 3, string? button = null, string name = "", CoreDisplay display = CoreDisplay.Columns, int matrixColumns = 0,
+        bool fill = false)
     {
         _maxColumn = maxColumn; _label = label; _labels = labels; _gap = gap; _button = button is not null; _name = name; _action = button ?? ""; _display = display; _matrixColumns = matrixColumns;
+        _fill = fill;
         ClipToBounds = true; SnapsToDevicePixels = true;
         if (button is not null) { Cursor = Cursors.Hand; AutomationProperties.SetName(this, button); }
         else ToolTipService.SetPlacement(this, System.Windows.Controls.Primitives.PlacementMode.Mouse);
@@ -352,7 +357,7 @@ internal sealed class ColumnGraph : FrameworkElement
             for (int i = 0; i < grid.Count; i++)
             {
                 var (x, y) = grid.Origin(i);
-                yield return new DrawnPart(i.ToString(), _columns[i].Tip.Replace("\n", Loc.T("，", ", ")), new Rect(x, y, grid.Cell, grid.Cell));
+                yield return new DrawnPart(i.ToString(), _columns[i].Tip.Replace("\n", Loc.T("，", ", ")), new Rect(x, y, grid.Cell, grid.Tall));
             }
             yield break;
         }
@@ -376,7 +381,7 @@ internal sealed class ColumnGraph : FrameworkElement
     private MatrixGrid Grid(double width, double height, double ppd)
     {
         var key = (_columns.Count, width, height, ppd);
-        if (_grid.Count != _columns.Count || key != _gridKey) { _grid = CoreMatrix.Fit(_columns.Count, width, height, ppd, MaxCell, preferredColumns: _matrixColumns); _gridKey = key; }
+        if (_grid.Count != _columns.Count || key != _gridKey) { _grid = _fill ? CoreMatrix.Fill(_columns.Count, width, height, ppd, _matrixColumns) : CoreMatrix.Fit(_columns.Count, width, height, ppd, MaxCell, preferredColumns: _matrixColumns); _gridKey = key; }
         return _grid;
     }
     // A few cores in a wide graph stay squares of a sensible size.
@@ -442,21 +447,21 @@ internal sealed class ColumnGraph : FrameworkElement
     private void Matrix(DrawingContext drawing, double w, double ppd, double now)
     {
         var grid = Grid(w, ActualHeight, ppd);
-        double radius = grid.Cell >= 5 ? grid.Cell * .18 : 0;
+        double side = Math.Min(grid.Cell, grid.Tall), radius = side >= 5 ? side * .18 : 0;
         drawing.DrawDrawing(_fixed.Get((_labelsVersion, w, ActualHeight, ppd), context =>
         {
             var track = UI.Brush(Look.Fill);
             for (int i = 0; i < grid.Count; i++)
             {
                 var (x, y) = grid.Origin(i);
-                context.DrawRoundedRectangle(track, null, new Rect(x, y, grid.Cell, grid.Cell), radius, radius);
+                context.DrawRoundedRectangle(track, null, new Rect(x, y, grid.Cell, grid.Tall), radius, radius);
             }
         }));
         for (int i = 0; i < grid.Count; i++)
         {
             var c = _columns[i];
             var (x, y) = grid.Origin(i);
-            drawing.DrawRoundedRectangle(CellBrush(c.Hot ?? c.Color, CoreMatrix.Step(_values[i].At(now))), null, new Rect(x, y, grid.Cell, grid.Cell), radius, radius);
+            drawing.DrawRoundedRectangle(CellBrush(c.Hot ?? c.Color, CoreMatrix.Step(_values[i].At(now))), null, new Rect(x, y, grid.Cell, grid.Tall), radius, radius);
         }
     }
 

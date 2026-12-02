@@ -186,7 +186,7 @@ internal sealed partial class MonitorView
             if (graph)
             {
                 var cores = _cpuGraph = new ColumnGraph(double.PositiveInfinity, layout.Caption, labels: false,
-                    name: Loc.T("CPU 各核心占用", "CPU usage by core"), display: coreDisplay, matrixColumns: matrixColumns)
+                    name: Loc.T("CPU 各核心占用", "CPU usage by core"), display: coreDisplay, matrixColumns: matrixColumns, fill: true)
                 { Margin = new Thickness(0, 4, 0, 2) };
                 Grid.SetRow(cores, 1);
                 content.Children.Add(cores);
