@@ -686,11 +686,10 @@ internal sealed class MusicMarquee : FrameworkElement
             return faded;
         }
     }
-    // The color the words still to come are drawn in: the line's color at KaraokeFadedShare, or under high contrast the
-    // system's gray text (Look.Tertiary) at full strength, which the system keeps legible on its window color.
+    // The color the words still to come are drawn in (KaraokeColors.Faded).
     private Color FadedColor(Color color)
     {
-        var faded = MusicTitleFit.KaraokeFaded(new ThemeColor(color.A, color.R, color.G, color.B), Look.HighContrast, Look.Current["textTertiary"]);
+        var faded = KaraokeColors.Faded(new ThemeColor(color.A, color.R, color.G, color.B), Look.HighContrast, Look.Current["textTertiary"]);
         return Color.FromArgb(faded.A, faded.R, faded.G, faded.B);
     }
     private FormattedText Formatted
