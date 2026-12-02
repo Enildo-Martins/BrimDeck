@@ -107,7 +107,7 @@ The approvals and questions of Kimi Code, TRAE and TRAE CN, and the questions of
 
 ## Notice styles
 
-"Notice styles" in Settings › Notices › Agents decides how each moment shows on the island. A style holds four moments: a session starts, a turn is finished, a tool needs approval, a tool asks a question. For each you choose:
+"Notice styles" in Settings › Notices › Agents decides how each moment shows on the island. A style holds four moments: a session starts, a turn is finished, a tool needs approval, a tool asks a question. "A session starts" shows when a new session gets its first prompt, with the prompt. For each you choose:
 
 - None: nothing shows on the island. The notice still goes to the notices page.
 - Text only: the island shows the icon and the words for a few seconds, without an effect or a sound.

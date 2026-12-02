@@ -42,7 +42,7 @@ public sealed partial class SettingsWindow
 
     private static string MomentText(AgentMoment moment) => moment switch
     {
-        AgentMoment.Start => Loc.T("工具开始新的会话时。", "When the tool starts a new session."),
+        AgentMoment.Start => Loc.T("新的会话收到第一条指令时，显示这条指令。", "When a new session gets its first prompt, with the prompt."),
         AgentMoment.Done => Loc.T("工具完成一轮对话或因出错停止时。", "When the tool finishes a turn or stops with an error."),
         AgentMoment.Approval => Loc.T("工具运行命令或修改文件前请求许可时。", "When the tool asks for permission before it runs a command or changes a file."),
         _ => Loc.T("工具向你提问时。", "When the tool asks you a question.")

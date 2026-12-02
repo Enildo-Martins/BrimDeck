@@ -992,7 +992,11 @@ internal sealed partial class NoticeCenter : IDisposable
         };
         input = moment switch
         {
-            AgentMoment.Start => input with { Title = Loc.T("会话开始", "Session started"), Category = NoticeCategory.Info },
+            AgentMoment.Start => input with
+            {
+                Title = Loc.T("会话开始", "Session started"), Category = NoticeCategory.Info,
+                Body = Loc.T("修复登录页的表单校验，并补充对应的测试", "Fix the form checks on the sign-in page and add tests for them")
+            },
             AgentMoment.Done => input with
             {
                 Title = Loc.T("已完成", "Done"), Category = NoticeCategory.Success,
@@ -1039,17 +1043,17 @@ internal sealed partial class NoticeCenter : IDisposable
         if (edit(settings)) _app.UpdateSettings(settings);
     });
 
-    // A session of a coding agent started (AgentCenter): its start shows when the tool's style shows it (AgentStyle.Start), as
-    // a notice of the tool (its name, its icon, the project), under a key of the session's own and waited for by nobody. With
-    // the start not shown, nothing is posted at all.
-    public void PostAgentStart(string harness, string session, string name, string project)
+    // A session of a coding agent started and took its first prompt (AgentCenter): its start shows when the tool's style shows
+    // it (AgentStyle.Start), as a notice of the tool (its name, its icon, the project) whose words are the prompt, under a key
+    // of the session's own and waited for by nobody. With the start not shown, nothing is posted at all.
+    public void PostAgentStart(string harness, string session, string name, string project, string prompt)
     {
         if (!_enabled || _disposed || Settings.AgentStyleFor(harness).Start.Show == AgentShow.None) return;
         string key = AgentKeys.Start(harness, session);
         Receive(new NoticeInput
         {
             Origin = NoticeOrigin.Cli, AppKey = NoticeKeys.Cli(null, name), AppName = name, InstanceKey = "cli::" + name + ":" + key, ReplaceKey = key,
-            IconRef = AgentIcons.ForNotice(key), Title = Loc.T("会话开始", "Session started"), Context = project, Category = NoticeCategory.Info
+            IconRef = AgentIcons.ForNotice(key), Title = Loc.T("会话开始", "Session started"), Body = prompt, Context = project, Category = NoticeCategory.Info
         });
     }
 
