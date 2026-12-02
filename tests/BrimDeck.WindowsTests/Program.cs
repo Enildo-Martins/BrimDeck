@@ -46,6 +46,7 @@ internal static class Program
             if (args is ["--only", "rightdrag"]) { RightDragChecks.Run(Check); return Finish(); }
             if (args is ["--only", "droprelay"]) { DropRelayChecks.Run(Check); return Finish(); }
             if (args is ["--only", "secrets"]) { ProviderSecretsChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "handover"]) { HandoverScaleChecks.Run(Check); return Finish(); }
             // Starts cmd.exe through the shell (hidden) to write a file in the given folder; not part of the full run.
             if (args is ["--only", "shelllaunch", var folder]) { ShellLaunchChecks.Run(Check, folder); return Finish(); }
             bool hosted = args is ["--hosted"];
@@ -78,6 +79,7 @@ internal static class Program
             ThemeLookChecks.Run(Check);
             HoverOwnerChecks.Run(Check);
             PopupGhostChecks.Run(Check);
+            HandoverScaleChecks.Run(Check);
             TextClarityChecks.Run(Check);
             PanelKeyboardTests.Run(Check);
             BrimDeck.MainWindow.CheckPageCapsule(Check);
