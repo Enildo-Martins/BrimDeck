@@ -995,11 +995,28 @@ public partial class MainWindow
                 DragOut(frame, data);
             };
     }
-    private void AttachFileDrag(FrameworkElement source, Func<List<TransferFile>> files)
+    private void AttachFileDrag(FrameworkElement source, Func<List<TransferFile>> files, TransferFile? rowFile = null)
     {
         Point? start = null;
         bool right = false, suppressMenu = false;
-        source.PreviewMouseLeftButtonDown += (_, e) => { if (_draggingOut) return; right = false; start = e.GetPosition(source); };
+        void LeftDown(object sender, MouseButtonEventArgs e)
+        {
+            if (_draggingOut) return;
+            right = false;
+            if (rowFile is not null && e.ClickCount == 2 && _fileClickPending?.Id == rowFile.Id
+                && !PasteInput.KeyDown(0x11) && !PasteInput.KeyDown(0x10))
+            {
+                start = null;
+                _fileClickWait!.Stop();
+                _fileClickPending = null;
+                e.Handled = true;
+                if (ShelfFiles.Exists(rowFile.Path)) OpenFile(rowFile.Path);
+                return;
+            }
+            start = e.GetPosition(source);
+        }
+        if (rowFile is null) source.PreviewMouseLeftButtonDown += LeftDown;
+        else source.MouseLeftButtonDown += LeftDown;
         source.PreviewMouseRightButtonDown += (_, e) => { if (_draggingOut) return; right = true; suppressMenu = false; start = e.GetPosition(source); };
         source.PreviewMouseRightButtonUp += (_, e) => { start = null; if (suppressMenu) { e.Handled = true; suppressMenu = false; } };
         source.PreviewMouseLeftButtonUp += (_, _) => start = null;
@@ -1150,13 +1167,6 @@ public partial class MainWindow
             }
             else if (!_picked.Remove(file.Id)) { _picked.Add(file.Id); _pickAnchor = file.Id; }
             RenderShelf();
-            return;
-        }
-        // A second click on the same file within the double-click time opens it, and the first click's paste is dropped.
-        if (_fileClickWait is { IsEnabled: true } && _fileClickPending?.Id == file.Id)
-        {
-            _fileClickWait.Stop(); _fileClickPending = null;
-            if (ShelfFiles.Exists(file.Path)) OpenFile(file.Path);
             return;
         }
         if (_picked.Count > 0) { _picked.Clear(); RenderShelf(); }

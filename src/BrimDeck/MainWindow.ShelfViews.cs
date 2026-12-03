@@ -349,11 +349,12 @@ public partial class MainWindow
     // What every way of showing a file shares with the one-line row: the click, the menu, dragging out, and the flash after a paste.
     private void AttachFile(Border frame, Grid aux, TransferFile file, bool exists)
     {
+        // Handle the second press before AttachRow can arm another click on release.
+        AttachFileDrag(frame, () => _picked.Contains(file.Id) && _picked.Count > 1 ? ShelfData.Files.Where(f => _picked.Contains(f.Id) && ShelfFiles.Exists(f.Path)).ToList() : exists ? [file] : [], file);
         AttachRow(frame, aux, ShelfSide.Files, file.Id, picked: _picked.Contains(file.Id),
             click: () => ClickFile(file),
             menu: () => FileMenu(file),
             drag: null);
-        AttachFileDrag(frame, () => _picked.Contains(file.Id) && _picked.Count > 1 ? ShelfData.Files.Where(f => _picked.Contains(f.Id) && ShelfFiles.Exists(f.Path)).ToList() : exists ? [file] : []);
         if (_flash is { } flash && flash.Id == file.Id && flash.Until > Environment.TickCount64) ShowFlash(frame, aux, flash.Text);
     }
 
