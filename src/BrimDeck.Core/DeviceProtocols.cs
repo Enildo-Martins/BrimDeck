@@ -745,6 +745,8 @@ public static class Dongles
         (0x3554, 0xF54B), (0x3554, 0xF575), (0x3554, 0xF548), (0x3554, 0xF577), (0x3554, 0xF576), (0x3554, 0xF549),
         // Machenike's L7 Air 4K (machenike.com, its driver 1.0.0.4): the mouse F54D and its receivers F54C and F54F.
         (0x3554, 0xF54D), (0x3554, 0xF54C), (0x3554, 0xF54F),
+        // Xiberia EX (controlhub.top/XIBERIA/cfg.json): wireless receiver FB1E and cable FB1D.
+        (0x3554, 0xFB1E), (0x3554, 0xFB1D),
     ];
     private static readonly HashSet<(int, int)> CompxOfficialSet = [.. CompxOfficial];
     public static bool IsCompxOfficial(int vendor, int product) => CompxOfficialSet.Contains((vendor, product));
@@ -828,7 +830,10 @@ public static class Dongles
     // BrandOnly: Name is the brand alone (the model unknown), so the product string names the device where it has one.
     public sealed record F83Model(int Vendor, int Product, string Name, bool Cable, F83Exchange Exchange = F83Exchange.New, bool Strict = false,
         bool Clamp = false, int Interface = -1, int Receiver = -1, bool BrandOnly = false);
-    public const int WlmouseVendor = 0x36A7, GwolvesVendor = 0x33E4;
+    public const int WlmouseVendor = 0x36A7, GwolvesVendor = 0x33E4, LamzuVendor = 0x37B0;
+    // Dedicated bootloader-only PIDs on LAMZU's 0x37B0 (lamzu.net/Config/env-models.json): never polled.
+    public static readonly IReadOnlySet<int> LamzuBootloaderProducts = new HashSet<int>
+        { 0x0002, 0x0004, 0x0006, 0x0008, 0x000A, 0x0012, 0x0018, 0x002F, 0x0033, 0x0037, 0x0041, 0x0043 };
     public static readonly IReadOnlyList<F83Model> F83Models = BuildF83();
     private static List<F83Model> BuildF83()
     {
@@ -864,13 +869,27 @@ public static class Dongles
             // The shared 8K receiver does not say which mouse is behind it.
             new(GwolvesVendor, 0x3854, "G-Wolves", false, Strict: true),
         };
-        // LAMZU's other receivers (the 4K and 8K ones, and the 1K ones 37B0:000B to 002B and 373E:001D), from LAMZU's web driver
-        // (its 0x83 class), on interface 2 as the Maya X and Inca; not measured by us.
-        // Left out: 000C (the Tachi's, which HaloBattery took off its list), and 0048 and 0054 (the LM20 receivers, whose
-        // firmware-update mode keeps the same id, so a receiver being updated would be asked).
-        foreach (var product in new[] { 0x0015, 0x000E, 0x001B, 0x0023, 0x001E, 0x0027, 0x002A, 0x002E, 0x0032, 0x0036, 0x003B, 0x003F,
-            0x000B, 0x000F, 0x0013, 0x000D, 0x0019, 0x0003, 0x002B })
-            models.Add(new(0x37B0, product, "LAMZU", false, Interface: 2, BrandOnly: true));
+        // LAMZU Aurora receivers and cables (lamzu.net/Config/env-models.json v1.0.40, its 0x83 class `sm`), on interface 2 as the
+        // Maya X and Inca. Shared receivers keep BrandOnly: true so Windows' USB product string (e.g. "LAMZU Orbital 8K Dongle")
+        // names the device; LM20 models (0048/0054 and cables) do in-app updates on their normal PIDs and are normal operational
+        // IDs, while dedicated bootloader-only PIDs are excluded in LamzuBootloaderProducts.
+        foreach (var product in new[] { 0x0001, 0x0003, 0x000B, 0x000C, 0x000D, 0x000E, 0x000F, 0x0013, 0x0015, 0x0019, 0x001B,
+            0x001E, 0x0023, 0x0027, 0x002A, 0x002B, 0x002E, 0x0032, 0x0036, 0x003B, 0x003F, 0x0048, 0x0054 })
+            models.Add(new(LamzuVendor, product, "LAMZU", false, Interface: 2, BrandOnly: true));
+        foreach (var (product, receiver, name) in new[]
+        {
+            (0x0005, 0x000C, "LAMZU Tachi"), (0x0007, 0x000E, "LAMZU Paro"), (0x0011, 0x0015, "LAMZU Maya"),
+            (0x0017, 0x001B, "LAMZU Thorn"), (0x001C, 0x001E, "LAMZU Tachi Lite"), (0x001F, -1, "LAMZU Maya X V2"),
+            (0x0021, 0x0023, "LAMZU Thorn V2"), (0x0025, 0x0027, "LAMZU Atlantis OG Champion"), (0x0028, 0x002A, "LAMZU Atlantis Mini"),
+            (0x002C, 0x002E, "LAMZU Maya M"), (0x0030, 0x0032, "LAMZU Thorn V2"), (0x0034, 0x0036, "LAMZU"),
+            (0x0038, 0x0036, "LAMZU"), (0x003A, 0x003B, "LAMZU Maya X"), (0x003C, 0x0036, "LAMZU Maya"),
+            (0x003E, 0x003F, "LAMZU Atlantis Mini"), (0x0040, 0x002E, "LAMZU Thorn V2"), (0x0042, 0x0036, "LAMZU Orcus"),
+            (0x0044, 0x0048, "LAMZU Maya X"), (0x0046, 0x0054, "LAMZU Atlantis Mini"), (0x0050, 0x0048, "LAMZU Maya"),
+            (0x0052, 0x0048, "LAMZU Maya M"), (0x0056, 0x0048, "LAMZU Orcus V2"), (0x0058, 0x0048, "LAMZU LX11"),
+            (0x005A, 0x0048, "LAMZU Inca V2"),
+        })
+            models.Add(new(LamzuVendor, product, name, true, Interface: 2, Receiver: receiver, BrandOnly: true));
+        // 0x373E is X-Valley's shared ODM VID (also carries WLmouse 373E:0065): strict per-PID allowlist only.
         models.Add(new(0x373E, 0x0016, "LAMZU", false, Interface: 2, BrandOnly: true));
         models.Add(new(0x373E, 0x001D, "LAMZU", false, Interface: 2, BrandOnly: true));
         // The mice on the shared receiver, on their cables (G-Wolves' web driver's PIDWired).
@@ -897,13 +916,19 @@ public static class Dongles
         return models;
     }
     public static F83Model? F83Find(int vendor, int product) => F83Models.FirstOrDefault(model => model.Vendor == vendor && model.Product == product)
-        ?? (vendor == WlmouseVendor && product is >= 0xA800 and <= 0xA8FF ? new(WlmouseVendor, product, "WLmouse", false, BrandOnly: true) : null);
+        ?? (vendor == WlmouseVendor && product is >= 0xA800 and <= 0xA8FF ? new(WlmouseVendor, product, "WLmouse", false, BrandOnly: true)
+            : vendor == LamzuVendor && !LamzuBootloaderProducts.Contains(product) ? new(LamzuVendor, product, "LAMZU", false, Interface: 2, BrandOnly: true) : null);
     public static bool IsWlmouseF83(F83Model model) => model.Vendor == WlmouseVendor || (model.Vendor == 0x373E && model.Product == 0x0065);
+    public static bool IsLamzuF83(F83Model model) => model.Vendor == LamzuVendor || (model.Vendor == 0x373E && model.Product is 0x0016 or 0x001C or 0x001D or 0x001E);
     public static bool F83Collection(F83Model model, int iface, int usagePage, int featureLength, string productName = "")
         => model.Vendor == GwolvesVendor ? featureLength == 65
         // Reject WLmouse's 512-byte LCD feature collection (featureLength == 513) and DFU/Boot modes.
         : IsWlmouseF83(model)
             ? usagePage == 0xFFFF && featureLength == 65
+              && !productName.Contains("DFU", StringComparison.OrdinalIgnoreCase) && !productName.Contains("Boot", StringComparison.OrdinalIgnoreCase)
+        // LAMZU Aurora: MI_02 vendor-defined collection with 65-byte feature report 0; reject DFU/Boot modes.
+        : IsLamzuF83(model)
+            ? iface == 2 && featureLength == 65 && UsagePages.Vendor(usagePage)
               && !productName.Contains("DFU", StringComparison.OrdinalIgnoreCase) && !productName.Contains("Boot", StringComparison.OrdinalIgnoreCase)
         : usagePage == 0xFFFF && featureLength >= 65 && (model.Interface < 0 || iface == model.Interface);
 
@@ -1391,6 +1416,18 @@ public static class Dongles
             twins.Add((Devices.Hardware(0x373E, 0x0065), Devices.Hardware(WlmouseVendor, cable.Product)));
         }
         Pair(WlmouseVendor, 0xA887, 0xA884);
+        // LAMZU secondary 1K/shared receivers and Maya X V2 cross-VID pair (lamzu.net/Config/env-models.json).
+        foreach (var (receiver, cable) in new[] { (0x000B, 0x0005), (0x000D, 0x0007), (0x000F, 0x0009), (0x0013, 0x0011),
+            (0x0019, 0x0017), (0x002B, 0x0028), (0x0032, 0x0040) })
+            Pair(LamzuVendor, receiver, cable);
+        Pair(0x373E, 0x001D, 0x001C);
+        twins.Add((Devices.Hardware(0x373E, 0x0016), Devices.Hardware(LamzuVendor, 0x001F)));
+        // Xiberia / CROCIRIS wireless mice (hub.crociris.com, hub.xiberia.net, controlhub.top/XIBERIA).
+        foreach (var (receiver, cable) in new[] { (0xAA20, 0xAA10), (0xAA20, 0xAA23), (0xAA20, 0xAA25), (0xAA22, 0xAA21),
+            (0xAA22, 0xAA27), (0xAA22, 0xAA28), (0xAA06, 0xAA05), (0xAA09, 0xAA05), (0xAA06, 0xAA02), (0xAA09, 0xAA02),
+            (0xAA06, 0xAA03), (0xAA09, 0xAA03), (0xAA04, 0xAA02), (0xAA04, 0xAA03) })
+            Pair(Xiberia.Vendor, receiver, cable);
+        Pair(0x3554, 0x1112, 0x1111); Pair(0x3554, 0xFB1E, 0xFB1D);
         return [.. twins.Distinct()];
     }
     // A dongle and the same headset/device on its cable that both answer while both are plugged in: the dongle's entry is left
@@ -1413,6 +1450,7 @@ public static class Dongles
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0568), Devices.Hardware(RazerHeadsets.Vendor, 0x0567)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0588), Devices.Hardware(RazerHeadsets.Vendor, 0x0587)),
             (Devices.Hardware(NuPhy.Vendor, 0x8F01), Devices.Hardware(NuPhy.Vendor, 0xA011)),
+            (Devices.Hardware(NuPhy.Vendor, 0x8F01), Devices.Hardware(NuPhy.Vendor, 0x6139)),
             // The HyperX Cloud II Core Wireless: its dongle 0995 and its second id 0795 both answer, with the same level, while
             // it charges (HaloBattery's hyperx_cloud3.py, from the reporter's diagnostics, #155).
             (Devices.Hardware(Headsets.HyperXHp, 0x0995), Devices.Hardware(Headsets.HyperXHp, 0x0795)),
@@ -1451,7 +1489,7 @@ public static class Dongles
         if (hardware == Devices.Hardware(NuPhy.Vendor, NuPhy.U1Dongle))
             return devices.Any(other => !other.Asleep && other.Percent is not null && other.Hardware is { } h
                 && TryParseHardware(h, out int v, out int p) && v == NuPhy.Vendor
-                && p is (>= 0x1026 and <= 0x10FF) or 0xA011 && !NuPhy.IsExcluded(p));
+                && p is (>= 0x1026 and <= 0x10FF) or 0xA011 or 0x6139 && !NuPhy.IsExcluded(p));
         return false;
     }
 

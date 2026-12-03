@@ -1526,7 +1526,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         if (Dongles.F83Find(info.Vendor, info.Product) is not { } model) return [];
         using var device = new HidDevice(info);
         var request = Dongles.F83Request(model);
-        bool wlmouse = Dongles.IsWlmouseF83(model);
+        bool wlmouse = Dongles.IsWlmouseF83(model), lamzu = Dongles.IsLamzuF83(model);
         BatteryRead? read = null;
         if (device.SetFeature(request))
         {
@@ -1538,7 +1538,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
                 var reply = device.GetFeature(0, Math.Max(65, device.FeatureLength));
                 if (reply is null) continue;
                 read = Dongles.F83Battery(model, reply);
-                if (read is null && wlmouse && resends < 4 && reply.Length > 1 && (reply[0] == 0xA2 || reply[1] == 0xA2))
+                if (read is null && (wlmouse || lamzu) && resends < 4 && reply.Length > 1 && (reply[0] == 0xA2 || reply[1] == 0xA2))
                 {
                     device.SetFeature(request);
                     Thread.Sleep(80);
