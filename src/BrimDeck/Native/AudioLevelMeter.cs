@@ -227,9 +227,10 @@ internal sealed class AudioLevelMeter : IDisposable
             var candidates = new List<MediaRouting.AudioSessionCandidate>(_sessions.Count);
             foreach (var s in _sessions)
             {
+                // The state first: a session whose device has gone answers it with an error (AudioMeterChecks).
+                bool active = s.State == AudioSessionState.AudioSessionStateActive;
                 uint pid = s.GetProcessID;
-                string proc = AppIdentity.Describe((int)pid).ProcessName;
-                candidates.Add(new(pid, proc, s.State == AudioSessionState.AudioSessionStateActive));
+                candidates.Add(new(pid, AppIdentity.Describe((int)pid).ProcessName, active));
             }
             if (MediaRouting.PickAudioSession(candidates, target.ProcessName) is { } chosen)
                 _capture = ProcessLoopbackCapture.TryStart(chosen);
