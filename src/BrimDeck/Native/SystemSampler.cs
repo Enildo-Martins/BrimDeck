@@ -429,9 +429,12 @@ internal sealed class SystemSampler : IDisposable
         // Asked on every tick, so the zones' counters leave the query once temperatures are no longer wanted or a better source gives them.
         if (_zones!.Sample(temperatures && !_processorHeat && counters, now) is { } zone) cpu = cpu.Map(sample => sample with { Temperature = zone.Celsius, TemperatureZone = zone.Zone });
         // The processor's own sensors through the sensor service where enhanced sensors are set up, else a hardware monitor the user
-        // runs; either stands in front of the zones. A hardware monitor is asked only for what the service did not give.
-        var report = _sensors!.Read(temperatures || _powerWanted, now) is { Status: SensorStatus.Ok } ok ? ok : null;
-        var bridge = temperatures && report?.Package is null || _powerWanted && report?.PackageWatts is null ? _bridges.Read(now) : default;
+        // runs; either stands in front of the zones. A hardware monitor is asked only for what the service did not give. With more than
+        // one package the service's power is one package's (PowerProvider.Sample), so there it is read for temperatures alone: a machine
+        // that shows only the power does not start it.
+        bool servicePower = _powerWanted && _packages <= 1;
+        var report = _sensors!.Read(temperatures || servicePower, now) is { Status: SensorStatus.Ok } ok ? ok : null;
+        var bridge = temperatures && report?.Package is null || servicePower && report?.PackageWatts is null ? _bridges.Read(now) : default;
         if (temperatures && report?.Package is { } package)
             cpu = cpu.Map(sample => sample with
             {
