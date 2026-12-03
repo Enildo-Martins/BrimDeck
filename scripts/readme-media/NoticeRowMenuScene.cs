@@ -54,6 +54,7 @@ internal sealed partial class Renderer
                 Loc.T("明天下午三点前完成首页改版的评审", "Review the home page redesign by 3 pm tomorrow")), 14);
             Add(Windows("QQ", "QQ", "claude交流1群", Loc.T("我根代充：日本的账号", "Gen: the Japanese account")), 19);
             Add(Windows("QQ", "QQ", "claude交流1群", Loc.T("mcdd：老感觉人长歪了", "mcdd: something looks off")), 12);
+            Add(Windows("Wide.Chinese.Name", "国家政务服务平台统一身份认证客户端", Loc.T("登录提醒", "Sign-in"), Loc.T("你的账号在新设备上登录", "Your account signed in on a new device")), 16);
             qq = Add(Windows("QQ", "QQ", "claude交流1群", Loc.T("定仙游：[图片]", "Dingxian: [picture]")), 0.5);
             hub.MarkViewed(hub.Notices.Where(n => n.AppKey != tracker.AppKey).Select(n => n.Id).ToList());
         }
@@ -100,6 +101,7 @@ internal sealed partial class Renderer
         await Shot("notice-row-760");
         await Menu("notice-row-menu-qq", qq);
         await Menu("notice-row-menu-tracker", tracker);
+        await Menu("notice-row-menu-wide-chinese", hub.Notices.First(n => n.AppKey == NoticeKeys.Windows("Wide.Chinese.Name")));
         await Menu("notice-row-menu-mail", mail);
         await Menu("notice-row-menu-weather", weather);
         var session = Program.Field(_deck, "_pageRows") is System.Collections.IList rows
@@ -125,7 +127,7 @@ internal sealed partial class Renderer
         Render();
         Console.WriteLine("kept unread after a render: " + (!hub.Find(qq.Id)!.Viewed));
         // What the head's count says after a change, at the narrowest list, with the longest name.
-        Set("_noticeSyncSaid", Loc.T("已停止接收“Contoso Projec…”的通知", "Stopped receiving Contoso Projec…"));
+        Set("_noticeSyncSaid", Loc.T("已停止接收“国家政务服务平台统…”的通知", "Stopped receiving Contoso Project Tracker…"));
         await Shot("notice-row-440-said", 440);
         Set("_noticeSyncSaid", null);
 

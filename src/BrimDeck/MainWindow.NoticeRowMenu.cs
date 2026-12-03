@@ -108,7 +108,7 @@ public partial class MainWindow
         if (page == NoticeSourcePage.None) return [];
         bool mail = page == NoticeSourcePage.Mail;
         string name = SourceName(notice, center);
-        string shown = Cut(name, 16);
+        string shown = Cut(name);
         bool receives = NoticeSourceRules.Receives(settings, key), island = NoticeSourceRules.OnIsland(settings, key);
         var items = new List<MenuItem>();
         if (receives)
@@ -144,7 +144,23 @@ public partial class MainWindow
         return notice.AppName.Length > 0 ? notice.AppName : notice.AppKey;
     }
 
-    private static string Cut(string text, int most) => text.Length <= most ? text : text[..(char.IsHighSurrogate(text[most - 2]) ? most - 2 : most - 1)] + NoticeSearch.Ellipsis;
+    // The widest a source's name is drawn in the menu's words, so that a long name in any script takes about the same room: about
+    // ten Chinese characters or twenty Latin letters.
+    private const double SourceNameWidth = 120;
+
+    // The name as the menu draws it: whole where it fits, else cut at a whole character with "…" after it.
+    private string Cut(string text)
+    {
+        const double size = 12;
+        if (TextWidth(text, size, FontWeights.Normal) <= SourceNameWidth) return text;
+        var starts = System.Globalization.StringInfo.ParseCombiningCharacters(text);
+        for (int count = starts.Length - 1; count > 0; count--)
+        {
+            string kept = text[..starts[count]] + NoticeSearch.Ellipsis;
+            if (TextWidth(kept, size, FontWeights.Normal) <= SourceNameWidth) return kept;
+        }
+        return NoticeSearch.Ellipsis;
+    }
 
     // Changes the settings as the source's row in the settings does, and says what changed where the head's count is, for as long
     // as a sync's result.
