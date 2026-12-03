@@ -198,7 +198,7 @@ public partial class MainWindow
                 System.Windows.Threading.DispatcherPriority.Input);
             return;
         }
-        if (IsActive && PasteInput.IsOther(_app.Shelf.TypingTarget)) PasteInput.Activate(_app.Shelf.TypingTarget);
+        if (IsActive && PasteInput.IsOther(_app.Shelf.TypingTarget)) { PlannerTrace.Note("keyboard given back", stack: true); PasteInput.Activate(_app.Shelf.TypingTarget); }
     }
     private void RefocusTyping()
     {

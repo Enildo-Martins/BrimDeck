@@ -64,6 +64,7 @@ internal sealed partial class Renderer
         Form(Loc.T("取体检报告", "Pick up the health report"), now.Date.AddHours(17.5), now.Date.AddHours(18), "new", Loc.T("添加", "Add"), false, false);
         await Shot("p3-add");
         CloseForm();
+        await LongReminders("add");
         Choose(new DateOnly(2026, 12, 3));
         await Shot("p4-empty");
         View(AgendaView.Note);
@@ -100,6 +101,7 @@ internal sealed partial class Renderer
         View(AgendaView.Events); Blocks(true); await Shot("narrow-blocks"); Blocks(false);
         Form(Loc.T("取体检报告", "Pick up the health report"), now.Date.AddHours(17.5), now.Date.AddHours(18), "new", Loc.T("添加", "Add"), false, false, AgendaRepeat.Monthly);
         await Shot("narrow-add");
+        await LongReminders("narrow-add");
         Form(Loc.T("站会", "Stand-up"), now.Date.AddHours(9), now.Date.AddHours(9.5), "event:x", Loc.T("保存", "Save"), true, true, AgendaRepeat.Weekdays);
         await Shot("narrow-edit-repeat");
         CloseForm();
@@ -150,7 +152,22 @@ internal sealed partial class Renderer
         try { Directory.Delete(folder, true); } catch (IOException) { }
 
         // The form, put in place as a click would, without taking the keyboard.
-        void Form(string title, DateTime start, DateTime end, string what, string submit, bool delete, bool startDay, AgendaRepeat repeat = AgendaRepeat.None)
+        // Long reminders on the add form: a custom amount, an all-day reminder a week before, both with a monthly repeat.
+        async Task LongReminders(string name)
+        {
+            var form = Form(Loc.T("取体检报告", "Pick up the health report"), now.Date.AddHours(17.5), now.Date.AddHours(18), "new", Loc.T("添加", "Add"), false, false, AgendaRepeat.Monthly);
+            var remind = Program.GetProperty(form, "Remind")!;
+            Program.SetProperty(remind, "Remind", 25);
+            await Shot(name + "-remind-custom");
+            ((System.Windows.Controls.Primitives.ToggleButton)Program.GetProperty(form, "AllDay")!).IsChecked = true;
+            Program.SetProperty(remind, "Remind", 7 * 24 * 60 - 9 * 60);
+            await Shot(name + "-remind-week");
+            Program.SetProperty(remind, "Remind", 3 * 24 * 60 - 9 * 60 - 30);
+            await Shot(name + "-remind-allday-custom");
+            CloseForm();
+        }
+
+        object Form(string title, DateTime start, DateTime end, string what, string submit, bool delete, bool startDay, AgendaRepeat repeat = AgendaRepeat.None)
         {
             var type = Type.GetType("BrimDeck.AgendaEventForm, BrimDeck")!;
             var look = Program.GetProperty(_deck, "Look");
@@ -159,6 +176,7 @@ internal sealed partial class Renderer
             Program.Call(form, "Fill", [typeof(string), typeof(DateTime), typeof(DateTime), typeof(bool), typeof(AgendaRepeat), typeof(int?)], title, start, end, false, repeat, AgendaReminders.DefaultTimed);
             Program.SetField(Page(), "_form", form);
             Program.SetField(Page(), "_formFor", what);
+            return form;
         }
         void CloseForm() => Program.Call(Page(), "CloseForm", []);
     }

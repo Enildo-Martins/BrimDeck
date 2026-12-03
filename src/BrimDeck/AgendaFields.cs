@@ -1045,46 +1045,6 @@ internal sealed class AgendaRemindField : ContentControl
     public const string BellIcon = "M12 3C8.7 3 6.5 5.6 6.5 8.8v3.8l-1.7 3h14.4l-1.7-3V8.8C17.5 5.6 15.3 3 12 3zM9.6 17.6a2.4 2.4 0 0 0 4.8 0";
 }
 
-// Lays its children out left to right, Gap apart, starting a new line LineGap below where the next does not fit: the forms' "重复"
-// and "提醒", which go one under the other on a narrow column.
-internal sealed class AgendaWrapRow : Panel
-{
-    public double Gap { get; set; } = 6;
-    public double LineGap { get; set; } = 6;
-
-    protected override Size MeasureOverride(Size available)
-    {
-        double x = 0, y = 0, line = 0, widest = 0;
-        foreach (UIElement child in InternalChildren)
-        {
-            child.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            if (child.Visibility == Visibility.Collapsed) continue;
-            var size = child.DesiredSize;
-            if (x > 0 && x + Gap + size.Width > available.Width) { y += line + LineGap; x = 0; line = 0; }
-            x += (x > 0 ? Gap : 0) + size.Width;
-            line = Math.Max(line, size.Height);
-            widest = Math.Max(widest, x);
-        }
-        return new Size(widest, y + line);
-    }
-
-    protected override Size ArrangeOverride(Size final)
-    {
-        double x = 0, y = 0, line = 0;
-        foreach (UIElement child in InternalChildren)
-        {
-            if (child.Visibility == Visibility.Collapsed) continue;
-            var size = child.DesiredSize;
-            if (x > 0 && x + Gap + size.Width > final.Width) { y += line + LineGap; x = 0; line = 0; }
-            if (x > 0) x += Gap;
-            child.Arrange(new Rect(x, y, size.Width, size.Height));
-            x += size.Width;
-            line = Math.Max(line, size.Height);
-        }
-        return final;
-    }
-}
-
 // Which times of a repeating event "删除" takes: the one opened, that one and the later ones, or all of them.
 internal enum AgendaDeleteScope { All, This, Later }
 

@@ -41,6 +41,7 @@ public partial class MainWindow
         // was typed.
         PreviewMouseLeftButtonDown += (_, e) =>
         {
+            PlannerTrace.Note($"press on {e.OriginalSource?.GetType().Name}, clicks {e.ClickCount}");
             if (PanelKeys.Holding) return;
             if (CurrentPage == DeckPage.Agenda) _agenda?.PressedAt(e.OriginalSource);
             else if (CurrentPage == DeckPage.Notices) NoticeFormPressedAt(e.OriginalSource);
@@ -49,7 +50,8 @@ public partial class MainWindow
         // release comes here wherever it happens; a press on nothing that holds it ends when the pointer leaves the panel.
         PreviewMouseLeftButtonUp += (_, _) => _agenda?.Released();
         MouseLeave += (_, _) => { if (Mouse.Captured is null) _agenda?.Released(); };
-        Deactivated += (_, _) => _agenda?.Flush();
+        Deactivated += (_, _) => { PlannerTrace.Note("panel deactivated"); _agenda?.Flush(); };
+        Activated += (_, _) => PlannerTrace.Note("panel activated");
         Closed += (_, _) =>
         {
             agenda.Changed -= AgendaChanged; agenda.RevealRequested -= AgendaRevealRequested;

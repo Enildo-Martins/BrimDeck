@@ -182,6 +182,7 @@ public partial class MainWindow : Window
         // made it a relayout in place.
         _host.ContextChanged += context =>
         {
+            PlannerTrace.Note($"screen context {_context} -> {context} ({_host.App.Name})");
             _context = context;
             bool close = !_preview && _detailPopup is null && _popupReturnArea is null && MediaSourceButton.ContextMenu?.IsOpen != true && !ToolbarMenuOpen && !ShelfHolds;
             ApplySettings(true);
@@ -197,6 +198,7 @@ public partial class MainWindow : Window
             if (context == ScreenContext.Desktop) return;
             var before = Settings.Behavior(context, previous.Name, previous.Path, previous.Kind);
             var after = Settings.Behavior(context, _host.App.Name, _host.App.Path, _host.BackgroundKind);
+            PlannerTrace.Note($"app {previous.Name} -> {_host.App.Name}, rule {before} -> {after}");
             if (before == after) return;
             _context = context;
             ApplySettings(!_expanded);
@@ -205,7 +207,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => ReleaseKeyboard(giveBack: false);
         Closed += (_, _) => WatchOutsidePress(false);
         // Esc also leaves move mode (MainWindow.Move.cs).
-        SourceInitialized += (_, _) => { WindowsHost.ConfigureOverlay(this, Settings.WindowCapture); _escapeDismissal = new EscapeDismissal(this, () => { if (_moveArmed) CancelMove(); else if (!ShelfEscape() && !AgendaEscape() && !NoticeSearchEscape()) SetExpanded(false, keyboard: true); }); };
+        SourceInitialized += (_, _) => { WindowsHost.ConfigureOverlay(this, Settings.WindowCapture); _escapeDismissal = new EscapeDismissal(this, () => { PlannerTrace.Note("Esc"); if (_moveArmed) CancelMove(); else if (!ShelfEscape() && !AgendaEscape() && !NoticeSearchEscape()) SetExpanded(false, keyboard: true); }); };
         // The user went to another window while a hotkey had given the panel the keyboard (MainWindow.Hotkeys.cs).
         Deactivated += (_, _) => ReleaseKeyboard(giveBack: false);
         Loaded += async (_, _) =>
@@ -935,6 +937,8 @@ public partial class MainWindow : Window
         if (expanded && !wasExpanded) _app.UpdateCollectionLatency();
         _escapeDismissal?.SetEnabled(HoldsEscape);
         if (!expanded) { CloseSourceMenu(); _popupReturnArea = null; _leave.Stop(); _pageSwitchHold.Stop(); _detailPopup?.Close(); }
+        if (wasExpanded && !expanded && PlannerTrace.Watching)
+            PlannerTrace.Note($"panel closes: pointer inside {_pointerInside}, active {IsActive}, held {ShelfHolds}, context {_context}, hidden by rules {IsSuppressed}", stack: true);
         if (wasExpanded && !expanded) PanelClosed();
         Collapsed = CollapsedNow();
         var shape = Collapsed;
@@ -1318,6 +1322,7 @@ public partial class MainWindow : Window
         if (inside && !_pointerInside) BrimDeck.Native.WindowsNoticeSource.Interacted();
         // A pointer on the island means the display is on, whatever Windows last reported (DisplayPower).
         if (inside) DisplayPower.InputSeen();
+        if (inside != _pointerInside) PlannerTrace.Note(inside ? "pointer on the panel" : "pointer left the panel");
         _pointerInside = inside; UpdateQuotaCarousel();
         if (inside) ReleaseHotkeyPin();
         if (inside)

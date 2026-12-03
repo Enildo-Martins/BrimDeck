@@ -116,7 +116,7 @@ internal sealed partial class PlannerPage
         _duePopup?.Close();
         // The form leaves the foot empty (and, on a short page, the day's head and list hidden); the page is drawn again when the
         // panel opens (Opening), not here, where the closing panel is still fading out.
-        if (_form is not null) { _form.ClosePopups(); Detach(_form); _form = null; _formFor = null; _formLeft = true; }
+        if (_form is not null) { PlannerTrace.FormClosed("the panel closed"); _form.ClosePopups(); Detach(_form); _form = null; _formFor = null; _formLeft = true; }
         _marked = null; _markTimer.Stop();
         _shownKey = "";
     }
@@ -510,7 +510,7 @@ internal sealed partial class PlannerPage
     private void OpenEventForm(AgendaEvent? item, AgendaTodo? todo = null)
     {
         CommitTodo();
-        if (_form is not null) { _form.ClosePopups(); Detach(_form); _form = null; }
+        if (_form is not null) { PlannerTrace.FormClosed("another form opens"); _form.ClosePopups(); Detach(_form); _form = null; }
         var series = item is null ? null : Book.FindEvent(item.Id) ?? item;
         bool elsewhere = series is not null && series.FirstDay != _day || _layout == AgendaLayout.Short;
         string submit = item is null && todo is null ? Loc.T("添加", "Add") : Loc.T("保存", "Save");
@@ -548,6 +548,7 @@ internal sealed partial class PlannerPage
             Show();
         };
         _form = form;
+        PlannerTrace.FormOpened(_formFor);
         Show(force: true);
         form.FocusTitle(_deck.AgendaBeginTyping);
     }
@@ -579,6 +580,7 @@ internal sealed partial class PlannerPage
     {
         if (_form is not { } form) return;
         bool typing = form.IsKeyboardFocusWithin;
+        PlannerTrace.FormClosed(typing ? "CloseForm, typing" : "CloseForm");
         form.ClosePopups();
         _form = null; _formFor = null;
         Detach(form);

@@ -168,6 +168,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // The "配额与统计" page: one row per application with its sources, name and colours.
             // Not used by the README at present; rendered only when asked for by name.
             if (scenes.Contains("settings")) await SettingsPage("settings", 3);
+            if (scenes.Contains("agenda-settings")) { await SettingsPage("agenda-settings", 23, height: 1500); await SettingsPage("agenda-settings-narrow", 23, height: 1500, width: 840); }
             // The music page at its presets and at the ends of its size range; for checking layout changes, not for the README.
             if (scenes.Contains("music-sizes")) await MusicSizes();
             // The stacked layout centred without the cover: a title that fits and one that does not, beside few and many bars.
