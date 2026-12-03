@@ -117,6 +117,7 @@ internal sealed partial class PlannerPage : Grid
         // While a press is under way (the button down, or a pressed button holding the mouse), changed contents wait for its end.
         if (!force && _pressing && (Mouse.LeftButton == MouseButtonState.Pressed || Mouse.Captured is not null)) { _showAfterPress = true; return; }
         _shownKey = key;
+        _formLeft = false;
         if (_view != AgendaView.Note) SaveNote();
         ShowHeads();
         ShowStatus();

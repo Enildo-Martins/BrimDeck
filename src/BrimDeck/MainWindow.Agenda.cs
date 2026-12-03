@@ -154,6 +154,8 @@ public partial class MainWindow
     // The page is left for another, or the panel closes.
     private void LeaveAgenda() => _agenda?.Flush();
     private void AgendaPanelClosed() { _agenda?.Closed(); CloseNoticeForm(); }
+    // The panel opens: the planner page, if shown, puts back what the closing took away (PlannerPage.Opening).
+    private void AgendaPanelOpening() { if (CurrentPage == DeckPage.Agenda) _agenda?.Opening(); }
 
     private void ReleaseAgenda()
     {

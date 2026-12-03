@@ -997,6 +997,7 @@ public partial class MainWindow : Window
             try { ShowNoticesOnOpening(); }
             finally { _noticesRenderQueued = queued; }
         }
+        if (expanded && !wasExpanded && !_preview) AgendaPanelOpening();
         // motion-review C1, C4: closing takes three quarters of the set time; a move the keyboard asked for takes 0.6 of it. The
         // open panel changing size in place (a page switch) keeps its own length whatever the setting (PanelMotion.Reshape).
         bool turning = wasExpanded != expanded;

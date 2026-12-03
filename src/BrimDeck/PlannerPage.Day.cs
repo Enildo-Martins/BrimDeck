@@ -114,10 +114,18 @@ internal sealed partial class PlannerPage
     {
         Flush();
         _duePopup?.Close();
-        if (_form is not null) { _form.ClosePopups(); Detach(_form); _form = null; _formFor = null; }
+        // The form leaves the foot empty (and, on a short page, the day's head and list hidden); the page is drawn again when the
+        // panel opens (Opening), not here, where the closing panel is still fading out.
+        if (_form is not null) { _form.ClosePopups(); Detach(_form); _form = null; _formFor = null; _formLeft = true; }
         _marked = null; _markTimer.Stop();
         _shownKey = "";
     }
+
+    // The panel opens on this page. Opening draws no page by itself, so a form the closing took away left the foot without "添加日程"
+    // until the next minute or page switch.
+    public void Opening() { if (_formLeft) Show(force: true); }
+    // Closed took the form away and the page has not been drawn since.
+    private bool _formLeft;
 
     private static bool Within(DependencyObject node, DependencyObject ancestor)
     {
