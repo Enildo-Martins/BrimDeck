@@ -528,8 +528,15 @@ public partial class MainWindow
             });
         }
         finally { _noticeSyncing = false; }
+        HoldNoticeSaid();
+    }
+
+    // What the page says in place of the count (a sync's or a clearing's result) stays for NoticeSyncSaidFor, then the count returns.
+    private void HoldNoticeSaid()
+    {
         _noticeSyncTimer ??= new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Normal, Dispatcher) { Interval = NoticeSyncSaidFor };
         _noticeSyncTimer.Tick -= NoticeSyncSaidEnded; _noticeSyncTimer.Tick += NoticeSyncSaidEnded;
+        _noticeSyncTimer.Stop();
         _noticeSyncTimer.Start();
     }
 
@@ -653,6 +660,7 @@ public partial class MainWindow
         else RetimeFocus(now);
         UpdateLiveLines(now);
         WatchPageLive();
+        _refreshAllRead?.Invoke();
         return true;
     }
 
@@ -1620,14 +1628,7 @@ public partial class MainWindow
         var countText = UI.Centered(count, 11.5, UI.Tertiary);
         countText.TextWrapping = TextWrapping.Wrap; countText.LineHeight = NoticeLines.CountLine; countText.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
         head.Children.Add(countText);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (center.WindowsState != NoticeSourceState.Off && !sessionsHead)
-            tools.Children.Add(IconToggle("", Loc.T("同步 Windows 通知", "Sync Windows notifications"), () => _ = SyncWindowsNotices()));
-        var pause = IconToggle(center.Paused ? "" : "", center.Paused ? Loc.T("恢复提醒", "Resume") : Loc.T("暂停提醒 1 小时", "Pause for 1 h"),
-            () => { center.Pause(center.Paused ? null : TimeSpan.FromHours(1)); RenderNotices(); });
-        tools.Children.Add(pause);
-        if (!sessionsHead) tools.Children.Add(UnreadToggle());
-        head.Children.Add(tools);
+        head.Children.Add(HeadTools(center, sessionsHead));
         if (sessionsHead && sessions.Count > 0) column.Children.Add(SessionSummary(sessions.Values));
 
         // The rows out of view are not laid out again for every width of a drag (ViewportStack).
@@ -1743,31 +1744,8 @@ public partial class MainWindow
         }
         _pageKey = NoticePageKey(center);
         WatchPageLive();
+        _refreshAllRead?.Invoke();
     }
-
-    // "未读": one button that lists only the unread notices while on (the selected fill and the primary text), all of them while
-    // off (the switch's track fill and the secondary text, which brightens under the pointer).
-    private Button UnreadToggle()
-    {
-        bool on = _noticeUnread;
-        string name = Loc.T("未读", "Unread");
-        string rest = Look.Hex(on ? "fillSelected" : "switchFill");
-        var words = AgendaDraw.Label(name, 11, on ? Look.Primary : Look.Secondary);
-        words.HorizontalAlignment = HorizontalAlignment.Center;
-        var face = new Border { CornerRadius = new CornerRadius(Look.Corner(8)), Background = UI.Brush(rest), Padding = new Thickness(9, 0, 9, 0), Height = UnreadHeight, Child = words, Margin = new Thickness(6, 0, 0, 0) };
-        words.FitHeight(face, UnreadHeight, name);
-        var button = new Button { Content = face, Cursor = Cursors.Hand, FocusVisualStyle = (Style)Application.Current.FindResource("PanelKeyboardFocus"), Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
-        Feel(button, (over, down) =>
-        {
-            face.Background = UI.Brush(down ? Look.Hex("pressed") : rest);
-            words.Text.Foreground = UI.Brush(on || over ? Look.Primary : Look.Secondary);
-        });
-        button.Click += (_, _) => { if (on) { _noticeUnread = false; RenderNotices(); } else ShowUnreadOnly(); };
-        AutomationProperties.SetName(button, name);
-        if (on) AutomationProperties.SetItemStatus(button, Loc.T("已打开", "On"));
-        return button;
-    }
-    private const double UnreadHeight = 22;
 
     // An empty list under the source filter: what the family has none of.
     private static string NothingListed(NoticeFamily family) => family switch
