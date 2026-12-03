@@ -937,9 +937,10 @@ public static class Dongles
         : IsWlmouseF83(model)
             ? usagePage == 0xFFFF && featureLength == 65
               && !productName.Contains("DFU", StringComparison.OrdinalIgnoreCase) && !productName.Contains("Boot", StringComparison.OrdinalIgnoreCase)
-        // LAMZU Aurora: MI_02 vendor-defined collection with 65-byte feature report 0; reject DFU/Boot modes.
+        // LAMZU Aurora: 65-byte feature report 0 on vendor-defined collection; 0x373E (Maya X) is verified on MI_02 only,
+        // while 0x37B0 allows MI_01/MI_02 (excluding MI_00 mouse and DFU/Boot modes).
         : IsLamzuF83(model)
-            ? iface == 2 && featureLength == 65 && UsagePages.Vendor(usagePage)
+            ? (model.Vendor == LamzuVendor ? iface != 0 : iface == 2) && featureLength == 65 && UsagePages.Vendor(usagePage)
               && !productName.Contains("DFU", StringComparison.OrdinalIgnoreCase) && !productName.Contains("Boot", StringComparison.OrdinalIgnoreCase)
         : usagePage == 0xFFFF && featureLength >= 65 && (model.Interface < 0 || iface == model.Interface);
 
@@ -961,7 +962,7 @@ public static class Dongles
             byte marker = reply[at];
             bool shaped = model.Exchange == F83Exchange.Old
                 ? reply[at + 1] == 0x02 && reply[at + 2] == 0x8F
-                : reply[at + 4] == 0x00 && reply[at + 5] == 0x83;
+                : (reply[at + 4] == 0x00 || IsLamzuF83(model) && reply[at + 3] == 0x02) && reply[at + 5] == 0x83;
             if (!shaped || marker is not (0xA1 or 0xA2)) continue;
             if (marker == 0xA2 && (model.Strict || model.Exchange == F83Exchange.Old)) return new(null, Asleep: true);
             if (marker == 0xA2 && model.Clamp) continue;

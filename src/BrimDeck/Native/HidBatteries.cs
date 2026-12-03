@@ -1520,17 +1520,24 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
     }
 
     // The 0x83 exchange (Dongles.F83): the request set once, the reply got back until it comes (HaloBattery's 34 ms, then up to
-    // fifteen reads 50 ms apart; WLmouse's web driver waits 100 ms and re-sends on 0xA2). A collection that refuses the request is not the one.
+    // fifteen reads 50 ms apart; WLmouse's web driver waits 100 ms and re-sends on 0xA2; LAMZU's Aurora web driver waits 100 ms
+    // and re-sends up to 5 times on any non-0xA1 reply). A collection that refuses the request is not the one.
     private static IEnumerable<DeviceBattery> F83(HidInfo info, HashSet<string> claimed)
     {
         if (Dongles.F83Find(info.Vendor, info.Product) is not { } model) return [];
-        using var device = new HidDevice(info);
-        var request = Dongles.F83Request(model);
         bool wlmouse = Dongles.IsWlmouseF83(model), lamzu = Dongles.IsLamzuF83(model);
+        HidDevice Open()
+        {
+            if (wlmouse) return new HidDevice(info);
+            try { return new HidDevice(info); }
+            catch (System.ComponentModel.Win32Exception) { return new HidDevice(info, readWrite: false); }
+        }
+        using var device = Open();
+        var request = Dongles.F83Request(model);
         BatteryRead? read = null;
         if (device.SetFeature(request))
         {
-            Thread.Sleep(wlmouse ? 100 : 34);
+            Thread.Sleep(wlmouse || lamzu ? 100 : 34);
             int resends = 0;
             for (int attempt = 0; attempt < 15 && read is null; attempt++)
             {
@@ -1538,10 +1545,16 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
                 var reply = device.GetFeature(0, Math.Max(65, device.FeatureLength));
                 if (reply is null) continue;
                 read = Dongles.F83Battery(model, reply);
-                if (read is null && (wlmouse || lamzu) && resends < 4 && reply.Length > 1 && (reply[0] == 0xA2 || reply[1] == 0xA2))
+                if (read is null && wlmouse && resends < 4 && reply.Length > 1 && (reply[0] == 0xA2 || reply[1] == 0xA2))
                 {
                     device.SetFeature(request);
                     Thread.Sleep(80);
+                    resends++;
+                }
+                else if (read is null && lamzu && resends < 5 && reply.Length > 1 && reply[0] != 0xA1 && reply[1] != 0xA1)
+                {
+                    device.SetFeature(request);
+                    Thread.Sleep(60);
                     resends++;
                 }
             }

@@ -8,11 +8,20 @@ static class XiberiaMouseTests
     private static byte[] Pad(int length, params byte[] head) => BrandFamilies.Frame(length, head);
     private static byte[] Hex(string text) => Convert.FromHexString(text.Replace(" ", ""));
 
+    private sealed class FakeExchange(string key, Func<int, byte[]?> onRead, Action<byte[]>? onWrite = null) : IHidExchange
+    {
+        public string Key => key;
+        public List<byte[]> Writes { get; } = [];
+        public void Write(byte[] report) { Writes.Add(report); onWrite?.Invoke(report); }
+        public byte[]? Read(int timeoutMs) => onRead(timeoutMs);
+    }
+
     public static void Run(Action<string, bool> check)
     {
         DsMouseCollections(check);
         DsMouseProtocol(check);
         DsMouseIdentify(check);
+        DsMouseConverse(check);
         ItonEx02Collections(check);
         ItonEx02Protocol(check);
         HeadsetAndLimits(check);
@@ -30,7 +39,8 @@ static class XiberiaMouseTests
         check("XIBERIA ds-mouse-hid: any 0x36F9 mouse (including X7 Pro Max, shared receivers, swapped page and future PIDs) plus M7 (3554:1111/1112) take xiberia.ds-mouse",
             new[] { x7Receiver, x7ProMax, dsReceiver, futureXiberia, m7Cable, m7Receiver }.All(s =>
                 BrandFamilies.Find(s) is { Family: { Brand: "XIBERIA mouse", Prefix: "xiberia" } fam, Ways: [var way] }
-                && way.Name == "xiberia.ds-mouse" && way.Transport == WayTransport.Output && !way.StripZero
+                && way.Name == "xiberia.ds-mouse" && way.Transport == WayTransport.Converse && way.Converse is not null
+                && way.Attempts == 1 && way.Undeclared && !way.StripZero
                 && fam.Kind(s) == DeviceKind.Mouse));
 
         check("XIBERIA ds-mouse-hid: DisplayName names dedicated wired/M7 models and leaves shared receivers and unknown future PIDs to their product string or Identify",
@@ -40,6 +50,12 @@ static class XiberiaMouseTests
             && BrandFamilies.Find(x7Receiver)!.Value.Family.DisplayName(x7Receiver) is null
             && BrandFamilies.Find(dsReceiver)!.Value.Family.DisplayName(dsReceiver) is null
             && BrandFamilies.Find(futureXiberia)!.Value.Family.DisplayName(futureXiberia) is null);
+
+        check("XIBERIA ds-mouse-hid: accepts empty OutputIds when report 0 is listed in InputIds (Undeclared), and still rejects non-empty foreign OutputIds or missing InputIds",
+            BrandFamilies.Find(x7Receiver with { OutputIds = new HashSet<byte>(), InputIds = new HashSet<byte> { 0x00 } }) is { Family.Brand: "XIBERIA mouse", Ways: [{ Name: "xiberia.ds-mouse", Undeclared: true }] }
+            && BrandFamilies.Find(x7ProMax with { OutputIds = new HashSet<byte>(), InputIds = new HashSet<byte> { 0x00 } }) is { Family.Brand: "XIBERIA mouse", Ways: [{ Name: "xiberia.ds-mouse", Undeclared: true }] }
+            && BrandFamilies.Find(x7ProMax with { OutputIds = new HashSet<byte>(), InputIds = new HashSet<byte>() }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(x7ProMax with { OutputIds = new HashSet<byte> { 0x01 }, InputIds = new HashSet<byte> { 0x00 } }) is { Ways.Count: 0 });
 
         check("XIBERIA ds-mouse-hid: rejects short reports, other pages/usages, missing report 0, standard collections, and other 0x3554 products",
             BrandFamilies.Find(x7ProMax with { InputLength = 64 }) is null
@@ -61,53 +77,48 @@ static class XiberiaMouseTests
 
         // 00 55 12 <len=0x1A> <result=00> <charging> <percent> <full> <mode|channel> <wirelessConnected>
         var wireless85 = Pad(65, Hex("00 55 12 1A 00 00 55 00 01 01"));
+        var wirelessNonOneOnline = Pad(65, Hex("00 55 12 1A 00 00 55 00 01 02"));
+        var wirelessFfOnline = Pad(65, Hex("00 55 12 1A 00 00 55 00 01 FF"));
         var wiredCharging60 = Pad(65, Hex("00 55 12 1A 00 01 3C 00 00 00"));
         var wiredFull = Pad(65, Hex("00 55 12 1A 00 01 64 01 00 00"));
         var fullZeroByte = Pad(65, Hex("00 55 12 1A 00 01 00 01 00 00"));
         var receiverAsleep = Pad(65, Hex("00 55 12 1A 00 00 32 00 01 00"));
         var receiverAsleepZero = Pad(65, Hex("00 55 12 1A 00 00 00 00 21 00"));
         var voltideDocStyle = Pad(65, Hex("00 55 12 00 00 01 4B"));
+        var totalLen64 = Pad(65, Hex("00 55 12 40 00 00 55 00 01 00"));
         var unsolicitedPush = Pad(65, Hex("00 55 12 1A 01 00 50 00 01 01"));
+        var unsolicitedPushFf = Pad(65, Hex("00 55 12 1A FF 00 55 00 01 01"));
 
-        check("XIBERIA ds-mouse-hid: parses wireless level, wired charging, full, Voltide zero-len format, unsolicited push, and receiver asleep",
+        check("XIBERIA ds-mouse-hid: parses wireless level, r[9]==2/FF online, wired charging, full, Voltide zero-len, total-len 64, r[4]==0xFF push, and r[9]==0 asleep",
             Xiberia.DsBattery(wireless85) == new BatteryRead(85)
+            && Xiberia.DsBattery(wirelessNonOneOnline) == new BatteryRead(85)
+            && Xiberia.DsBattery(wirelessFfOnline) == new BatteryRead(85)
             && Xiberia.DsBattery(wiredCharging60) == new BatteryRead(60, true)
             && Xiberia.DsBattery(wiredFull) == new BatteryRead(100, true)
             && Xiberia.DsBattery(fullZeroByte) == new BatteryRead(100, true)
             && Xiberia.DsBattery(voltideDocStyle) == new BatteryRead(75, true)
+            && Xiberia.DsBattery(totalLen64) == new BatteryRead(85)
             && Xiberia.DsBattery(unsolicitedPush) == new BatteryRead(80)
+            && Xiberia.DsBattery(unsolicitedPushFf) == new BatteryRead(85)
             && Xiberia.DsBattery(receiverAsleep) == new BatteryRead(null, Asleep: true)
             && Xiberia.DsBattery(receiverAsleepZero) == new BatteryRead(null, Asleep: true));
 
-        check("XIBERIA ds-mouse-hid: rejects request echo, result 0xFF error, wrong command, 0% not full, >100%, bad payload length, and short frames",
+        check("XIBERIA ds-mouse-hid: rejects request echo, wrong command, 0% not full, >100%, len==1, and short frames",
             Xiberia.DsBattery(req) is null
-            && Xiberia.DsBattery(Pad(65, Hex("00 55 12 1A FF 00 55 00 01 01"))) is null
             && Xiberia.DsBattery(Pad(65, Hex("00 55 14 05 00 01 F9 36 23 AA"))) is null
             && Xiberia.DsBattery(Pad(65, Hex("00 55 12 1A 00 00 00 00 00 00"))) is null
             && Xiberia.DsBattery(Pad(65, Hex("00 55 12 1A 00 00 65 00 01 01"))) is null
             && Xiberia.DsBattery(Pad(65, Hex("00 55 12 01 00 00 55"))) is null
-            && Xiberia.DsBattery(Pad(65, Hex("00 55 12 40 00 00 55"))) is null
             && Xiberia.DsBattery(Hex("00 55 12 02 00 00")) is null);
     }
 
     private static void DsMouseIdentify(Action<string, bool> check)
     {
-        var x7Receiver = Shape(0x36F9, 0xAA20, 0xFF0A, 1, 3, input: 65, output: 65, outputIds: [0x00]);
-        var dsReceiver = Shape(0x36F9, 0xAA22, 0xFF0A, 1, 3, input: 65, output: 65, outputIds: [0x00]);
-        var x7ProMax = Shape(0x36F9, 0xAA23, 0xFF0A, 1, 3, input: 65, output: 65, outputIds: [0x00]);
-
-        var wayAa20 = BrandFamilies.Find(x7Receiver)!.Value.Ways.Single();
-        var wayAa22 = BrandFamilies.Find(dsReceiver)!.Value.Ways.Single();
-        var wayWired = BrandFamilies.Find(x7ProMax)!.Value.Ways.Single();
         var idReq = Xiberia.DsDongleStatusRequest();
+        check("XIBERIA ds-mouse-hid Identify: 0x14 DongleStatus request is 65 bytes 00 AA 14 00 00 followed by zeros",
+            idReq.Length == 65 && idReq[..5].SequenceEqual(Hex("00 AA 14 00 00")) && idReq[5..].All(b => b == 0));
 
-        check("XIBERIA ds-mouse-hid Identify: attached only to shared receivers (AA20, AA22), with 65-byte 00 AA 14 00 00 request",
-            idReq.Length == 65 && idReq[..5].SequenceEqual(Hex("00 AA 14 00 00")) && idReq[5..].All(b => b == 0)
-            && wayAa20.Identify is not null && wayAa20.Identify.SequenceEqual(idReq) && wayAa20.Identity is not null
-            && wayAa22.Identify is not null && wayAa22.Identity is not null
-            && wayWired.Identify is null && wayWired.Identity is null);
-
-        check("XIBERIA ds-mouse-hid Identify: resolves paired X7 Pro Max, X7 Ultra Max, Z7 Pro Max, and stops on unpaired or unknown PID while ignoring other commands",
+        check("XIBERIA ds-mouse-hid Identify: resolves paired X7 Pro Max, X7 Ultra Max, Z7 Pro Max, stops on unpaired/unknown PID, and rejects r[4]!=0 or other commands",
             Xiberia.DsPairedModel(Pad(65, Hex("00 55 14 05 00 01 F9 36 23 AA"))) == "XIBERIA X7 Pro Max"
             && Xiberia.DsPairedModel(Pad(65, Hex("00 55 14 05 00 01 F9 36 25 AA"))) == "XIBERIA X7 Ultra Max"
             && Xiberia.DsPairedModel(Pad(65, Hex("00 55 14 05 00 01 F9 36 10 AA"))) == "XIBERIA X7"
@@ -120,6 +131,65 @@ static class XiberiaMouseTests
             && Xiberia.DsPairedModel(Pad(65, Hex("00 55 12 1A 00 00 55 00 01 01"))) is null
             && Xiberia.DsPairedModel(Pad(65, Hex("00 55 14 05 FF 01 F9 36 23 AA"))) is null
             && Xiberia.DsPairedModel(Pad(65, Hex("00 55 14 04 00 01 F9 36 23"))) is null);
+    }
+
+    private static void DsMouseConverse(Action<string, bool> check)
+    {
+        var bat85 = Pad(65, Hex("00 55 12 1A 00 00 55 00 01 01"));
+        var asleep = Pad(65, Hex("00 55 12 1A 00 00 32 00 01 00"));
+        var echo = Xiberia.DsRequest();
+        var noise = Pad(65, Hex("00 55 13 04 00 00 04 F9 36"));
+        var idX7ProMax = Pad(65, Hex("00 55 14 05 00 01 F9 36 23 AA"));
+
+        // 1. Immediate reply on wired (non-shared): 1 write, no 0x14.
+        long t = 1000;
+        var q1 = new Queue<byte[]?>([bat85]);
+        var ex1 = new FakeExchange("x7-test-wired", _ => q1.Count > 0 ? q1.Dequeue() : null);
+        var r1 = Xiberia.ReadDsMouse(ex1, shared: false, () => t);
+        check("XIBERIA Converse: immediate wired reply returns level in 1 write without sending 0x14",
+            r1 == new BatteryRead(85) && ex1.Writes.Count == 1 && ex1.Writes[0].SequenceEqual(echo));
+
+        // 2. Delayed 2.4G RF reply arriving on 2nd attempt (no flush between attempts), skipping echo + noise, plus shared 0x14 Identify + cache.
+        var q2 = new Queue<byte[]?>([null, echo, noise, bat85, noise, idX7ProMax]);
+        var ex2 = new FakeExchange("x7-test-shared-delayed", _ => { t += 10; return q2.Count > 0 ? q2.Dequeue() : null; });
+        var r2 = Xiberia.ReadDsMouse(ex2, shared: true, () => t);
+        var q2b = new Queue<byte[]?>([bat85]);
+        var ex2b = new FakeExchange("x7-test-shared-delayed", _ => q2b.Count > 0 ? q2b.Dequeue() : null);
+        var r2b = Xiberia.ReadDsMouse(ex2b, shared: true, () => t);
+        check("XIBERIA Converse: retries without flush on 2.4G timeout, skips noise/echo, identifies X7 Pro Max via 0x14, and caches model on next pass",
+            r2 == (new BatteryRead(85) with { Model = "XIBERIA X7 Pro Max" })
+            && ex2.Writes.Count == 3 && ex2.Writes[0].SequenceEqual(echo) && ex2.Writes[1].SequenceEqual(echo)
+            && ex2.Writes[2].SequenceEqual(Xiberia.DsDongleStatusRequest())
+            && r2b == (new BatteryRead(85) with { Model = "XIBERIA X7 Pro Max" })
+            && ex2b.Writes.Count == 1);
+
+        // 3. Shared receiver Identify I/O failure still preserves live battery reading.
+        var q3 = new Queue<byte[]?>([bat85]);
+        var ex3 = new FakeExchange("x7-test-id-fail", _ => q3.Count > 0 ? q3.Dequeue() : null,
+            w => { if (w[2] == 0x14) throw new TimeoutException("0x14 timed out"); });
+        var r3 = Xiberia.ReadDsMouse(ex3, shared: true, () => t);
+        check("XIBERIA Converse: 0x14 Identify timeout still returns the live battery reading",
+            r3 == new BatteryRead(85) && ex3.Writes.Count == 2);
+
+        // 4. Asleep short-circuits after 1 write and does not query 0x14.
+        var q4 = new Queue<byte[]?>([asleep]);
+        var ex4 = new FakeExchange("x7-test-asleep", _ => q4.Count > 0 ? q4.Dequeue() : null);
+        var r4 = Xiberia.ReadDsMouse(ex4, shared: true, () => t);
+        check("XIBERIA Converse: asleep short-circuits immediately in 1 write without sending 0x14",
+            r4 == new BatteryRead(null, Asleep: true) && ex4.Writes.Count == 1);
+
+        // 5. Write failure aborts immediately without retrying.
+        bool threw = false;
+        var ex5 = new FakeExchange("x7-test-write-fail", _ => null, _ => throw new System.IO.IOException("gone"));
+        try { Xiberia.ReadDsMouse(ex5, shared: true, () => t); } catch (System.IO.IOException) { threw = true; }
+        check("XIBERIA Converse: write failure aborts immediately on first attempt",
+            threw && ex5.Writes.Count == 1);
+
+        // 6. Full timeout tries DsAttempts (5) times and returns null.
+        var ex6 = new FakeExchange("x7-test-timeout", _ => { t += Xiberia.DsAttemptTimeoutMs; return null; });
+        var r6 = Xiberia.ReadDsMouse(ex6, shared: true, () => t);
+        check("XIBERIA Converse: full timeout retries DsAttempts (5) times then returns null",
+            r6 is null && ex6.Writes.Count == Xiberia.DsAttempts);
     }
 
     private static void ItonEx02Collections(Action<string, bool> check)
@@ -139,6 +209,12 @@ static class XiberiaMouseTests
             BrandFamilies.Find(ex02Pro)!.Value.Family.DisplayName(ex02Pro) == "XIBERIA EX02 PRO"
             && BrandFamilies.Find(ex02Wired)!.Value.Family.DisplayName(ex02Wired) == "XIBERIA EX02"
             && BrandFamilies.Find(ex02Receiver)!.Value.Family.DisplayName(ex02Receiver) is null);
+
+        check("XIBERIA iton/EX02: accepts empty OutputIds when report 0xA0 is listed in InputIds (Undeclared), and still rejects other OutputIds",
+            BrandFamilies.Find(ex02Pro with { OutputIds = new HashSet<byte>(), InputIds = new HashSet<byte> { 0xA0 } }) is { Family.Brand: "XIBERIA mouse", Ways: var undeclaredWays }
+            && undeclaredWays.Select(w => w.Name).SequenceEqual(["xiberia.iton-battery", "xiberia.ex02-info"])
+            && undeclaredWays.All(w => w.Undeclared)
+            && BrandFamilies.Find(ex02Pro with { OutputIds = new HashSet<byte>(), InputIds = new HashSet<byte>() }) is { Ways.Count: 0 });
 
         check("XIBERIA iton/EX02: rejects short reports, other usages/pages, missing report 0xA0, and non-Xiberia vendors",
             BrandFamilies.Find(ex02Pro with { InputLength = 32 }) is null

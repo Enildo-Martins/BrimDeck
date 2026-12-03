@@ -12,9 +12,12 @@ namespace BrimDeck.Core;
 //   plus M7 on Compx's shared 0x3554:1111/1112; from hub.crociris.com and hub.xiberia.net, and Voltide's X7MouseProvider.cs,
 //   MIT, checked on a 36F9:AA20 receiver): usage page 0xFF0A usage 1, unnumbered 64-byte input and output reports (65 bytes
 //   with report id 0). Request 00 AA 12 00 00 (DeviceStatus); answer 00 55 12 <len> <result> <charging> <percent> <full>
-//   <mode|channel> <wirelessConnected>. Result 0xFF is an error; on a 2.4 GHz receiver (mode == 1) wirelessConnected != 1
-//   is the mouse asleep/disconnected. Shared receivers (AA20 X7 Receiver 8K, AA22 DS Receiver) also answer 00 AA 14 00 00
-//   (DongleStatus) with 00 55 14 <len>=5 00 <status> <vid LE> <pid LE> to identify the paired mouse model.
+//   <mode|channel> <wirelessConnected>. Result byte is ignored on 0x12 (invalid on unsolicited pushes per hub.xiberia.net,
+//   ignored by hub.crociris.com uE and Voltide); on a 2.4 GHz receiver (mode == 1) wirelessConnected == 0 is the mouse
+//   asleep/disconnected. Sent via Converse (flush once, up to 5 attempts × 350 ms without flushing between attempts so late
+//   2.4 GHz RF replies are caught, matching hub.xiberia.net and Voltide). Shared receivers (AA20 X7 Receiver 8K, AA22 DS
+//   Receiver) also answer 00 AA 14 00 00 (DongleStatus) with 00 55 14 <len>=5 00 <status> <vid LE> <pid LE> to identify
+//   the paired mouse model.
 // - Mice on the iton-mouse-hid / legacy-ex02 protocol (EX02, EX02 PRO on 0x36F9; from hub.crociris.com and hub.xiberia.net,
 //   not measured on hardware): usage page 0xFFA0 usage 2, reports 0xA0 out / 0xA1 in (>= 33 bytes). Output A0 02 25
 //   (GetDeviceInfo battery) answered as flat A1 02 25 <percent> or length-prefixed TLV A1 02 FF [02 <tag> <len> <val>...]
@@ -36,14 +39,19 @@ public static class Xiberia
     public static bool TakesDsMouse(HidShape s) => (s.Vendor == Vendor || s.Vendor == CompxVendor && s.Product is M7Cable or M7Receiver)
         && MouseShapes.Collection(s, 0xFF0A, 0x01) && s.InputLength >= 65 && s.OutputLength >= 65;
 
+    public const int DsAttempts = 5, DsAttemptTimeoutMs = 350, DsIdentifyTimeoutMs = 350;
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string? Name, int Tries)> PairedModels =
+        new(StringComparer.OrdinalIgnoreCase);
+
     public static byte[] DsRequest() => BrandFamilies.Frame(65, 0x00, 0xAA, 0x12, 0x00, 0x00);
 
     public static BatteryRead? DsBattery(byte[] r)
     {
         if (r.Length < 7 || r[0] != 0x00 || r[1] != 0x55 || r[2] != 0x12) return null;
         int len = r[3];
-        if (len > r.Length - 5 || len == 1 || r[4] == 0xFF) return null;
-        if (len >= 5 && r.Length >= 10 && (r[8] & 0x0F) == 1 && r[9] != 1) return new(null, Asleep: true);
+        if (len == 1) return null;
+        if (len >= 5 && len <= r.Length - 5 && r.Length >= 10 && (r[8] & 0x0F) == 1 && r[9] == 0) return new(null, Asleep: true);
         bool charging = r[5] == 1;
         bool full = (len == 0 || len >= 3) && r.Length >= 8 && r[7] == 1;
         int level = r[6];
@@ -60,6 +68,50 @@ public static class Xiberia
         int vendor = r[6] | (r[7] << 8), product = r[8] | (r[9] << 8);
         if (vendor is 0 or 0xFFFF || product is 0 or 0xFFFF) return "";
         return MouseModel(vendor, product) ?? "";
+    }
+
+    // Converse exchange for ds-mouse-hid: HidBatteries flushes once before entry; retries up to DsAttempts without flushing
+    // between attempts so a late 2.4 GHz RF reply from an earlier send is still caught. On shared receivers, queries 0x14
+    // DongleStatus once a live percentage arrives (cached per collection key, up to BrandWay.IdentifyTries).
+    public static BatteryRead? ReadDsMouse(IHidExchange exchange, bool shared = false, Func<long>? clock = null)
+    {
+        clock ??= () => Environment.TickCount64;
+        var request = DsRequest();
+        BatteryRead? read = null;
+        for (int attempt = 0; attempt < DsAttempts && read is null; attempt++)
+        {
+            exchange.Write(request);
+            long deadline = clock() + DsAttemptTimeoutMs;
+            while (read is null)
+            {
+                long left = deadline - clock();
+                if (left <= 0) break;
+                if (exchange.Read((int)left) is not { } reply) break;
+                read = DsBattery(reply);
+            }
+        }
+        if (read is not { } got || !shared || got.Percent is null) return read;
+        var known = PairedModels.GetValueOrDefault(exchange.Key);
+        if (known.Name is null && known.Tries < BrandWay.IdentifyTries)
+        {
+            string? name = null;
+            try
+            {
+                exchange.Write(DsDongleStatusRequest());
+                long deadline = clock() + DsIdentifyTimeoutMs;
+                while (name is null)
+                {
+                    long left = deadline - clock();
+                    if (left <= 0) break;
+                    if (exchange.Read((int)left) is not { } reply) break;
+                    name = DsPairedModel(reply);
+                }
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or TimeoutException or System.IO.IOException) { }
+            known = (name, known.Tries + 1);
+            PairedModels[exchange.Key] = known;
+        }
+        return known.Name is { Length: > 0 } model ? got with { Model = model } : got;
     }
 
     public static string? MouseModel(int vendor, int product) => (vendor, product) switch
@@ -132,18 +184,18 @@ public static class Xiberia
             bool shared = s.Vendor == Vendor && s.Product is X7Receiver8K or DsReceiver;
             return
             [
-                new BrandWay("xiberia.ds-mouse", WayTransport.Output, DsRequest(), DsBattery)
+                new BrandWay("xiberia.ds-mouse", WayTransport.Converse, DsRequest(), DsBattery)
                 {
-                    TimeoutMs = 500,
-                    Identify = shared ? DsDongleStatusRequest() : null,
-                    Identity = shared ? DsPairedModel : null,
+                    Attempts = 1,
+                    Undeclared = true,
+                    Converse = exchange => ReadDsMouse(exchange, shared),
                 }
             ];
         }
         return
         [
-            new BrandWay("xiberia.iton-battery", WayTransport.Output, ItonBatteryRequest(), ItonBattery) { TimeoutMs = 800 },
-            new BrandWay("xiberia.ex02-info", WayTransport.Output, Ex02InfoRequest(), Ex02InfoBattery) { TimeoutMs = 800 },
+            new BrandWay("xiberia.iton-battery", WayTransport.Output, ItonBatteryRequest(), ItonBattery) { TimeoutMs = 800, Undeclared = true },
+            new BrandWay("xiberia.ex02-info", WayTransport.Output, Ex02InfoRequest(), Ex02InfoBattery) { TimeoutMs = 800, Undeclared = true },
         ];
     }
 

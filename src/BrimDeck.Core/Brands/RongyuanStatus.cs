@@ -90,12 +90,21 @@ public static class RongyuanStatus
             { Before = [Request(false)], GapMs = 30, FeatureLength = 65 }],
         _ => []
     };
-    // The F7 read, unless the receiver's own read replaces it (5007).
-    private static IEnumerable<BrandWay> StatusWay(string prefix, bool checksum, HidShape shape) => (shape.Vendor, shape.Product) == (0x3151, 0x5007) ? []
-        : VgnRyMs.Contains((shape.Vendor, shape.Product)) ? shape.Product != 0x1A04 && shape.Interface != 1 ? []
-            : [new BrandWay(prefix + ".status", WayTransport.Feature, Request(checksum), VgnRyMsBattery) { GapMs = VgnRyMsGapMs, FeatureLength = 65, Attempts = 1 }]
-        : [new BrandWay(prefix + ".status", WayTransport.Feature, Request(checksum),
-            MouseReceivers.Contains((shape.Vendor, shape.Product)) ? MouseBattery : Battery) { GapMs = 100, FeatureLength = 65 }];
+    // The F7 read, unless the receiver's own read replaces it (5007). Where checksumFallback is set on a bare-F7 family, a
+    // Bit7-checksummed F7 (00 F7 ... 08) follows as a fallback for gen2/yc3121 receivers (such as 3151:4017 MK870 PRO,
+    // 3151:5006 X820 Ultra and 38A9:0002) whose firmware checks byte 8 and ignores bare F7.
+    private static IEnumerable<BrandWay> StatusWay(string prefix, bool checksum, bool checksumFallback, HidShape shape)
+    {
+        if ((shape.Vendor, shape.Product) == (0x3151, 0x5007)) return [];
+        if (VgnRyMs.Contains((shape.Vendor, shape.Product)))
+            return shape.Product != 0x1A04 && shape.Interface != 1 ? []
+                : [new BrandWay(prefix + ".status", WayTransport.Feature, Request(checksum), VgnRyMsBattery) { GapMs = VgnRyMsGapMs, FeatureLength = 65, Attempts = 1 }];
+        Func<byte[], BatteryRead?> parse = MouseReceivers.Contains((shape.Vendor, shape.Product)) ? MouseBattery : Battery;
+        var primary = new BrandWay(prefix + ".status", WayTransport.Feature, Request(checksum), parse) { GapMs = 100, FeatureLength = 65 };
+        return !checksum && checksumFallback
+            ? [primary, new BrandWay(prefix + ".status-sum", WayTransport.Feature, Request(true), parse) { GapMs = 100, FeatureLength = 65 }]
+            : [primary];
+    }
 
     // The receivers of mice (VGN's Dragonfly receivers in VGN HUB's table; MonsGeek's mouse receivers), listed as mice when
     // their product string does not say.
@@ -107,9 +116,9 @@ public static class RongyuanStatus
         [(0x391D, 0x1004), (0x391D, 0x1A04), (0x391D, 0x1A08), (0x391D, 0x1A0E), (0x391D, 0x1A13), (0x391D, 0x1A25), (0x391D, 0x1A2B), (0x391D, 0x1A41),
          (0x3151, 0x5007), (0x3151, 0x5020), (0x3151, 0x504B), (0x374A, 0xA329)];
 
-    private static BrandFamily Family(string brand, string prefix, bool checksum, params (int Vendor, int Product, string Name)[] models)
+    private static BrandFamily Family(string brand, string prefix, bool checksum, bool checksumFallback, params (int Vendor, int Product, string Name)[] models)
         => new(brand, shape => Collection(shape) && models.Any(model => model.Vendor == shape.Vendor && model.Product == shape.Product),
-            shape => [.. StatusWay(prefix, checksum, shape), .. Extra(prefix, shape)])
+            shape => [.. StatusWay(prefix, checksum, checksumFallback, shape), .. Extra(prefix, shape)])
         {
             Kind = shape => MouseReceivers.Contains((shape.Vendor, shape.Product)) ? DeviceKind.Mouse : DeviceKind.Keyboard, Prefix = prefix,
             DisplayName = shape => !string.IsNullOrWhiteSpace(shape.Name) ? null : models.FirstOrDefault(model => model.Vendor == shape.Vendor && model.Product == shape.Product).Name,
@@ -136,14 +145,14 @@ public static class RongyuanStatus
 
     public static IEnumerable<BrandFamily> Families =>
     [
-        Family("AJAZZ", "ajazz", true, (0x3151, 0x4011, "AJAZZ AK870")),
-        Family("CAROTMAS", "carotmas", true, (0x3151, 0x502B, "CAROTMAS Mars68")),
-        Family("FL·ESPORTS", "flesports", false, (FlEsportsVendor, FlEsportsReceiver, "FL·ESPORTS 2.4G receiver")),
-        Family("MonsGeek", "monsgeek", false, (0x3151, 0x5026, "MonsGeek FUN60 Pro"), (0x3151, 0x5038, "MonsGeek M2 V5 HE")),
-        Family("VGN", "vgn", true, (0x391D, 0x2A05, "VGN Neon75 Air"), (0x391D, 0x2A07, "VGN Neon75 Turbo"), (0x3151, 0x5055, "VGN Neon75 Extreme"),
+        Family("AJAZZ", "ajazz", true, false, (0x3151, 0x4011, "AJAZZ AK870")),
+        Family("CAROTMAS", "carotmas", true, false, (0x3151, 0x502B, "CAROTMAS Mars68")),
+        Family("FL·ESPORTS", "flesports", false, true, (FlEsportsVendor, FlEsportsReceiver, "FL·ESPORTS 2.4G receiver")),
+        Family("MonsGeek", "monsgeek", false, false, (0x3151, 0x5026, "MonsGeek FUN60 Pro"), (0x3151, 0x5038, "MonsGeek M2 V5 HE")),
+        Family("VGN", "vgn", true, false, (0x391D, 0x2A05, "VGN Neon75 Air"), (0x391D, 0x2A07, "VGN Neon75 Turbo"), (0x3151, 0x5055, "VGN Neon75 Extreme"),
             (0x391D, 0x1A04, "VGN Dragonfly3 Pro Max"), (0x391D, 0x1004, "VGN Dragonfly3 Pro Max"), (0x391D, 0x1A08, "VGN Dragonfly Y2 V2 Pro Max"),
             (0x391D, 0x1A13, "VGN Dragonfly F1 V2 Pro Max"), (0x391D, 0x1A25, "VGN Dragonfly 3 Ultra"), (0x391D, 0x1A2B, "VGN Dragonfly F1 V5 Ultra"),
             (0x391D, 0x1A41, "VGN Dragonfly F2 V2 Ultra")),
-        Family("Rongyuan receiver", "rongyuan", false, Shared),
+        Family("Rongyuan receiver", "rongyuan", false, true, Shared),
     ];
 }
