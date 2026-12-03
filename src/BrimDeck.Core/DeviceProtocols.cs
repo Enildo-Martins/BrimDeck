@@ -581,18 +581,29 @@ public static class Dongles
 
     // Nordic's own receivers (VID 0x1915, usage page 0xFFA0, feature 0x05, 32 bytes): 05 15 00 00 01, then the reply read back
     // ~90 ms later: the percentage at 9, charging at 10, full at 11, the mouse online at 12. 0x1915 is the chip maker's id, which
-    // unrelated products also carry (the HP Prime wireless kit, Crazyradio), so only the Ninjutso Sora V2's receiver and cable
-    // (NinjutsoProducts, from Fan4Metal's mouse_tray, facts only) are sent to. Offline, or 0 %, is the mouse asleep. The Sora V2
-    // on AE8A (verified upstream) and the Sora V2 8K on AE8C (not measured) take the same 32-byte read: MouseDock's profiles (MIT).
+    // unrelated products also carry (the HP Prime wireless kit, Crazyradio), so only the Ninjutso Sora V2 / V2 8K receivers and
+    // cables (NinjutsoProducts, from NinjaForce's web driver and Fan4Metal's mouse_tray, facts only) and the Sprime PM1 receivers
+    // and cables (SprimeProducts, from HaloBattery's providers/ninjutso_sprime.py, MIT) are sent to. Through a receiver, offline
+    // or 0 % (unless full) is the mouse asleep; on a USB cable, byte 12 is 0 while connected and the mouse is on USB power
+    // (charging unless full, and 0 % with charging or full means 100 %; an all-zero echoed request is rejected).
     public const int NordicVendor = 0x1915;
-    public static readonly int[] NinjutsoProducts = [0xAE1C, 0xAE11, 0xAE8A, 0xAE8C];
+    public static readonly int[] NinjutsoProducts = [0xAE1C, 0xAE11, 0xAE12, 0xAE13, 0xAE14, 0xAE15, 0xAE16, 0xAE8A, 0xAE8C];
+    public static readonly int[] SprimeProducts = [0xAC1C, 0xAD8C, 0xAC11, 0xAC12, 0xAC13];
+    public static bool IsSprime(int product) => SprimeProducts.Contains(product);
+    public static bool IsNordic(int product) => NinjutsoProducts.Contains(product) || SprimeProducts.Contains(product);
+    public static bool IsNordicCable(int product) => product is 0xAE11 or 0xAE12 or 0xAE13 or 0xAE14 or 0xAE15 or 0xAE16 or 0xAC11 or 0xAC12 or 0xAC13;
     public static byte[] NordicRequest(int length) { var frame = new byte[Math.Max(5, length)]; frame[0] = 0x05; frame[1] = 0x15; frame[4] = 0x01; return frame; }
-    public static BatteryRead? NordicBattery(byte[] reply)
+    public static BatteryRead? NordicBattery(byte[] reply, bool cable = false)
     {
         if (reply.Length < 13 || reply[0] != 0x05 || reply[9] > 100) return null;
-        if (reply[12] == 0 || reply[9] == 0) return new(null, Asleep: true);
         bool full = reply[11] != 0;
-        return new(full ? 100 : reply[9], reply[10] != 0 && !full);
+        if (!cable && reply[12] == 0) return new(null, Asleep: true);
+        if (reply[9] == 0 && !full)
+        {
+            if (!cable) return new(null, Asleep: true);
+            return reply[10] != 0 ? new(100, true) : null;
+        }
+        return new(full ? 100 : reply[9], (reply[10] != 0 || cable) && !full);
     }
 
     // The Sora V2 on AE1C whose collection is the legacy one (0xFFA0 / usage 1, its product string exactly "Ninjutso Sora V2",
@@ -1397,7 +1408,13 @@ public static class Dongles
         void Pair(int vendor, int receiver, int cable) => twins.Add((Devices.Hardware(vendor, receiver), Devices.Hardware(vendor, cable)));
         foreach (var cable in F83Models.Where(model => model.Receiver >= 0)) Pair(cable.Vendor, cable.Receiver, cable.Product);
         Pair(0x2023, 0xF013, 0xF019); Pair(0x2023, 0xF015, 0xF019);
-        Pair(NordicVendor, 0xAE1C, 0xAE11);
+        foreach (int receiver in new[] { 0xAE1C, 0xAE8A, 0xAE8C })
+            foreach (int cable in new[] { 0xAE11, 0xAE12, 0xAE13, 0xAE14, 0xAE15, 0xAE16 })
+                Pair(NordicVendor, receiver, cable);
+        foreach (int receiver in new[] { 0xAC1C, 0xAD8C })
+            foreach (int cable in new[] { 0xAC11, 0xAC12, 0xAC13 })
+                Pair(NordicVendor, receiver, cable);
+        foreach (var (receiver, cable) in NinjutsoMice.Pairs) Pair(NinjutsoMice.Vendor, receiver, cable);
         foreach (var cable in CompxSplit.Where(model => model.Receiver >= 0)) Pair(cable.Vendor, cable.Receiver, cable.Product);
         Pair(0x1E71, 0x2101, 0x2129);
         // myfinder-device-battery (AGPL; facts only): its users' diagnostics show both entries of these mice while they charge,
@@ -1723,7 +1740,7 @@ public static class Dongles
                     || N87Ids.Contains((vendor, product)) && outputLength >= 64 && outputIds?.Contains(0xF0) == true)
                 ? Protocol.Gmouse : null;
         if (CompxSplitFind(vendor, product) is not null) return CompxSplitCommand(usagePage, usage, featureLength) ? Protocol.CompxSplit : null;
-        if (vendor == NordicVendor && NinjutsoProducts.Contains(product)) return usagePage == 0xFFA0 && featureLength >= 32 ? Protocol.Nordic : null;
+        if (vendor == NordicVendor && IsNordic(product)) return usagePage == 0xFFA0 && featureLength >= 32 ? Protocol.Nordic : null;
         // MCHOSE: on 0x5253 the 7 series' exchange on its configuration collection; on 0x3837 whichever of the brand's reads
         // the collection's shape takes (MchoseReads).
         if (vendor == MchoseRealtek) return usagePage == 0xFF01 && featureLength >= 21 ? Protocol.MchoseRealtek : null;

@@ -1564,8 +1564,13 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
     }
 
     private static IEnumerable<DeviceBattery> Nordic(HidInfo info, HashSet<string> claimed)
-        => Dongles.NinjutsoLegacy(info.Product, info.ProductName, info.Usage, info.FeatureLength, info.FeatureSizes) ? NinjutsoLegacy(info, claimed)
-        : Feature(info, claimed, "nordic", "Ninjutso Sora V2", Dongles.NordicRequest(32), 90, Dongles.NordicBattery);
+    {
+        if (Dongles.NinjutsoLegacy(info.Product, info.ProductName, info.Usage, info.FeatureLength, info.FeatureSizes)) return NinjutsoLegacy(info, claimed);
+        bool cable = Dongles.IsNordicCable(info.Product);
+        bool sprime = Dongles.IsSprime(info.Product);
+        return Feature(info, claimed, sprime ? "sprime" : "nordic", sprime ? "Sprime PM1" : "Ninjutso Sora V2",
+            Dongles.NordicRequest(32), 90, reply => Dongles.NordicBattery(reply, cable));
+    }
     // The Sora V2's legacy settings read (Dongles.NinjutsoLegacy): the profile from report 5, asked a second time only when a
     // well-formed reply names none, then that profile's settings from report 4. A failed request is not repeated.
     private static IEnumerable<DeviceBattery> NinjutsoLegacy(HidInfo info, HashSet<string> claimed)

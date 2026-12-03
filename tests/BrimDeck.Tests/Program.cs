@@ -173,6 +173,7 @@ try
     BrandsZhuaudioGravaStarTests.Run(Check);
     OfficialDriverTests.Run(Check);
     XiberiaMouseTests.Run(Check);
+    NinjutsoTests.Run(Check);
     NuPhyProtocolTests.Run(Check);
     PowerTests.Run(Check);
     DevicesPageTests.Run(Check);
