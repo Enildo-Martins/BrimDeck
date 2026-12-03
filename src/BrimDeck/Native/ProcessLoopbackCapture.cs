@@ -25,8 +25,11 @@ internal sealed class ProcessLoopbackCapture : IDisposable
     public EqualizerSignal Signal { get; } = new(Format.SampleRate);
     public uint ProcessId { get; }
     public double StartedAt { get; } = AudioLevelMeter.Now;
+    // When a sample last stood above silence (AudioLevelMeter.Now); read on the UI thread too (Heard).
     private double _lastSound = double.NegativeInfinity;
     public double LastSound => Volatile.Read(ref _lastSound);
+    // Whether anything has been heard since the capture started; until then the session peaks drive the bars (AudioLevelMeter).
+    public bool Heard => LastSound > double.NegativeInfinity;
 
     private ProcessLoopbackCapture(uint processId, AudioClient client)
     {
