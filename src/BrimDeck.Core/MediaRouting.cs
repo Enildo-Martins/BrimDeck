@@ -123,6 +123,9 @@ public static class MediaRouting
     // span (to 0.28 seconds within seven seconds, measured), and the position is taken from its middle; taking each report
     // as it came would leave the position up to a second behind and move the progress bar back and forth. A report outside
     // the span is a seek or a new start, and begins a new span.
+    // Small OS/SMTC timestamp jitter allowed around an already narrowed whole-second window so a single 20-100 ms late or
+    // early stamp widens the bound gently instead of discarding the window and jumping lyrics by ~0.5 s. Real seeks still reset.
+    public static readonly TimeSpan WholeSecondJitter = TimeSpan.FromMilliseconds(150);
     public sealed record WholeSecondStart(MediaTrack Song, DateTimeOffset Earliest, DateTimeOffset Latest);
     public static (MediaTrack Track, WholeSecondStart? Start) FromWholeSeconds(WholeSecondStart? known, MediaTrack read)
     {
@@ -130,13 +133,60 @@ public static class MediaRouting
         if (read is not { State: MediaState.Playing, HasTimeline: true, Rate: 1 } || reported.Ticks % TimeSpan.TicksPerSecond != 0) return (read, null);
         var latest = read.PositionAt - reported;
         var earliest = latest - TimeSpan.FromSeconds(1);
-        if (known is not null && known.Song.Duration == read.Duration && SameSong(known.Song, read) && known.Earliest < latest && earliest < known.Latest)
+        if (known is not null && known.Song.Duration == read.Duration && SameSong(known.Song, read))
         {
-            if (known.Earliest > earliest) earliest = known.Earliest;
-            if (known.Latest < latest) latest = known.Latest;
+            if (known.Earliest < latest && earliest < known.Latest)
+            {
+                if (known.Earliest > earliest) earliest = known.Earliest;
+                if (known.Latest < latest) latest = known.Latest;
+            }
+            else if (latest <= known.Earliest && known.Earliest - latest <= WholeSecondJitter)
+            {
+                earliest = latest;
+                latest = known.Latest - earliest > TimeSpan.FromSeconds(1) ? earliest + TimeSpan.FromSeconds(1) : known.Latest;
+            }
+            else if (earliest >= known.Latest && earliest - known.Latest <= WholeSecondJitter)
+            {
+                latest = earliest;
+                earliest = latest - known.Earliest > TimeSpan.FromSeconds(1) ? latest - TimeSpan.FromSeconds(1) : known.Earliest;
+            }
         }
         var middle = earliest + (latest - earliest) / 2;
         return (read with { ReportedPosition = read.Start + (read.PositionAt - middle) }, new(read, earliest, latest));
+    }
+
+    public readonly record struct AudioSessionCandidate(uint ProcessId, string ProcessName, bool Active);
+    public enum AudioCaptureAction { Keep, Reenumerate, FallbackToPeak }
+    // Session peak threshold above which a silent process loopback capture is treated as DRM/protected or uncaptured audio.
+    public const float ActiveSessionPeak = 0.005f;
+
+    // Picks the session process to loopback-capture: prefers an active process matching the player's known audio process
+    // (e.g. Apple Music's AMPLibraryAgent over AppleMusic UI), then any active session, then an inactive match, then first.
+    public static uint? PickAudioSession(IReadOnlyList<AudioSessionCandidate> sessions, string preferredProcess)
+    {
+        if (sessions.Count == 0) return null;
+        int Rank(AudioSessionCandidate s)
+        {
+            bool match = preferredProcess.Length > 0 && string.Equals(s.ProcessName, preferredProcess, StringComparison.OrdinalIgnoreCase);
+            return (s.Active ? 2 : 0) + (match ? 1 : 0);
+        }
+        var best = sessions[0];
+        int bestRank = Rank(best);
+        for (int i = 1; i < sessions.Count; i++)
+        {
+            int r = Rank(sessions[i]);
+            if (r > bestRank) { best = sessions[i]; bestRank = r; }
+        }
+        return best.ProcessId;
+    }
+
+    // Decides how to recover when ProcessLoopbackCapture delivers only silence: if all matched sessions are genuinely silent
+    // (peak at or below ActiveSessionPeak), stay put without flapping; otherwise re-enumerate when another matched PID is
+    // active, or fall back to reading session peak meters (e.g. protected/DRM audio where process loopback returns zeros).
+    public static AudioCaptureAction EvaluateSilentCapture(double silentSeconds, bool hasActiveOtherPid, float maxSessionPeak)
+    {
+        if (silentSeconds < 1.5 || float.IsNaN(maxSessionPeak) || maxSessionPeak <= ActiveSessionPeak) return AudioCaptureAction.Keep;
+        return hasActiveOtherPid ? AudioCaptureAction.Reenumerate : AudioCaptureAction.FallbackToPeak;
     }
 
     // Apple Music reports a pause right after its position is changed and plays on half a second later (measured: Paused
