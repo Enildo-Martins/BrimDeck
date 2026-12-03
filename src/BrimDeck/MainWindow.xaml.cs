@@ -17,6 +17,7 @@ namespace BrimDeck;
 
 public partial class MainWindow : Window
 {
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new TitledWindowPeer(this);
     private readonly App _app;
     // Hover timing runs on PromptTimer rather than DispatcherTimer; see PromptTimer for why.
     private readonly PromptTimer _hover, _leave, _pointerTrack, _pageSwitchHold;

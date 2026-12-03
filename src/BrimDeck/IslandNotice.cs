@@ -46,6 +46,7 @@ namespace BrimDeck;
 // takes to run a frame, drawn or not: it evaluates every frame on this thread, whatever the graphics card does afterwards.
 internal sealed partial class IslandNotice : Window
 {
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new TitledWindowPeer(this);
     private static readonly Color LineFlash = Color.FromRgb(0xF5, 0xF5, 0xF7), GlowColor = Color.FromRgb(0xF0, 0xF3, 0xF8);
     // The backlight's own color (white), as the settings show it for level 3.
     internal static Color DefaultLight => GlowColor;
