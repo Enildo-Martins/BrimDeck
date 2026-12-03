@@ -2551,6 +2551,20 @@ public static class AppleAdvert
             && product.StartsWith(plain, StringComparison.OrdinalIgnoreCase) ? product : name;
     }
 
+    // Whether a connected Bluetooth device is AirPods or Beats, whose advertisement is read for it: by its name, or, for one the
+    // user renamed ("My earbuds - Find My"), by Apple's company id (0x004C) in its Bluetooth node's vendor id together with an
+    // earbuds or headphones kind, so that Apple's trackpad, keyboard or a phone is never taken for it.
+    public static bool Owns(DeviceBattery device) => device.Address is not null && (Family(device.Name) is not null
+        || device.Kind is DeviceKind.Earbuds or DeviceKind.Headphones && device.Hardware is { } hardware && hardware.StartsWith($"{Company:X4}:", StringComparison.Ordinal));
+
+    // The family a name tells, "AirPods" or "Beats" ("Powerbeats Pro" is Beats); null for a name that tells neither.
+    public static string? Family(string name) => name.Contains("AirPods", StringComparison.OrdinalIgnoreCase) ? "AirPods"
+        : name.Contains("Beats", StringComparison.OrdinalIgnoreCase) ? "Beats" : null;
+
+    // Whether an advertisement of this model (Model) is the device's: a known model's family must be the one the device's name
+    // tells. A model not in the table, or a name that tells no family (renamed), takes it.
+    public static bool Fits(string? model, string name) => model is null || Family(name) is not { } family || Family(model) == family;
+
     private static bool IsProximity(byte[] data) => data.Length >= 8 && data[0] == 0x07 && data[1] == 0x19;
     private static int? Level(int nibble) => nibble <= 10 ? nibble * 10 : null;
     // One piece, without buds or a case of its own: AirPods Max, Beats Solo, Solo Pro, Studio, Studio Pro and Flex, BeatsX, Powerbeats 3.
