@@ -331,9 +331,10 @@ internal sealed class MusicMarquee : FrameworkElement
     // text changes or Replay is called; Rested starts it there. Without (the open page's lyric), it scrolls for as long as it may.
     public bool Laps { get; init; }
     public bool Rested { get => _rested; init => _rested = value; }
-    // Where the text's baseline lies below the element's top, on a whole device pixel: the collapsed row's title stands on the
-    // row's baseline (CompactLine), level with the figures beside it. Without one the line box is centred in the height.
-    public double? Baseline { get; init; }
+    // Where the middle of the text lies below the element's top: the collapsed row's title is centred on the row's midline
+    // (CompactLine), each piece by its own ink (CompactText), as the figures beside it are. Without one the line box is centred in
+    // the height.
+    public double? Middle { get; init; }
     // Raised once the laps are done, so the window can keep the text resting when the row is built again.
     public event Action? Finished;
     // Raised when the glide's clock starts and when it lets go: while it runs, WPF draws a frame every refresh anyway.
@@ -489,8 +490,6 @@ internal sealed class MusicMarquee : FrameworkElement
     private const double SoftEdge = .35;
     // The left edge of each character of Text as the line is laid out, and the line's end (Edges).
     private double[]? _edges;
-    // The share of the line's color the words still to come are drawn in.
-    private const double FadedShare = .35;
     // The sweep's edge (SweepBrush): a gradient from the line's color to the faded color, one SoftEdge wide, that pads both ways,
     // so it lights everything behind it and fades everything ahead. It is drawn on the characters from the first one the edge
     // touches to the line's end, and moved along the line by _sweepShift. Moving a brush the drawing already holds is passed
@@ -498,7 +497,7 @@ internal sealed class MusicMarquee : FrameworkElement
     // changes, and only over a fading surface (InkFade), whose lit part keeps the ink brush with its fading ends.
     private LinearGradientBrush? _sweepBrush;
     private readonly TranslateTransform _sweepShift = new();
-    private Color? _sweepColor;
+    private Color? _sweepColor, _sweepFaded;
     private double _sweepSoft = double.NaN;
     // Where the line starts in the drawing and the first character drawn with the sweep's brush, as the last draw left them.
     private double _drawnOrigin, _drawnScale = 1;
@@ -614,6 +613,18 @@ internal sealed class MusicMarquee : FrameworkElement
         _drawnOrigin = origin; _drawnFirst = first; _drawnScale = VisualTreeHelper.GetDpi(this).PixelsPerDip;
         PlaceSweep(from);
     }
+    // The colors ApplyKaraoke gave the line, for the collapsed row, which lays the line out in pieces of its own (CompactText):
+    // the characters before the first the sweep's edge touches in the line's own color, the rest in the sweep's brush. None
+    // without words.
+    private List<(int Start, int Length, Brush Brush)>? KaraokeRuns()
+    {
+        if (!_faded || _drawnFirst < 0) return null;
+        int total = Text.Length;
+        var runs = new List<(int, int, Brush)>(2);
+        if (_drawnFirst > 0) runs.Add((0, Math.Min(_drawnFirst, total), _ink ?? Foreground));
+        if (_drawnFirst < total) runs.Add((_drawnFirst, total - _drawnFirst, SweepBrush));
+        return runs;
+    }
     // The left edge of each character of Text in the laid-out line (and the line's end last), from the start of the line. A
     // surrogate pair's halves split its width, as the sweep counts them as two characters. Kept until the text is laid out again.
     private double[] Edges(FormattedText text)
@@ -639,25 +650,25 @@ internal sealed class MusicMarquee : FrameworkElement
     // foreground's otherwise.
     private Color InkColor => (_ink as SolidColorBrush)?.Color ?? (Foreground as SolidColorBrush)?.Color ?? Colors.White;
     // The sweep's edge, one SoftEdge wide from where _sweepShift puts it: the line's color before it, the faded color after it.
-    // It is left unfrozen, so moving it reaches the drawing that holds it; made again for another color or font size.
+    // It is left unfrozen, so moving it reaches the drawing that holds it; made again for another color, faded color or font size.
     private Brush SweepBrush
     {
         get
         {
-            Color color = InkColor;
+            Color color = InkColor, faded = FadedColor(color);
             double soft = SweepSoft;
-            if (_sweepBrush is not null && _sweepColor == color && _sweepSoft == soft) return _sweepBrush;
-            _sweepBrush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B), 1) },
+            if (_sweepBrush is not null && _sweepColor == color && _sweepFaded == faded && _sweepSoft == soft) return _sweepBrush;
+            _sweepBrush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(faded, 1) },
                 new Point(0, 0), new Point(soft, 0)) { MappingMode = BrushMappingMode.Absolute, Transform = _sweepShift };
-            _sweepColor = color; _sweepSoft = soft;
+            _sweepColor = color; _sweepFaded = faded; _sweepSoft = soft;
             return _sweepBrush;
         }
     }
     // The wrapped line's sweep (ApplyKaraoke with Wrap): an edge over the character being sung, and the faded color after it.
     private Brush SweepEdge(double from, double to)
     {
-        var color = InkColor;
-        var brush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B), 1) },
+        Color color = InkColor, faded = FadedColor(color);
+        var brush = new LinearGradientBrush(new GradientStopCollection { new(color, 0), new(faded, 1) },
             new Point(from, 0), new Point(to, 0)) { MappingMode = BrushMappingMode.Absolute };
         brush.Freeze();
         return brush;
@@ -668,12 +679,18 @@ internal sealed class MusicMarquee : FrameworkElement
     {
         get
         {
-            Color color = InkColor;
+            Color color = FadedColor(InkColor);
             if (_karaokeColor == color && _karaokeFaded is not null) return _karaokeFaded;
-            var faded = new SolidColorBrush(Color.FromArgb((byte)(255 * FadedShare), color.R, color.G, color.B)); faded.Freeze();
+            var faded = new SolidColorBrush(color); faded.Freeze();
             _karaokeFaded = faded; _karaokeColor = color;
             return faded;
         }
+    }
+    // The color the words still to come are drawn in (KaraokeColors.Faded).
+    private Color FadedColor(Color color)
+    {
+        var faded = KaraokeColors.Faded(new ThemeColor(color.A, color.R, color.G, color.B), Look.HighContrast, Look.Current["textTertiary"]);
+        return Color.FromArgb(faded.A, faded.R, faded.G, faded.B);
     }
     private FormattedText Formatted
     {
@@ -889,10 +906,13 @@ internal sealed class MusicMarquee : FrameworkElement
         ApplyKaraoke(text, x);
         // Wrapped lyrics are as tall as their rows (MeasureWrapHeight), so the next line sits tight underneath; a single row is
         // shorter than the line it stands in and is centred in it, as the lines around it are, so it keeps the same gap above
-        // and below. Other marquees stay vertically centred, or on the row's baseline when one is given.
-        double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2))
-            : (Baseline ?? Snap((size.Height - text.Height) / 2 + text.Baseline)) - text.Baseline;
-        dc.DrawText(text, new Point(x, y));
+        // and below. Other marquees stay vertically centred, or on the row's midline when one is given.
+        if (Middle is { } middle && !Wrap && Tail.Length == 0) CompactText.Draw(dc, this, Text, _typeface, FontSize, _ink ?? Foreground, x, middle, scale, KaraokeRuns());
+        else
+        {
+            double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2)) : Snap((size.Height - text.Height) / 2 + text.Baseline) - text.Baseline;
+            dc.DrawText(text, new Point(x, y));
+        }
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));
         UpdateAnimation();
