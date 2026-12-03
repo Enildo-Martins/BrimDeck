@@ -1661,7 +1661,7 @@ public partial class MainWindow
         if (holdHeight > 0 && batches.Pending) list.MinHeight = holdHeight;
         if (listed.Count == 0)
         {
-            var none = UI.Fixed(searching ? NothingFound(family, label) : _noticeUnread ? Loc.T("没有未读的通知", "No unread notices") : NothingListed(family), 12, 18, UI.Tertiary);
+            var none = UI.Fixed(searching ? NothingFound(family, label) : _noticeUnread ? (family == NoticeFamily.Agents ? Loc.T("没有未读的会话", "No unread sessions") : Loc.T("没有未读的通知", "No unread notices")) : NothingListed(family), 12, 18, UI.Tertiary);
             none.TextTrimming = TextTrimming.CharacterEllipsis;
             none.Margin = new Thickness(8, 6, 0, 0); list.Children.Add(none);
             // Nothing in one family: the same words looked for in every notice, the query kept.

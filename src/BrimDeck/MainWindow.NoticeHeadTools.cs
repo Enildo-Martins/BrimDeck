@@ -23,7 +23,7 @@ public partial class MainWindow
     private StackPanel HeadTools(NoticeCenter center, bool sessionsHead)
     {
         var tools = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (!sessionsHead) tools.Children.Add(UnreadToggle());
+        tools.Children.Add(UnreadToggle());
         tools.Children.Add(AllReadButton(center, sessionsHead));
         tools.Children.Add(HeadMoreButton(center, sessionsHead));
         return tools;
@@ -109,7 +109,7 @@ public partial class MainWindow
         void Refresh()
         {
             int count = PageScope(center).Unread;
-            string name = count == 0 ? Loc.T("没有未读的通知", "No unread notices")
+            string name = count == 0 ? (sessions ? Loc.T("没有未读的会话", "No unread sessions") : Loc.T("没有未读的通知", "No unread notices"))
                 : sessions ? Loc.T($"全部标为已读（{count} 个）", $"Mark all as read ({count})") : Loc.T($"全部标为已读（{count} 条）", $"Mark all as read ({count})");
             button.IsEnabled = count > 0;
             button.Opacity = count > 0 ? 1 : .4;
