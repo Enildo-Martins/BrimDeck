@@ -86,6 +86,14 @@ internal static class PowerChecks
         using var pdh = new PdhQuery();
         using var provider = new PowerProvider(pdh, () => { });
         check("power: unknown until asked", provider.State == SensorState.Unknown);
+        // The service and a hardware monitor read one package's registers: on a multi-package machine their figure is not the
+        // processor's, and a cold provider (no counters) shows it is not put in its place; a one-package machine still takes it.
+        Console.WriteLine($"  packages: {ProcessorPackages.Count}");
+        check("power: the package count is at least one and no more than the logical processors", ProcessorPackages.Count >= 1 && ProcessorPackages.Count <= Environment.ProcessorCount);
+        using (var coldPower = new PowerProvider(null, () => { }))
+            check("power: one package's sensor figure is not the processor's on a multi-package machine",
+                !coldPower.Sample(false, true, 1, [], default, false, packages: 2, processorWatts: 55).HasValue
+                && coldPower.Sample(false, true, 1, [], default, false, packages: 1, processorWatts: 55).OrDefault is { Watts: 55 });
         var battery = new BatteryProvider();
         var (inputs, sample) = battery.Sample();
         var discharge = BatteryModel.Discharge(inputs, sample);

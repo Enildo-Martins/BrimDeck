@@ -64,6 +64,9 @@ internal sealed class SystemSampler : IDisposable
     // The whole machine's power and the machine's battery (PowerProvider, BatteryProvider), made on the sampling thread.
     private PowerProvider? _power;
     private BatteryProvider? _battery;
+    // How many processor packages (sockets) the machine has: the sensor service reads one package's registers, so with more than one
+    // its processor power is one package's, not the processor's (PowerProvider.Sample).
+    private readonly int _packages = ProcessorPackages.Count;
     // The performance counters join their queries after the first snapshot (CpuProvider.Attach): the first one added takes half a second of
     // CPU, so the first readings are made without them, the processor's from the kernel's times.
     private readonly Queue<double> _powerHistory = new(HistoryLength);
@@ -465,7 +468,7 @@ internal sealed class SystemSampler : IDisposable
                 if (powerWanted && counters)
                 {
                     power = _power!.Sample(meter, true, now, adapters, BatteryModel.Discharge(batteryInputs, batterySample), _battery.Present,
-                        report?.PackageWatts, report?.MemoryWatts, bridge.Watts);
+                        report?.PackageWatts, report?.MemoryWatts, bridge.Watts, packages: _packages);
                     if (power.TryGet(out var drawn))
                     {
                         if (_powerHistory.Count == HistoryLength) _powerHistory.Dequeue();

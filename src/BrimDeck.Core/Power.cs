@@ -151,6 +151,19 @@ public static class PowerResolver
         return (system is { } s ? s : Reading<double>.Unavailable(none), package is { } p ? p : Reading<double>.Unavailable(rapl ? Loc.T("无封装功率", "no package power") : none),
             dram is { } d ? d : Reading<double>.Unavailable(none));
     }
+
+    // The processor's and its memory's power from the counters and the sensor service's figures. The service reads the registers of
+    // the package its thread runs on: with more than one package its processor figure is one package's, not the processor's, and the
+    // counters' sum (which holds every package) stands. The counters' memory figure comes first as before, the service's only where
+    // they have none, and not at all on a machine with more than one package.
+    public static (Reading<double> Cpu, Reading<double> Memory) PackagePower(Reading<double> cpu, Reading<double> memory, int packages,
+        double? sensorWatts, double? sensorMemory)
+    {
+        if (packages > 1) return (cpu, memory);
+        if (sensorWatts is { } watts) cpu = watts;
+        if (!memory.HasValue && sensorMemory is { } dram) memory = dram;
+        return (cpu, memory);
+    }
 }
 
 // The peak and the average of the last `length` readings, as many as the curve shows (a minute at the one-second interval, two at

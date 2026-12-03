@@ -14,6 +14,8 @@ Where: Settings › Enhanced sensors. For where the other readings come from, se
 
 The CPU temperature's tooltip on the monitor page names its source, such as "(processor sensors)". Which readings a PC gives depends on its processor. Discrete graphics and drives are not affected: they never needed PawnIO.
 
+On a multi-socket PC the service reads one package's power; the monitor page then uses the sum the Windows energy meter gives for every package, while the reading in Settings still shows the one package the service reads.
+
 ## Turning it on
 
 1. **Install PawnIO**. Click Install. BrimDeck opens a command window and runs `winget install --id namazso.PawnIO --exact --source winget`. Approve the administrator prompt if Windows asks. Once installation finishes, Settings shows Installed and the version. If installation fails, Settings displays the error and a link to the official download. If WinGet is unavailable, the download page opens directly. If PawnIO is already installed, Settings shows Installed.

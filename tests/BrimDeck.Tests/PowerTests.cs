@@ -18,6 +18,7 @@ static class PowerTests
         {
             Resolver(check);
             Counters(check);
+            Packages(check);
             Batteries(check);
             Formats(check);
             Admission(check);
@@ -142,6 +143,22 @@ static class PowerTests
         check("Counters: none is unavailable, not zero", !empty.System.HasValue && !empty.Cpu.HasValue && !empty.Memory.HasValue);
         var broken = PowerResolver.FromCounters([("RAPL_Package0_PKG", double.NaN), ("RAPL_Package0_DRAM", -5)], []);
         check("Counters: a NaN or negative reading is skipped", !broken.Cpu.HasValue && !broken.Memory.HasValue);
+    }
+
+    private static void Packages(Action<string, bool> check)
+    {
+        // The sensor service reads the package its thread runs on: on a machine with more than one, its figure is one package's and
+        // the counters' sum (every package) is the processor's. A one-package machine keeps taking the service's figure first.
+        var counters = Reading<double>.Of(121.5);
+        var memory = Reading<double>.Of(24.0);
+        var two = PowerResolver.PackagePower(counters, memory, 2, 60.7, 12.0);
+        check("Power: a multi-package machine takes the counters' sum, not one package's sensor figure", two.Cpu.OrDefault == 121.5 && two.Memory.OrDefault == 24);
+        var one = PowerResolver.PackagePower(counters, memory, 1, 60.7, 12.0);
+        check("Power: a one-package machine takes the sensor's processor figure first and the counters' memory first", one.Cpu.OrDefault == 60.7 && one.Memory.OrDefault == 24);
+        var sensorOnly = PowerResolver.PackagePower(Reading<double>.Unavailable("no package power"), Reading<double>.Unavailable("no dram"), 1, 60.7, 12.0);
+        check("Power: without counters the sensor's figures stand in on a one-package machine", sensorOnly.Cpu.OrDefault == 60.7 && sensorOnly.Memory.OrDefault == 12);
+        var missing = PowerResolver.PackagePower(Reading<double>.Unavailable("no package power"), Reading<double>.Unavailable("no dram"), 2, 60.7, 12.0);
+        check("Power: on a multi-package machine one package's figure is not put in the whole's place", !missing.Cpu.HasValue && !missing.Memory.HasValue && missing.Cpu.Reason == "no package power");
     }
 
     private static void Batteries(Action<string, bool> check)
