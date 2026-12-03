@@ -14,6 +14,8 @@ Where: Settings › Enhanced sensors. For where the other readings come from, se
 
 The CPU temperature's tooltip on the monitor page names its source, such as "(processor sensors)". Which readings a PC gives depends on its processor. Discrete graphics and drives are not affected: they never needed PawnIO.
 
+On a multi-socket PC the service reads one package's power; the monitor page then uses the sum the Windows energy meter gives for every package, shown only when the meter lists each package's counter: one missing and it shows a dash rather than fall back to the service's or a hardware monitor's single-package figure. The reading in Settings still shows the one package the service reads.
+
 ## Turning it on
 
 1. **Install PawnIO**. Click Install. BrimDeck opens a command window and runs `winget install --id namazso.PawnIO --exact --source winget`. Approve the administrator prompt if Windows asks. Once installation finishes, Settings shows Installed and the version. If installation fails, Settings displays the error and a link to the official download. If WinGet is unavailable, the download page opens directly. If PawnIO is already installed, Settings shows Installed.
@@ -37,5 +39,7 @@ BrimDeck still reads the CPU temperature (ACPI thermal zones) and power (energy 
 
 - **HWiNFO**: with Shared Memory Support turned on in its settings. The free version keeps it on for 12 hours at a time.
 - **LibreHardwareMonitor**: with Options › Remote Web Server turned on, on the default port 8085. BrimDeck connects to this PC only.
+
+On a multi-socket PC their CPU power is not used either: they read one package, and the page shows a dash when the energy meter lacks a package.
 
 BrimDeck looks for them when it starts and when the monitor page opens, and a few more times in the minutes after when they are not found.

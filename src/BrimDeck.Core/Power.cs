@@ -122,11 +122,13 @@ public static class PowerResolver
     // (milliwatts) turned into watts. RAPL domains are named "RAPL_Package<N>_<domain>": PKG is the package (cores, graphics and the
     // uncore; one per socket), DRAM the memory behind it; PP0 and PP1 are parts of PKG and not added to it. Any other channel is a
     // meter of the platform (a battery rail, a board meter) and counts toward the system meter; "_Total" is skipped so channels are
-    // not counted twice.
+    // not counted twice. packages: how many packages the machine has; with more than one the PKG counters must cover every package,
+    // or the sum is a part and none is given (a package the firmware leaves out of the meter is missing, not zero).
     public static (Reading<double> System, Reading<double> Cpu, Reading<double> Memory) FromCounters(
-        IReadOnlyList<(string Instance, double MilliWatts)> energy, IReadOnlyList<(string Instance, double MilliWatts)> meter)
+        IReadOnlyList<(string Instance, double MilliWatts)> energy, IReadOnlyList<(string Instance, double MilliWatts)> meter, int packages = 0)
     {
         double? package = null, dram = null, system = null;
+        int packageMeters = 0;
         bool rapl = false;
         foreach (var (instance, milliwatts) in energy)
         {
@@ -137,7 +139,7 @@ public static class PowerResolver
             else if (instance.StartsWith("RAPL_", StringComparison.OrdinalIgnoreCase))
             {
                 rapl = true;
-                if (instance.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase)) package = (package ?? 0) + milliwatts / 1000;
+                if (instance.EndsWith("_PKG", StringComparison.OrdinalIgnoreCase)) { package = (package ?? 0) + milliwatts / 1000; packageMeters++; }
                 else if (instance.EndsWith("_DRAM", StringComparison.OrdinalIgnoreCase)) dram = (dram ?? 0) + milliwatts / 1000;
             }
             else system = (system ?? 0) + milliwatts / 1000;
@@ -147,9 +149,27 @@ public static class PowerResolver
         foreach (var (instance, milliwatts) in meter)
             if (double.IsFinite(milliwatts) && milliwatts >= 0 && !instance.Equals("_Total", StringComparison.OrdinalIgnoreCase)) meterSum = (meterSum ?? 0) + milliwatts / 1000;
         if (meterSum is { } acpi) system = acpi;
+        // One package's meter is not the processor's on a machine with more than one: a sum missing a package is not shown as the whole.
+        bool incomplete = packages > 1 && packageMeters > 0 && packageMeters != packages;
         string none = Loc.T("无此类功率计", "no such meter");
-        return (system is { } s ? s : Reading<double>.Unavailable(none), package is { } p ? p : Reading<double>.Unavailable(rapl ? Loc.T("无封装功率", "no package power") : none),
+        Reading<double> packageWatts = package is { } p && !incomplete
+            ? p
+            : Reading<double>.Unavailable(incomplete ? Loc.T("封装功率不完整", "incomplete package power") : rapl ? Loc.T("无封装功率", "no package power") : none);
+        return (system is { } s ? s : Reading<double>.Unavailable(none), packageWatts,
             dram is { } d ? d : Reading<double>.Unavailable(none));
+    }
+
+    // The processor's and its memory's power from the counters and the sensor service's figures. The service reads the registers of
+    // the package its thread runs on: with more than one package its processor figure is one package's, not the processor's, and the
+    // counters' sum (which holds every package) stands. The counters' memory figure comes first as before, the service's only where
+    // they have none, and not at all on a machine with more than one package.
+    public static (Reading<double> Cpu, Reading<double> Memory) PackagePower(Reading<double> cpu, Reading<double> memory, int packages,
+        double? sensorWatts, double? sensorMemory)
+    {
+        if (packages > 1) return (cpu, memory);
+        if (sensorWatts is { } watts) cpu = watts;
+        if (!memory.HasValue && sensorMemory is { } dram) memory = dram;
+        return (cpu, memory);
     }
 }
 
