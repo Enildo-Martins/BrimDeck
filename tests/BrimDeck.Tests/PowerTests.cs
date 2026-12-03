@@ -18,6 +18,7 @@ static class PowerTests
         {
             Resolver(check);
             Counters(check);
+            Packages(check);
             Batteries(check);
             Formats(check);
             Admission(check);
@@ -134,6 +135,10 @@ static class PowerTests
         check("Counters: cores and graphics inside the package are not added again, a zero DRAM is a zero", memory.TryGet(out var dram) && dram == 0 && !system.HasValue);
         var two = PowerResolver.FromCounters([("RAPL_Package0_PKG", 100_000), ("RAPL_Package1_PKG", 90_000), ("RAPL_Package0_DRAM", 12_000), ("RAPL_Package1_DRAM", 11_000)], []);
         check("Counters: sockets add up", two.Cpu.OrDefault == 190 && two.Memory.OrDefault == 23);
+        var complete = PowerResolver.FromCounters([("RAPL_Package0_PKG", 100_000), ("RAPL_Package1_PKG", 90_000)], [], 2);
+        check("Counters: with every package's meter the sum is the processor's", complete.Cpu.OrDefault == 190);
+        var partial = PowerResolver.FromCounters([("RAPL_Package0_PKG", 100_000)], [], 2);
+        check("Counters: a package the meter leaves out is none, not half the processor", !partial.Cpu.HasValue && partial.Cpu.Reason.Length > 0);
         var platform = PowerResolver.FromCounters([("Battery rail", 12_000), ("Board", 8_000), ("_Total", 20_000), ("RAPL_Package0_PKG", 30_000)], [("Power Meter (0)", 5_000), ("_Total", 5_000)]);
         check("Counters: the ACPI meter stands for the system meter, not on top of other channels; _Total is not counted twice", platform.System.OrDefault == 5 && platform.Cpu.OrDefault == 30);
         check("Counters: channels that are not RAPL make the system meter without an ACPI one; the platform domain counts", PowerResolver.FromCounters([("Battery rail", 12_000), ("Board", 8_000), ("_Total", 20_000)], []).System.OrDefault == 20
@@ -142,6 +147,22 @@ static class PowerTests
         check("Counters: none is unavailable, not zero", !empty.System.HasValue && !empty.Cpu.HasValue && !empty.Memory.HasValue);
         var broken = PowerResolver.FromCounters([("RAPL_Package0_PKG", double.NaN), ("RAPL_Package0_DRAM", -5)], []);
         check("Counters: a NaN or negative reading is skipped", !broken.Cpu.HasValue && !broken.Memory.HasValue);
+    }
+
+    private static void Packages(Action<string, bool> check)
+    {
+        // The sensor service reads the package its thread runs on: on a machine with more than one, its figure is one package's and
+        // the counters' sum (every package) is the processor's. A one-package machine keeps taking the service's figure first.
+        var counters = Reading<double>.Of(121.5);
+        var memory = Reading<double>.Of(24.0);
+        var two = PowerResolver.PackagePower(counters, memory, 2, 60.7, 12.0);
+        check("Power: a multi-package machine takes the counters' sum, not one package's sensor figure", two.Cpu.OrDefault == 121.5 && two.Memory.OrDefault == 24);
+        var one = PowerResolver.PackagePower(counters, memory, 1, 60.7, 12.0);
+        check("Power: a one-package machine takes the sensor's processor figure first and the counters' memory first", one.Cpu.OrDefault == 60.7 && one.Memory.OrDefault == 24);
+        var sensorOnly = PowerResolver.PackagePower(Reading<double>.Unavailable("no package power"), Reading<double>.Unavailable("no dram"), 1, 60.7, 12.0);
+        check("Power: without counters the sensor's figures stand in on a one-package machine", sensorOnly.Cpu.OrDefault == 60.7 && sensorOnly.Memory.OrDefault == 12);
+        var missing = PowerResolver.PackagePower(Reading<double>.Unavailable("no package power"), Reading<double>.Unavailable("no dram"), 2, 60.7, 12.0);
+        check("Power: on a multi-package machine one package's figure is not put in the whole's place", !missing.Cpu.HasValue && !missing.Memory.HasValue && missing.Cpu.Reason == "no package power");
     }
 
     private static void Batteries(Action<string, bool> check)
