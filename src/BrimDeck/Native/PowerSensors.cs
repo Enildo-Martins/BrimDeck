@@ -72,7 +72,7 @@ internal sealed class PowerProvider(PdhQuery? pdh, Action stuck) : IDisposable
         }
         Reading<double> system = Reading<double>.Unavailable(""), cpu = system, memory = system;
         if (_available && collected && pdh is not null)
-            (system, cpu, memory) = PowerResolver.FromCounters(pdh.Read(EnergyPath), pdh.Read(MeterPath));
+            (system, cpu, memory) = PowerResolver.FromCounters(pdh.Read(EnergyPath), pdh.Read(MeterPath), packages);
         (cpu, memory) = PowerResolver.PackagePower(cpu, memory, packages, processorWatts, processorMemory);
         if (!cpu.HasValue && packages <= 1 && bridgeWatts is { } bridged) cpu = bridged;
         var inputs = new PowerInputs { SystemMeter = system, BatteryDischarge = discharge, Cpu = cpu, Memory = memory, Gpus = ReadGpus(gpus, now) };

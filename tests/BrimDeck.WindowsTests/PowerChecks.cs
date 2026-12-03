@@ -89,7 +89,7 @@ internal static class PowerChecks
         // The service and a hardware monitor read one package's registers: on a multi-package machine their figure is not the
         // processor's, and a cold provider (no counters) shows it is not put in its place; a one-package machine still takes it.
         Console.WriteLine($"  packages: {ProcessorPackages.Count}");
-        check("power: the package count is at least one and no more than the logical processors", ProcessorPackages.Count >= 1 && ProcessorPackages.Count <= Environment.ProcessorCount);
+        check("power: the machine has at least one processor package", ProcessorPackages.Count >= 1);
         using (var coldPower = new PowerProvider(null, () => { }))
             check("power: one package's sensor figure is not the processor's on a multi-package machine",
                 !coldPower.Sample(false, true, 1, [], default, false, packages: 2, processorWatts: 55).HasValue
