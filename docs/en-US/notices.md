@@ -267,7 +267,7 @@ Where a source's "Notice style" is "Custom" (Settings › Notices › Apps, the 
 Buttons:
 
 - At most 4. The island shows at most 2; the notices page shows them all. The island keeps its size, so one of the default width usually has room for the main button only; keep a label to a word or two, since a longer one is cut.
-- BrimDeck decides whether the island shows buttons: it does when the panel opens on a click, on hover with a delay of 0.5 seconds or more, or with Settings › Notices › General › No hover expand during a notice on. Where resting the pointer opens the panel at once, it does not: the panel is open before a button could be reached, and the notices page has them. The indicator and a notice in one part's place show none.
+- BrimDeck decides whether the island shows buttons: it does when the panel opens on a click, on hover with a delay of 0.5 seconds or more, or with Settings › Notices › General › No hover expand during a notice on. Where resting the pointer opens the panel at once, it does not: the panel is open before a button could be reached, and the notices page has them. The indicator and a notice in one part's place show none. A coding agent's approval or question is the exception: its buttons always show on the island, see [Agents](agents.md).
 - BrimDeck runs no command. When the target of `--open` is a file that would run (a program, a script, a shortcut), it is only selected in File Explorer. To have something done, wait with `--action` and let your own script do it.
 - When BrimDeck recognizes a verification code or can open the source application, it adds "Copy code" and "Open" itself.
 
