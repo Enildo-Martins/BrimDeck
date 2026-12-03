@@ -75,7 +75,7 @@ internal sealed class PowerProvider(PdhQuery? pdh, Action stuck) : IDisposable
             (system, cpu, memory) = PowerResolver.FromCounters(pdh.Read(EnergyPath), pdh.Read(MeterPath), packages);
         (cpu, memory) = PowerResolver.PackagePower(cpu, memory, packages, processorWatts, processorMemory);
         if (!cpu.HasValue && packages <= 1 && bridgeWatts is { } bridged) cpu = bridged;
-        var inputs = new PowerInputs { SystemMeter = system, BatteryDischarge = discharge, Cpu = cpu, Memory = memory, Gpus = ReadGpus(gpus, now) };
+        var inputs = new PowerInputs { SystemMeter = system, BatteryDischarge = discharge, Cpu = cpu, ProcessorPackages = packages, Memory = memory, Gpus = ReadGpus(gpus, now) };
         var power = PowerResolver.Resolve(inputs);
         if (power.HasValue) { _empty = 0; _everFound = true; _state = SensorState.Found; }
         // None only for a machine that has never given a reading and has no NVIDIA adapter that may yet be busy; a laptop that gives

@@ -19,6 +19,7 @@ static class PowerTests
             Resolver(check);
             Counters(check);
             Packages(check);
+            MissingPackageText(check);
             Batteries(check);
             Formats(check);
             Admission(check);
@@ -163,6 +164,30 @@ static class PowerTests
         check("Power: without counters the sensor's figures stand in on a one-package machine", sensorOnly.Cpu.OrDefault == 60.7 && sensorOnly.Memory.OrDefault == 12);
         var missing = PowerResolver.PackagePower(Reading<double>.Unavailable("no package power"), Reading<double>.Unavailable("no dram"), 2, 60.7, 12.0);
         check("Power: on a multi-package machine one package's figure is not put in the whole's place", !missing.Cpu.HasValue && !missing.Memory.HasValue && missing.Cpu.Reason == "no package power");
+    }
+
+    private static void MissingPackageText(Action<string, bool> check)
+    {
+        var counters = PowerResolver.FromCounters([("RAPL_Package0_PKG", 60_000)], [], 2);
+        var inputs = new PowerInputs { Cpu = counters.Cpu, ProcessorPackages = 2, Gpus = [new("GPU", 40)] };
+        PowerTable Table(PowerInputs sample) => PowerText.Table(PowerResolver.Resolve(sample), null, PowerTrack.None, PowerTrack.None)!;
+        var partial = Table(inputs);
+        check("Power: on startup a missing package has a CPU column and explains a GPU-only estimate",
+            partial.Columns.SequenceEqual(["整机", "CPU", "GPU"]) && partial.Rows[0].Cells.SequenceEqual(["40.0 W", "—", "40.0 W"])
+            && !partial.Sum && partial.Notes.SequenceEqual(["CPU  封装功率不完整", "来源  整机估算仅计入 GPU"]));
+        var memory = Table(inputs with { Memory = 8, Gpus = [] });
+        check("Power: the missing CPU note names the actual parts without introducing a GPU",
+            memory.Columns.SequenceEqual(["整机", "CPU"]) && memory.Notes.Contains("来源  整机估算仅计入 内存"));
+        var measured = Table(inputs with { SystemMeter = 180 });
+        check("Power: missing CPU detail leaves the measured system total and source intact",
+            measured.Rows[0].Cells.SequenceEqual(["180 W", "—", "40.0 W"]) && measured.Notes.Contains("来源  整机功率计（实测）"));
+        var none = PowerResolver.Resolve(inputs with { Gpus = [] });
+        check("Power: without other sources the unavailable system reading keeps the package reason",
+            !none.HasValue && PowerText.NoPower(none.Reason).Contains("封装功率不完整"));
+        var recovered = Table(inputs with { Cpu = 110 });
+        check("Power: a complete CPU reading clears the missing note and restores the component sum",
+            recovered.Sum && recovered.Rows[0].Cells.SequenceEqual(["150 W", "110 W", "40.0 W"])
+            && recovered.Notes.SequenceEqual(["来源  CPU + GPU 估算，不含屏幕、硬盘、风扇等"]));
     }
 
     private static void Batteries(Action<string, bool> check)
