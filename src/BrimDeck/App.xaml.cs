@@ -644,8 +644,8 @@ public partial class App : Application
             && reading.ShowValue && CompactFigures.Shows(reading, CompactFigures.Temperature));
         bool stripDrives = (shown & CompactMonitorItems.Storage) != 0;
         // The drives' activity for a row that shows their rates or whose boxes trace their busy share.
-        bool stripActivity = stripDrives && rows.Any(settings => settings.CompactReadings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Storage) is { } reading
-            && (reading.ShowValue && CompactFigures.Shows(reading, CompactFigures.Speed) || reading.Gauge == DriveGauge.Activity));
+        bool stripActivity = _stripMonitor.Any(deck => deck.PanelSettings.CompactReadings.Any(reading => reading.Item == CompactMonitorItems.Storage && reading.Visible
+            && (reading.ShowValue && CompactFigures.Shows(reading, CompactFigures.Speed) || reading.Gauge == DriveGauge.Activity)));
         if (Monitor is not null) { Monitor.GpuUsage = Settings.MonitorGpuUsage; Monitor.TrafficPeriod = Settings.MonitorTrafficPeriod; }
         var pageDemand = PageDemand();
         bool Page(ExpandedDemand what) => page && (pageDemand & what) != 0;
