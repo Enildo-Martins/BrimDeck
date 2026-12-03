@@ -487,7 +487,8 @@ public partial class MainWindow
     // ---- A clipboard entry three lines high (ClipView.Three) ----
     // The entry's text as its rows and blocks show it: wrapped onto up to `lines` lines and cut with "…" after them; code keeps
     // its own lines and is not wrapped; a link has its address after the host in the third tone.
-    private TextBlock ClipLines(ClipEntry clip, double size, double line, int lines)
+    // width: the room the text has; it is given only what fits in it (Shelf.Shown).
+    private TextBlock ClipLines(ClipEntry clip, double size, double line, int lines, double width)
     {
         bool code = clip.Kind == ClipKind.Code, color = clip.Kind == ClipKind.Color;
         var block = new TextBlock
@@ -499,11 +500,13 @@ public partial class MainWindow
         if (clip.Kind == ClipKind.Link && !Searching)
         {
             var (host, rest) = Shelf.SplitLink(clip.Text);
-            block.Inlines.Add(new Run(host)); block.Inlines.Add(new Run(rest) { Foreground = UI.Brush(Look.Tertiary) });
+            block.Inlines.Add(new Run(Shelf.Shown(host, width, size, lines))); block.Inlines.Add(new Run(Shelf.Shown(rest, width, size, lines)) { Foreground = UI.Brush(Look.Tertiary) });
             return block;
         }
         var kept = clip.Text.Replace("\r\n", "\n").Split('\n').Select(text => text.TrimEnd()).Where(text => text.Trim().Length > 0).Take(lines);
-        AddHighlighted(block.Inlines, string.Join("\n", kept.Select(text => code ? text.Replace("\t", "  ") : text.Trim())), Look.Primary);
+        // Code keeps its own lines and each is cut; other text wraps and is cut as a whole.
+        string shown = string.Join("\n", kept.Select(text => code ? Shelf.Shown(text.Replace("\t", "  "), width, size) : text.Trim()));
+        AddHighlighted(block.Inlines, code ? shown : Shelf.Shown(shown, width, size, lines), Look.Primary);
         return block;
     }
     // The entry's own lines that have text: what its rows count as its lines.
@@ -582,10 +585,10 @@ public partial class MainWindow
                 BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, Math.Round((line - 12) / 2), 8, 0) };
             var panel = new DockPanel { VerticalAlignment = VerticalAlignment.Top };
             DockPanel.SetDock(swatch, System.Windows.Controls.Dock.Left);
-            panel.Children.Add(swatch); panel.Children.Add(ClipLines(clip, layout.Body, line, 1));
+            panel.Children.Add(swatch); panel.Children.Add(ClipLines(clip, layout.Body, line, 1, room));
             content = panel;
         }
-        else content = ClipLines(clip, layout.Body, line, 3);
+        else content = ClipLines(clip, layout.Body, line, 3, room);
         grid.Children.Add(content);
 
         TextBlock Fact(string text)
@@ -680,7 +683,7 @@ public partial class MainWindow
         }
         else
         {
-            var text = ClipLines(clip, layout.BlockText, layout.BlockLine, layout.BlockLines);
+            var text = ClipLines(clip, layout.BlockText, layout.BlockLine, layout.BlockLines, Math.Max(0, width - 2 * side));
             text.Margin = new Thickness(side, layout.BlockPad, side, 0);
             body.Children.Add(text);
             int more = TextLines(clip) - layout.BlockLines;
