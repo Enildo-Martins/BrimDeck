@@ -157,6 +157,7 @@ try
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);
+    AppleMagicTests.Run(Check);
     BrandsKeyboardTests.Run(Check);
     BrandsHeadsetTests.Run(Check);
     BrandsMouseTests.Run(Check);
