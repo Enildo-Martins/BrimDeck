@@ -912,9 +912,14 @@ public partial class MainWindow
         NoticesContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(452, GridUnitType.Star), MinWidth = FocusMinimum });
         NoticesContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(308, GridUnitType.Star), MinWidth = ListMinimum });
         var left = FocusColumn(focus, center, now);
+        // The planner's editor on a focus column too narrow for it takes the list's place as well (MainWindow.NoticeForm.cs); the
+        // list stays built, hidden, so its rows and scroll are there again when the editor closes.
+        bool covered = NoticeFormOpen(focus) && FocusColumnWidth() < EditorColumn;
+        if (covered) { Grid.SetColumnSpan(left, 2); Panel.SetZIndex(left, 5); }
         NoticesContent.Children.Add(left);
         var right = ListColumn(center, focus, now, refocus, offset > 0, holdHeight);
         Grid.SetColumn(right, 1);
+        if (covered) right.Visibility = Visibility.Hidden;
         NoticesContent.Children.Add(right);
         if (offset > 0 && _pageScroll is { } scroll) { scroll.UpdateLayout(); scroll.ScrollToVerticalOffset(offset); }
         if (refocus is not null && _pageRows.FirstOrDefault(r => r.Notice.Id == refocus).Row is { } focused)
@@ -986,6 +991,8 @@ public partial class MainWindow
         if (asSession is null) _focusTimes.Clear();
         if (asSession is null && IsSession(notice) && SessionOf(notice) is { } session) return SessionColumn(notice, session, center, now, allWords);
         _focusScroll = null;
+        // The editor adding the notice to the planner, or changing what it added, takes the column's place.
+        if (asSession is null && NoticeFormColumn(notice, out _) is { } editor) return editor;
         var accent = PanelTheme.Readable(center.Icons.AccentFor(notice, Settings.NoticeRule(notice.AppKey)));
         _focusWords.Clear();
         var column = new Grid { Margin = new Thickness(0, 4, 20, 0), ClipToBounds = false };
@@ -1052,7 +1059,7 @@ public partial class MainWindow
         if (asSession is null && shown.HasCode && notice.Title.Length > 0) AutomationProperties.SetName(title, shown.SpokenTitle);
         who.Children.Add(TrimmedLine(title));
         string context = asSession is not null ? shown.Title
-            : NoticeFormOpen(notice) && NoticeText.Summary(shown.Body) is { Length: > 0 } summary ? summary : ShownPresent(notice) ? NoticeText.CategoryName(notice.Category) : Loc.T("来源已关闭这条通知", "Closed at the source");
+            : ShownPresent(notice) ? NoticeText.CategoryName(notice.Category) : Loc.T("来源已关闭这条通知", "Closed at the source");
         Grid? contextLine = null;
         if (context.Length > 0) { var ctx = SelectableWords(context, 12, 17, UI.Tertiary, line: true); ctx.Margin = new Thickness(0, 2, 0, 0); contextLine = TrimmedLine(ctx); who.Children.Add(contextLine); }
         // On a narrow column the cover is smaller, and the third line is left out where it does not fit whole: cut, it says too
@@ -1074,8 +1081,6 @@ public partial class MainWindow
         // The buttons, at the foot of the column.
         var buttons = FocusButtons(notice, center, asSession);
         DockPanel.SetDock(buttons, System.Windows.Controls.Dock.Bottom); stack.Children.Add(buttons);
-        // The form adding the notice to the planner, or changing what it added, takes the place of the strip and the words.
-        if (NoticeFormFor(notice, meta, hero) is { } form) { stack.Children.Add(form); return column; }
         // A sender's questions take the place of the strip and the words: the questions are the words.
         if (QuestionFormFor(notice, center) is { } questions) { stack.Children.Add(questions); return column; }
         // Above them, what BrimDeck read from the notice: a time to add to the planner, what was added, a verification code.

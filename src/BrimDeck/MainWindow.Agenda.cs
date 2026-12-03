@@ -148,7 +148,7 @@ public partial class MainWindow
 
     // The page holds the panel open while a month of it is open, and while the user types in it.
     // The notices page's form for adding to the planner holds it the same way (NoticeFormHolds).
-    private bool AgendaHolds => _agenda is { } page && page.Holds(IsActive) || NoticeFormHolds;
+    private bool AgendaHolds => _agenda is { } page && page.Holds(IsActive) || NoticeFormHolds || _stripChip?.Popup.IsOpen == true;
 
     // Esc on the planner page: a month, the form, a to-do's words and the typing go first (PlannerPage.Escape).
     private bool AgendaEscape() => _expanded && (CurrentPage == DeckPage.Agenda && _agenda?.Escape() == true || CurrentPage == DeckPage.Notices && NoticeFormEscape());

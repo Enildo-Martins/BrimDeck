@@ -307,8 +307,20 @@ internal sealed class CompactWords : FrameworkElement
     }
     public double FontSize => _runs.Count > 0 ? _runs.Max(run => run.Size) : 0;
 
-    // Where the words' middle lies below the element's top; by default the middle of its height.
+    // Where the words' middle lies below the element's top; by default the middle of its height, on a whole device pixel.
     public double? Middle { get; set; }
+    // The middle of its height exactly, not moved to a whole device pixel: for figures beside a panel's label (InkCentredText), whose
+    // letters are centred in a box made so tall that their middle is the box's (InkCentredText.FitHeight), between two pixels
+    // where the box is an odd number of them tall.
+    public bool ExactMiddle { get; init; }
+
+    // The words in another color (a switch's figure brightening under the pointer).
+    public void Recolor(string color)
+    {
+        var brush = UI.Brush(color);
+        for (int i = 0; i < _runs.Count; i++) _runs[i] = _runs[i] with { Brush = brush };
+        InvalidateVisual();
+    }
 
     private Typeface Face(Run run) => new(run.Font ?? UI.PanelFont, FontStyles.Normal, run.Weight, FontStretches.Normal);
     private double Dpi => VisualTreeHelper.GetDpi(this).PixelsPerDip;
@@ -321,7 +333,7 @@ internal sealed class CompactWords : FrameworkElement
 
     protected override void OnRender(DrawingContext drawing)
     {
-        double dpi = Dpi, middle = Middle ?? CompactLine.Middle(RenderSize.Height, dpi), x = 0;
+        double dpi = Dpi, middle = Middle ?? (ExactMiddle ? RenderSize.Height / 2 : CompactLine.Middle(RenderSize.Height, dpi)), x = 0;
         foreach (var run in _runs) x += CompactText.Draw(drawing, this, run.Text, Face(run), run.Size, run.Brush, x, middle, dpi);
     }
 }
