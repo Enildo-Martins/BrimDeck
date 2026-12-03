@@ -108,9 +108,14 @@ public sealed class StripAdmission
     // order of each drive's first letter.
     public IReadOnlyList<string> Letters(CompactReading drives)
     {
+        return [.. LetterGroups(drives).SelectMany(group => group)];
+    }
+
+    public IEnumerable<string[]> LetterGroups(CompactReading drives)
+    {
         var gauge = drives.Gauge ?? DriveGauge.Space;
-        var shown = CompactSources.Of(drives).Where(letter => Shows(CompactMonitorItems.Storage, Box(letter, gauge))).ToList();
-        return [.. shown.GroupBy(letter => DriveOf(letter) is { } drive ? "#" + drive : letter).SelectMany(group => group)];
+        var shown = CompactSources.Of(drives).Where(letter => Shows(CompactMonitorItems.Storage, Box(letter, gauge)));
+        return shown.GroupBy(letter => DriveOf(letter) is { } drive ? "#" + drive : letter).Select(group => group.ToArray());
     }
     // The physical drive holding a letter's volume, as last read; null while not known.
     public int? DriveOf(string letter) => _drives.TryGetValue(letter, out int drive) ? drive : null;

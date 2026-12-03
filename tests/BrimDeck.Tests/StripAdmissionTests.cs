@@ -209,6 +209,11 @@ static class StripAdmissionTests
             && admission.Shows(Storage_, "E:" + StripAdmission.Rates) && !admission.Shows(Storage_, "G:" + StripAdmission.Rates));
         check("Drive rates: the drive's activity for any of its letters", CompactSources.Activity("D:", Busy(true)) is { Busy: .3 } && CompactSources.Activity("G:", Busy(true)) is null
             && CompactSources.Gauge("D:", Busy(true), DriveGauge.Activity) is { Share: .3 });
+        var volumes = Busy(true).Storage.SelectMany(drive => drive.Volumes).ToDictionary(volume => volume.Letter);
+        var interleaved = Busy(true) with { Storage = [new(0, "SSD", [volumes["C:"], volumes["E:"]]), new(1, "HDD", [volumes["D:"]]), new(-1, "", [volumes["G:"]])] };
+        admission.Update(interleaved, readings, found);
+        check("Drive groups follow the first letter even when other disks have intervening letters",
+            admission.LetterGroups(drives).Select(group => string.Join(",", group)).SequenceEqual(["C:,E:", "D:", "G:"]));
         drives.Gauge = DriveGauge.Activity;
         var busy = new StripAdmission();
         busy.Update(Busy(false), readings, found);
