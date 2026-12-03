@@ -106,17 +106,18 @@ internal static class CompactText
         int offset = 0;
         foreach (var (piece, kind) in Split(text))
         {
-            // A piece in runs is laid out for this draw alone, as its brushes are set on it.
-            var formatted = runs is null ? Format(piece, face, size, brush, dpi)
+            // A gradient must stay in the visual's coordinates when the text is split into pieces.
+            bool cacheDrawing = runs is null && brush is SolidColorBrush { IsFrozen: true };
+            var formatted = cacheDrawing ? Format(piece, face, size, brush, dpi)
                 : new FormattedText(piece, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, brush, dpi);
             var (baseline, outline) = Place(face, size, kind, middle, dpi, piece);
             double top = baseline - formatted.Baseline;
             if (piece.Trim().Length > 0)
             {
-                if (runs is not null) Painted(drawing, formatted, Ranges(piece.Length, offset, brush, runs), size, dpi, new Point(x, top), outline);
+                if (!cacheDrawing) Painted(drawing, formatted, runs is null ? [(0, piece.Length, brush)] : Ranges(piece.Length, offset, brush, runs), size, dpi, new Point(x, top), outline);
                 else
                 {
-                    var made = Made(formatted, face, size, brush, dpi, top, outline);
+                    var made = Made(formatted, size, brush, dpi, top, outline);
                     drawing.PushTransform(new TranslateTransform(x, 0));
                     drawing.DrawDrawing(made);
                     drawing.Pop();
@@ -211,7 +212,7 @@ internal static class CompactText
 
     // The piece drawn with its top at top, at x 0: as text, or filled as its outline with the stroke that gives its weight back.
     // The height is drawn in, not placed by a transform, which would move a text's baseline to the other pixel (MonitorDraw.BaselineKept).
-    private static Drawing Made(FormattedText text, Typeface face, double size, Brush brush, double dpi, double top, bool outline)
+    private static Drawing Made(FormattedText text, double size, Brush brush, double dpi, double top, bool outline)
     {
         var key = (text, top, outline);
         if (Drawings.TryGetValue(key, out var made)) return made;
@@ -226,10 +227,7 @@ internal static class CompactText
                 context.DrawGeometry(brush, Weight(brush, size, dpi), glyphs);
             }
         }
-        // A brush its owner still changes (the title's fading ends, whose stops and transform follow the scroll) is not frozen here:
-        // freezing the drawing would freeze the brush with it, and the owner's next change would throw. Nor is the drawing kept: it
-        // is made for this draw alone.
-        if (!brush.IsFrozen || !group.CanFreeze) return group;
+        if (!group.CanFreeze) return group;
         group.Freeze();
         if (Drawings.Count > 1024) Drawings.Clear();
         return Drawings[key] = group;
@@ -241,7 +239,7 @@ internal static class CompactText
     {
         double pixels = size * dpi;
         var pen = new Pen(brush, Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)) / dpi) { LineJoin = PenLineJoin.Round };
-        // Frozen only with a frozen brush: freezing the pen freezes its brush (see Made).
+        // Freezing the pen also freezes its brush.
         if (brush.IsFrozen && pen.CanFreeze) pen.Freeze();
         return pen;
     }
