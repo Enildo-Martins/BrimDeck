@@ -1270,7 +1270,15 @@ internal sealed class AgendaEventForm : Border
         Title.Box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
         StartTime.Box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
         EndTime.Box.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
+
+        // The form appears under the press that opened it: the planner's form takes the place of "添加日程", its foot row (how it
+        // repeats, the reminder, "取消") where the add bar was. The second press of a double-click on the bar landed on "取消" and
+        // closed the form at once (issue 326). A press within the double-click time after the form appears is the opening's own.
+        Loaded += (_, _) => _shownAt = Environment.TickCount64;
+        PreviewMouseDown += (_, e) => { if (Environment.TickCount64 - _shownAt < GetDoubleClickTime()) e.Handled = true; };
     }
+    private long _shownAt;
+    [System.Runtime.InteropServices.DllImport("user32")] private static extern uint GetDoubleClickTime();
 
     private static bool IsWithin(DependencyObject node, DependencyObject ancestor)
     {
