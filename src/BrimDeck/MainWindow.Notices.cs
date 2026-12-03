@@ -941,6 +941,8 @@ public partial class MainWindow
     private void MarkReadOnPage(NoticeCenter center, Notice? focus, bool onScreen = false)
     {
         if (focus is null || _freshNotices.Count == 0 && center.Hub.UnviewedCount == 0) return;
+        // Marked unread from its menu while in the focus: it stays so until picked again or another notice takes the focus.
+        if (_keptUnread is { } kept) { if (Conversation(focus) == kept) return; _keptUnread = null; }
         onScreen |= _expanded && !_preview && CurrentPage == DeckPage.Notices;
         string conversation = Conversation(focus);
         // A session in front: its agent's notices, every turn's, and no other session's.
@@ -1726,6 +1728,14 @@ public partial class MainWindow
     {
         var center = _app.Notices;
         var before = FocusedNotice(center);
+        // The conversation marked unread in the focus, picked: it is read now.
+        if (_keptUnread is { } kept && Conversation(notice) == kept)
+        {
+            _keptUnread = null;
+            _noticeFocus = notice.Id;
+            RenderNotices();
+            return;
+        }
         bool inPlace = NoticesContent.Visibility == Visibility.Visible && _pageScroll is not null && NoticesContent.Children.Count == 2
             && _pageKey == NoticePageKey(center) && FitNoticeLayout();
         _noticeFocus = notice.Id;
@@ -1884,6 +1894,8 @@ public partial class MainWindow
         // The row's states: the chosen one has the selected fill, one under the pointer the hover fill, one being pressed the pressed
         // fill. Its time is drawn in the secondary text on any of them (the tertiary text is not held to 4.5:1 on those fills).
         bool over = false, down = false;
+        // While the row's menu is open the row stays lit, though the pointer is on the menu (as a shelf row does, AttachRow).
+        ContextMenu? heldBy = null;
         void Paint()
         {
             string? fill = down ? "pressed" : selected ? "fillSelected" : over ? "hover" : null;
@@ -1893,16 +1905,32 @@ public partial class MainWindow
         }
         Paint();
         row.MouseEnter += (_, _) => { over = true; Paint(); };
-        row.MouseLeave += (_, _) => { over = false; down = false; Paint(); };
+        row.MouseLeave += (_, _) => { over = heldBy is not null; down = false; Paint(); };
         row.PreviewMouseLeftButtonDown += (_, _) => { down = true; Paint(); };
         row.MouseLeftButtonUp += (_, e) => { down = false; Paint(); PickNotice(notice); e.Handled = true; };
         // From the keyboard, once a hotkey gave the panel the keyboard (MainWindow.Hotkeys.cs): Enter or Space puts the notice in front.
         row.Focusable = true;
         row.FocusVisualStyle = (Style)Application.Current.FindResource("PanelRowKeyboardFocus");
         row.GotKeyboardFocus += (_, e) => { if (e.NewFocus == row) _focusedNotice = notice.Id; };
+        void OpenRowMenu(bool atPointer)
+        {
+            if (RowMenu(notice) is not { } menu) return;
+            heldBy = menu; over = true; Paint();
+            menu.Closed += (_, _) =>
+            {
+                if (!ReferenceEquals(heldBy, menu)) return;
+                heldBy = null; over = row.IsMouseOver; Paint();
+            };
+            OpenMenu(menu, row, atPointer);
+        }
+        row.MouseRightButtonUp += (_, e) => { e.Handled = true; OpenRowMenu(atPointer: true); };
         row.KeyDown += (_, e) =>
         {
-            if (e.Key is not (Key.Enter or Key.Space) || e.OriginalSource != row) return;
+            if (e.OriginalSource != row) return;
+            // The menu key, or Shift+F10, opens the row's menu under it.
+            if (e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift || e.Key == Key.System && e.SystemKey == Key.F10 && Keyboard.Modifiers == ModifierKeys.Shift)
+            { OpenRowMenu(atPointer: false); e.Handled = true; return; }
+            if (e.Key is not (Key.Enter or Key.Space)) return;
             PickNotice(notice); e.Handled = true;
         };
         void Name(DateTimeOffset at) => AutomationProperties.SetName(row, notice.AppName + ", " + codeWords.SpokenTitle + ", " + NoticeText.Relative(notice.ReceivedAt, at));

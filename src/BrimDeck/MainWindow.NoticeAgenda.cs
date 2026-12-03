@@ -277,15 +277,21 @@ public partial class MainWindow
     // starting at the next half hour, to set its time; "加入待办" makes it today's to-do at once.
     private Button[] NoticeAddButtons(Notice notice)
     {
-        // Not while the form is open for the notice: its own buttons add it then.
-        if (NoticeFormOpen(notice) || !OfferOf(notice, DateTime.Now).Todo || NoticeAgenda.TodoText(notice) is not { Length: > 0 } text) return [];
+        if (NoticeTodoOffer(notice) is not { } text) return [];
         return
         [
             RoundGlyphButton(CalendarAddIcon, Loc.T("加入日程", "Add event"), () => OpenNoticeForm(notice)),
-            RoundGlyphButton(ListAddIcon, Loc.T("加入待办", "Add to to-dos"),
-                () => _app.Agenda.Book.AddTodo(text, DateOnly.FromDateTime(DateTime.Today), DateTime.Now, source: AgendaSource.From(notice)))
+            RoundGlyphButton(ListAddIcon, Loc.T("加入待办", "Add to to-dos"), () => AddNoticeTodo(notice, text))
         ];
     }
+
+    // The words of the to-do a notice offers to add, the event's being made of the same notice; null when it offers none, and
+    // while the form is open for it: its own buttons add it then.
+    private string? NoticeTodoOffer(Notice notice)
+        => !NoticeFormOpen(notice) && OfferOf(notice, DateTime.Now).Todo && NoticeAgenda.TodoText(notice) is { Length: > 0 } text ? text : null;
+
+    private void AddNoticeTodo(Notice notice, string text)
+        => _app.Agenda.Book.AddTodo(text, DateOnly.FromDateTime(DateTime.Today), DateTime.Now, source: AgendaSource.From(notice));
 
     private Button RoundGlyphButton(string icon, string name, Action click)
     {

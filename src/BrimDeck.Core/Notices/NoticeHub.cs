@@ -365,6 +365,12 @@ public sealed class NoticeHub
         if (!changed) return;
         Recount(); Changed?.Invoke(); Persist?.Invoke(true);
     }
+    // "标为未读" on the notices page: the notice counts as not seen again, as it did when it arrived; nothing shows on the island.
+    public void MarkUnviewed(string id)
+    {
+        if (Find(id) is not { Viewed: true } notice) return;
+        notice.Viewed = false; Recount(); Changed?.Invoke(); Persist?.Invoke(true);
+    }
     public void DismissAgenda(string id)
     {
         if (Find(id) is not { AgendaDismissed: false } notice) return;
