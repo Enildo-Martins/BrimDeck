@@ -1255,7 +1255,8 @@ public static class Dongles
     }
 
     // MCHOSE keyboards on the 2.4 GHz receiver 41E4:2001 (a G87 in marsuyone/mchose-battery-tray's notes and
-    // kmizmal/mchose-battery's G87Protocol.cs, a K87 in HaloBattery's mchose_kb.py; each measured its own), usage page 0xFF02,
+    // kmizmal/mchose-battery's G87Protocol.cs, a K87 in HaloBattery's mchose_kb.py; each measured its own) and the
+    // G98 V2 on 41E4:2004 (measured in #387), usage page 0xFF02,
     // the collection that declares report 0x13: the output report 13 4A 01 00, zeros, and at 19 the low byte of the sum of
     // the nineteen bytes before it (5E): getBattery's wireless command as M HUB, the vendor's web driver, sends it
     // (kmizmal/mchose-battery, from M HUB's code and measured on a G87). The answer is the input report 13 4A 01 00 02
@@ -1267,7 +1268,7 @@ public static class Dongles
     // parser); on any other keyboard the high nibble set is charging. The model: the 41E4 receiver's answer to 13 05 names it as the 3554:FA09 receiver's does
     // (AulaIdentity); 3837:201B is the G87 V2 1K by M HUB's device table. The receiver's feature report 0x06 on 0xFF04 is not
     // read. Facts only from marsuyone's notes (no license); HaloBattery is MIT, kmizmal/mchose-battery GPL (facts only).
-    public const int MchoseKeyboardVendor = 0x41E4, MchoseKeyboardReceiver = 0x2001;
+    public const int MchoseKeyboardVendor = 0x41E4, MchoseKeyboardReceiver = 0x2001, MchoseG98V2Receiver = 0x2004;
     // The A5 V2 Ultra on its cable, 41E4:1101: the RealTek exchange on its 0xFF01 collection (WanCixiong/MCHOSE-Tray-Indicator,
     // MIT, measured; its receiver is 3837:100C).
     public const int MchoseA5Cable = 0x1101;
@@ -1747,7 +1748,7 @@ public static class Dongles
         if (vendor == MchoseRealtek) return usagePage == 0xFF01 && featureLength >= 21 ? Protocol.MchoseRealtek : null;
         if (vendor == MchoseVendor) return MchoseReads(product, productName, usagePage, usage, featureLength, outputLength).Count > 0 ? Protocol.Mchose : null;
         if (vendor == MchoseKeyboardVendor && product is MchoseA5Cable or MchoseRealtekV2Receiver) return usagePage == 0xFF01 && featureLength >= 21 ? Protocol.MchoseRealtek : null;
-        if (vendor == MchoseKeyboardVendor && product == MchoseKeyboardReceiver)
+        if (vendor == MchoseKeyboardVendor && product is MchoseKeyboardReceiver or MchoseG98V2Receiver)
             return usagePage == 0xFF02 && inputLength >= 20 && outputLength >= 20 && (outputIds is null || outputIds.Contains(0x13)) ? Protocol.MchoseKeyboard : null;
         if (vendor == 0x3151 && product == 0x402D) return iface == 2 && usagePage == 0xFFFF && usage == 0x0002 && featureLength == 65 ? Protocol.Lingbao : null;
         if (vendor == 0x1E71 && product is 0x2101 or 0x2129) return usagePage == 0xFFCA && usage == 0x0001 && outputLength >= 64 ? Protocol.Nzxt : null;

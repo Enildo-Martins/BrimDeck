@@ -1727,7 +1727,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         return null;
     }
 
-    // The MCHOSE keyboards on 41E4:2001 (Dongles.MchoseKeyboardRequest): the command written, the answer read off the input
+    // The MCHOSE keyboards on 41E4:2001 and 41E4:2004 (Dongles.MchoseKeyboardRequest): the command written, the answer read off the input
     // reports, given the 1.5 seconds mchose-battery-tray waits for it. Before that, the identity request 13 05 that the
     // 3554:FA09 receivers take (Dongles.AulaIdentity), waited on for 500 ms: M HUB names the keyboard behind 41E4:2001 the same
     // way (myfinder-device-battery's upstream-protocols.md, AGPL; facts only). An answer is kept for 30 minutes (another
