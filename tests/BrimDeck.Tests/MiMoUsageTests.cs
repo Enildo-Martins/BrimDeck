@@ -90,6 +90,11 @@ static class MiMoUsageTests
     // Merged from MiMoApiTests: Open Platform balance/Token Plan APIs and linked auth.json credentials.
     private static async Task ApiAndLinked(string root, Action<string, bool> check)
     {
+        check("MiMo sources keep their saved identifiers, and linked keys use the MiMo statistics source",
+            ProviderCatalog.Key(ProviderId.MiMoApi) == "mimo-api" && (int)ProviderId.MiMoApi == 27
+            && ProviderCatalog.Key(ProviderId.MiMoTokenPlan) == "mimo-token-plan" && (int)ProviderId.MiMoTokenPlan == 28
+            && ProviderCatalog.Key(ProviderId.MiMoLinked) == "mimo-linked" && (int)ProviderId.MiMoLinked == 29
+            && new AppEntry { QuotaSource = ProviderId.MiMoLinked }.UsageSource == ProviderId.MiMo);
         var now = new DateTimeOffset(2026, 11, 13, 21, 0, 0, TimeSpan.FromHours(8));
         var balance = MiMoUsage.Balance(Json(BalanceJson), out bool available);
         var month = MiMoUsage.MonthSpend(Json(DailyJson), "CNY", now);
@@ -106,6 +111,9 @@ static class MiMoUsageTests
         var handler = new PlatformApi(); using var http = new HttpClient(handler);
         using var providers = new ConfiguredProviders(secrets, http, () => now);
         var apiOk = (await providers.TestAsync(entry)).Snapshot;
+        check("A pay-as-you-go key goes to api.xiaomimimo.com only and asks for this month's daily charges",
+            handler.Hosts.Count > 0 && handler.Hosts.All(host => host == "api.xiaomimimo.com")
+            && handler.Paths.Contains("/v1/platform/usage/daily?start_date=2026-11-01&end_date=2026-11-13"));
         handler.Hosts.Clear(); secrets.Write(entry.InstanceId, "tp-typed");
         var wrongAsApi = (await providers.TestAsync(entry)).Snapshot;
         bool tpBlockedOnApi = !wrongAsApi.LiveQuota && handler.Hosts.Count == 0 && wrongAsApi.Status.Contains("Token Plan");
@@ -114,6 +122,8 @@ static class MiMoUsageTests
         var tpOk = (await providers.TestAsync(tpEntry)).Snapshot;
         handler.Hosts.Clear(); secrets.Write(tpEntry.InstanceId, "sk-typed");
         var wrongAsTp = (await providers.TestAsync(tpEntry)).Snapshot;
+        check("A pay-as-you-go key entered as Token Plan points to Xiaomi MiMo API and is not sent",
+            !wrongAsTp.LiveQuota && wrongAsTp.Status.Contains("Xiaomi MiMo API") && handler.Hosts.Count == 0);
         secrets.Write(tpEntry.InstanceId, "tp-wrong");
         var tpBad = (await providers.TestAsync(tpEntry)).Snapshot;
         check("Manual MiMo API and Token Plan keys hit their endpoints/clusters, block mismatched prefixes without HTTP, and redact rejected keys",
@@ -178,10 +188,11 @@ static class MiMoUsageTests
     sealed class PlatformApi : HttpMessageHandler
     {
         public readonly List<string> Hosts = [];
+        public readonly List<string> Paths = [];
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri!; var key = request.Headers.Authorization?.ToString() ?? "";
-            lock (Hosts) Hosts.Add(uri.Host);
+            lock (Hosts) { Hosts.Add(uri.Host); Paths.Add(uri.PathAndQuery); }
             var body = (uri.Host, uri.AbsolutePath, key) switch
             {
                 ("api.xiaomimimo.com", "/v1/platform/balance", "Bearer sk-typed") => BalanceJson,

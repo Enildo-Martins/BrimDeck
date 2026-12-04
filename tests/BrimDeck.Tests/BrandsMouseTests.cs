@@ -214,6 +214,17 @@ static class BrandsMouseTests
         var m1Frame = Hex("0F 00 30 02 EC 01 10 4D 35 33 36 01 06 4C 58 11 11 01 41 00 FF 00 FF D0 00 0C 31 BE 00 5B 81 2C C8");
         var m1Cable = (byte[])m1Frame.Clone(); m1Cable[18] = 100; m1Cable[19] = 1;
         var atkNl = Shape(0x373B, 0x108C, 0xFFB2, 1, input: 64, output: 64, outputIds: [0x05]);
+        check("ATK Nearlink mice: report 5 when it is declared, the cable's report 4 otherwise, only on 0xFFB2; the request read back is none",
+            BrandFamilies.Find(atkNl)!.Value.Ways.Single().Request.AsSpan(0, 5).SequenceEqual(new byte[] { 0x05, 0x00, 0x00, 0x1A, 0x00 })
+            && BrandFamilies.Find(atkNl with { OutputIds = new HashSet<byte> { 0x04, 0x05 } })!.Value.Ways.Single().Name == "atk.nearlink"
+            && BrandFamilies.Find(atkNl with { Product = 0x108B, OutputIds = new HashSet<byte> { 0x04 } })!.Value.Ways.Single().Name == "atk.nearlink-cable"
+            && AtkOfficial.NearlinkBattery(AtkOfficial.NearlinkRequest(0x05)) is null
+            && BrandFamilies.Find(atkNl with { UsagePage = 0xFF05 }) is not { Ways.Count: > 0 });
+        HidShape VgnRyMs(int product, int iface) => Shape(0x391D, product, 0xFFFF, 2, iface, 0, 0, 65, null, [0x00]);
+        var ryms = new byte[65]; ryms[3] = 88; ryms[9] = 1;
+        check("VGN ryMs: 1A08 is asked on interface 1, not on 2; 1A04 on either; 1 at byte 9 is not refused",
+            BrandFamilies.Find(VgnRyMs(0x1A08, 1)) is { Ways.Count: 1 } && BrandFamilies.Find(VgnRyMs(0x1A08, 2)) is { Ways.Count: 0 }
+            && BrandFamilies.Find(VgnRyMs(0x1A04, 2)) is { Ways.Count: 1 } && RongyuanStatus.VgnRyMsBattery(ryms) == new BatteryRead(88));
         var atkHechi = Shape(0x373B, 0x1196, 0xFFA0, 2, input: 64, output: 64, outputIds: [0x0B]);
         var hechiInfo = Pad(64, 0x0B, 0x13, 0x3F, 0); hechiInfo[17] = 1; hechiInfo[18] = 77; hechiInfo[20] = 1;
         var hechiAway = Pad(64, 0x0B, 0x13, 0x3F, 0); hechiAway[18] = 77;

@@ -256,6 +256,14 @@ static class BrandsKeyboardTests
         var hfd = Shape(0x373B, 0x1152, 0xFF60, 0x61, -1, 33, 33, outputIds: [0x00]);
         var bytech = Shape(0x391D, 0x2A08, 0xFF60, 0x61, -1, 64, 64, outputIds: [0x09]);
         var yogo = Shape(0x373B, 0x1200, 0xFF60, 0x61, 3, 33, 33, outputIds: [0x00]);
+        string? CherryBrand(HidShape s) => BrandFamilies.Find(s) is { } f && f.Ways.Count > 0 ? f.Family.Brand : null;
+        check("CHERRY MX 2.0S WL Pro: the cable under its own name is read, another interface is not, PIXIU75's ids stay Dongles'; 7 not 0, 9 above 1 and another head are none",
+            CherryBrand(cherry with { Product = 0x01DE, Name = "MX 2.0S WL Pro" }) == "CHERRY MX 2.0S" && CherryBrand(cherry with { Interface = 2 }) is null
+            && Dongles.Find(0x046A, 0x01E4, 0xFF1C, "", 0, 1, 0x0092, 64, 64) == Dongles.Protocol.Cherry
+            && Report04Status.Cherry(Padded(64, "04 20 00 1A 06 00 00 00 37 00")) == new BatteryRead(55)
+            && Report04Status.Cherry(Padded(64, "04 20 00 1A 06 00 00 01 37 00")) is null
+            && Report04Status.Cherry(Padded(64, "04 20 00 1A 06 00 00 00 37 02")) is null
+            && Report04Status.Cherry(Padded(64, "04 00 00 1A 04 00 00 00 37 00")) is null);
         check("Alienware, URX, CHERRY MX 2.0S, ATK HFD, Bytech and ATK YOGO 75 keyboards",
             Names(BrandFamilies.Find(alienware)).SequenceEqual(["alienware.battery"]) && BrandFamilies.Find(alienware with { Product = 0x2113 }) is null
             && BrimDeck.Core.Alienware.Battery(Padded(64, "0E A1 13 04")) == new BatteryRead(19, true) && BrimDeck.Core.Alienware.Battery(Padded(64, "0E A1 00 00")) is null

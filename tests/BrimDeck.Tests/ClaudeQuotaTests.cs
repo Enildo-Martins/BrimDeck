@@ -202,7 +202,8 @@ internal static class ClaudeQuotaTests
             await beforeRestart.RefreshAsync(onlyClaude);
         var cacheText = File.ReadAllText(quotaFile);
         check("On-disk Claude quota cache stores per-model quota without tokens, raw account id, or localized copy",
-            File.Exists(quotaFile) && !cacheText.Contains("test-code") && !cacheText.Contains("current")
+            File.Exists(quotaFile) && !cacheText.Contains("test-code") && !cacheText.Contains("test-profile") && !cacheText.Contains("test-inference")
+            && !cacheText.Contains("accessToken", StringComparison.OrdinalIgnoreCase) && !cacheText.Contains("current")
             && cacheText.Contains(ClaudeQuotaCache.AccountHash("current")) && !cacheText.Contains("账户配额"));
 
         quotaHandler.Override = (_, _) => new(System.Net.HttpStatusCode.TooManyRequests);

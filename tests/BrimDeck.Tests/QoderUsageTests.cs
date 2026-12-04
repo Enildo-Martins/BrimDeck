@@ -45,7 +45,8 @@ static class QoderUsageTests
             signIn is { Token: "dt-fixture", Api: "https://openapi.qoder.sh" } && !signIn.ToString().Contains("dt-fixture")
             && QoderUsage.ParseDesktopSignIn("""{"authenticationContext":["https://qoder.cn","https://openapi.qoder.com.cn"],"token":"t"}""", QoderUsage.China)?.Api == "https://openapi.qoder.com.cn"
             && QoderUsage.ParseDesktopSignIn("""{"authenticationContext":"[\"https://openapi.example.com\",\"http://openapi.qoder.sh\"]","token":"t"}""", QoderUsage.Global)?.Api == "https://openapi.qoder.sh"
-            && QoderUsage.Api("https://openapi.qoder.com.cn", QoderUsage.Global) is null && QoderUsage.ParseDesktopSignIn("not json", QoderUsage.Global) is null
+            && QoderUsage.Api("https://openapi.qoder.com.cn", QoderUsage.Global) is null && QoderUsage.Api("https://evilqoder.sh", QoderUsage.Global) is null
+            && QoderUsage.Api("https://center.qoder.sh/", QoderUsage.Global) == "https://center.qoder.sh" && QoderUsage.ParseDesktopSignIn("not json", QoderUsage.Global) is null
             && QoderUsage.ReadIdePort(info) == 56510 && QoderUsage.ReadIdePort(Path.Combine(root, "none.json")) is null);
 
         Tokens(root, check);

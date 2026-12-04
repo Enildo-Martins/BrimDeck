@@ -405,7 +405,7 @@ static class AgendaTests
         var back = System.Text.Json.JsonSerializer.Deserialize<DeckSettings>(System.Text.Json.JsonSerializer.Serialize(new DeckSettings { AgendaPage = false, AgendaWidth = 900, AgendaView = AgendaView.Note, AgendaBlocks = true, LastPage = DeckPage.Agenda }))!;
         var older = SettingsMigrations.Read("""{"AppVersion":"1.3.0","PageOrder":[5,0,1,2,3,4]}""");
         check("Agenda page settings: enum/opening, round-trip/copy, and pre-Agenda PageOrder migration",
-            (int)DeckPage.Agenda == 6 && DeckPages.Opening(DefaultDeckPage.Agenda) == DeckPage.Agenda
+            (int)DeckPage.Agenda == 6 && (int)DefaultDeckPage.Agenda == 8 && DeckPages.Opening(DefaultDeckPage.Agenda) == DeckPage.Agenda
             && !back.AgendaPage && back.AgendaWidth == 900 && back.AgendaView == AgendaView.Note && back.AgendaBlocks && back.Copy().AgendaView == AgendaView.Note
             && older.AgendaPage && older.PageOrder[^1] == DeckPage.Agenda && older.PageOrder[0] == DeckPage.Notices);
 

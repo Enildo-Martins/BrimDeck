@@ -212,6 +212,8 @@ static class DeviceProtocolTests
             && Dongles.F83Battery(oldGw, Bytes("00 A1 02 8F 00 01 50 00")) == new BatteryRead(80, true)
             && Dongles.F83Battery(Dongles.F83Find(0x2023, 0xF013)!, Bytes("00 A1 00 02 02 00 83 01 6E 00")) == new BatteryRead(100, true)
             && Dongles.Find(0x33E4, 0x3854, 0xFFFF, "", 65, 1, 1, 64, 64) == Dongles.Protocol.F83
+            && Dongles.Find(0x33E4, 0x3854, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed
+            && Dongles.Find(0x33E4, 0x3817, 0xFF02, "", 0, 1, 0x0002, 17, 17) is null
             && Dongles.Find(0x36A7, 0xA880, 0xFFFF, "WLmouse Beast X Max", 513) is null
             && Dongles.Find(0x36A7, 0xA856, 0xFFFF, "BEAST X V2 DFU", 65) is null && Dongles.Find(0x36A7, 0xA857, 0xFFFF, "WLmouse Boot", 65) is null
             && Dongles.F83Collection(lamzu, 2, 0xFF00, 65, "LAMZU Orbital 8K Dongle") && Dongles.F83Collection(lamzu, 1, 0xFF00, 65)

@@ -317,6 +317,16 @@ internal static class BrimCliTests
             && CommandPath.Without(CommandPath.With(path, app, Expand), app, Expand) == path
             && CommandPath.Without(null, app, Expand) == "");
 
+        check("PATH: entries are split as written, other folders are left alone, and nothing is added twice",
+            CommandPath.Entries(path).SequenceEqual([@"C:\Windows\system32", @"C:\Windows", @"%TOOLS%\bin", @"""C:\Program Files\Some;Tool\bin"""])
+            && !CommandPath.Contains("", app, Expand) && CommandPath.Contains(" " + app + " ", app + "\\", Expand) && CommandPath.Contains(path, @"D:\tools\bin", Expand)
+            && !CommandPath.Contains(@"C:\Users\Li\AppData\Local\Programs", app, Expand)
+            && CommandPath.With(path + ";", app, Expand) == path + ";" + app && CommandPath.With("", app, Expand) == app
+            && CommandPath.With(path + ";" + app.ToUpperInvariant() + "\\", app, Expand) == path + ";" + app.ToUpperInvariant() + "\\"
+            && CommandPath.Contains(@"C:\Windows;""D:\a;b""", @"D:\a;b", Expand)
+            && CommandPath.Without(path + ";" + app, app, Expand) == path && CommandPath.Without(path, app, Expand) == path
+            && CommandPath.Without(app, app, Expand) == "" && CommandPath.Without(path, "", Expand) == path);
+
         check("PATH: handles blank folders, drive roots, and default system environment expansion",
             !CommandPath.Contains(path + ";;", "", Expand) && CommandPath.With(path, " ", Expand) == path
             && CommandPath.Contains(@"D:\;C:\Windows", @"D:\", Expand) && !CommandPath.Contains(@"D:\tools", @"D:\", Expand)

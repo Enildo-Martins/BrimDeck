@@ -81,6 +81,20 @@ static class BrandsHeadsetTests
             && RazerHeadsets.BarracudaBattery(Hex("01 80 0A 50 49 08 00 00 00 00 00 00 00 21 01 01 37", 64)) == new BatteryRead(55)
             && RazerHeadsets.BarracudaCharging(bcCharge) == false
             && Untaken(Shape(0x1532, 0x0552, 0xFF00, 1, outputIds: [0x01]), brand));
+        var paLevelReply = (byte[])paCharge.Clone(); paLevelReply[12] = 0x21; paLevelReply[15] = 79;
+        check("Razer PA and Barracuda Pro: the exact query and remote-mode frames; charging answers, a level over 100 and the frames read back are not levels",
+            pa.Request.AsSpan(0, 11).SequenceEqual(Hex("02 80 08 00 00 50 41 08 00 03 21")) && pa.Request.Skip(11).All(b => b == 0)
+            && pa.Before.All(frame => frame.AsSpan(0, 12).SequenceEqual(Hex("02 80 07 00 00 50 41 0E 00 02 E1 01")))
+            && pa.After[0].AsSpan(0, 12).SequenceEqual(Hex("02 80 07 00 00 50 41 0E 00 02 E1 00"))
+            && RazerHeadsets.PaBattery(Hex("02 0E 50 49 08 CF B6 E0 05 00 04 00 2A 01 01 00", 64)) is null
+            && RazerHeadsets.PaBattery(Hex("02 0E 50 49 08 CE 92 DE 05 00 04 00 21 01 01 C8", 64)) is null
+            && RazerHeadsets.PaBattery(pa.Before[0]) is null && RazerHeadsets.PaCharging(paLevelReply) is null
+            && bc.Request.AsSpan(0, 9).SequenceEqual(Hex("01 80 08 50 41 08 08 03 21"))
+            && bc.Before.Single().AsSpan(0, 10).SequenceEqual(Hex("01 80 07 50 41 0E 08 02 E1 01"))
+            && bc.After.Single().AsSpan(0, 10).SequenceEqual(Hex("01 80 07 50 41 0E 08 02 E1 00"))
+            && RazerHeadsets.BarracudaBattery(Hex("01 80 0A 50 49 08 00 00 00 00 00 00 00 21 02 01 37", 64)) == new BatteryRead(55)
+            && RazerHeadsets.BarracudaBattery(Hex("01 80 0A 50 49 08 00 00 00 00 00 00 00 2A 01 01 01", 64)) is null
+            && RazerHeadsets.BarracudaBattery(bc.Request) is null);
 
         var v3Dongle = Shape(0x1532, 0x057A, 0xFF14, 1, 5, outputIds: [0x02], name: "BlackShark V3 HID");
         var v3Way = Way(v3Dongle);
@@ -187,6 +201,15 @@ static class BrandsHeadsetTests
         var omni = Shape(0x1038, 0x2290, 0xFFC0, 1, 3, outputIds: [0x01]);
         var proWl = Shape(0x1038, 0x1290, 0xFF00, 1, 0, 32, 31, outputIds: [0x40, 0x41]);
         var proWay = Way(proWl);
+        string? SteelBrand(HidShape s) => BrandFamilies.Find(s) is { } f && f.Ways.Count > 0 ? f.Family.Brand : null;
+        check("Arctis Pro Wireless: other interfaces, usage pages, shorter output reports and report ids are not asked; not a Headsets model; 25 % a step, over 4 none",
+            SteelBrand(proWl with { Interface = -1 }) == brand && SteelBrand(proWl with { UsagePage = 0xFFC0 }) == brand
+            && SteelBrand(proWl with { Interface = 3 }) is null && SteelBrand(proWl with { Interface = 5 }) is null
+            && SteelBrand(proWl with { UsagePage = 0x000C }) is null && SteelBrand(proWl with { UsagePage = 0x00FF }) is null
+            && SteelBrand(proWl with { OutputLength = 30 }) is null && SteelBrand(Shape(0x1038, 0x1290, 0xFF00, 1, 0, 32, 31, outputIds: [0x06])) is null
+            && Headsets.Find(0x1038, 0x1290) is null
+            && proWay.Parse(Hex("00", 31)) == new BatteryRead(0, Accuracy: BatteryAccuracy.Steps) && proWay.Parse(Hex("01", 31)) == new BatteryRead(25, Accuracy: BatteryAccuracy.Steps)
+            && proWay.Parse(Hex("04 01", 31)) == new BatteryRead(100, Accuracy: BatteryAccuracy.Steps) && proWay.Parse(Hex("05", 31)) is null);
         check("SteelSeries headsets (Arctis 1/Plus/Nova 5/Buds/Elite/Omni & Pro Wireless): collections, layouts, asleep and Pro Wireless gate",
             Names(arctis1, brand).SequenceEqual(["steelseries-headset.arctis1"]) && Names(nova5, brand).SequenceEqual(["steelseries-headset.status"])
             && Names(elite, brand).SequenceEqual(["steelseries-headset.status1"]) && BrandFamilies.Find(buds)!.Value.Family.Kind(buds) == DeviceKind.Earbuds

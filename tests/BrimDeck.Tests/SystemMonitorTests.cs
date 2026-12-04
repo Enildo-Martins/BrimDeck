@@ -306,6 +306,10 @@ static class SystemMonitorTests
         check("Pages: legacy MouseWheelPages switch migrates to MouseWheel and is not re-serialized",
             wheelOff.MouseWheel == MouseWheelAction.None && wheelOn.MouseWheel == MouseWheelAction.Pages
             && !JsonSerializer.Serialize(wheelOff).Contains("MouseWheelPages"));
+        check("Saved enum numbers stay as before: wheel actions, pages and opening choices",
+            (int)MouseWheelAction.None == 0 && (int)MouseWheelAction.Pages == 1 && (int)MouseWheelAction.Volume == 2
+            && (int)DeckPage.Usage == 0 && (int)DeckPage.Music == 1 && (int)DeckPage.Monitor == 2
+            && (int)DefaultDeckPage.Monitor == 3 && (int)DefaultDeckPage.Hover == 6);
 
         var sizes = new DeckSettings { Width = 500, Height = 150, MusicWidth = 700, MusicHeight = 180, MonitorWidth = 600, MonitorHeight = 300, ClipboardWidth = 480, ClipboardHeight = 160, AgendaWidth = 640, AgendaHeight = 260, WeatherPage = false };
         bool largestAll = DeckPages.Largest(sizes) == (700, 300);

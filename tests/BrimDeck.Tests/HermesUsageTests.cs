@@ -7,6 +7,7 @@ static class HermesUsageTests
 {
     public static async Task Run(string root, Action<string, bool> check)
     {
+        check("Hermes keeps its saved identifier", ProviderCatalog.Key(ProviderId.Hermes) == "hermes" && (int)ProviderId.Hermes == 43);
         var local = Path.Combine(root, "hermes-local");
         var native = Path.Combine(local, "hermes");
         var custom = Path.Combine(root, "hermes-custom");
