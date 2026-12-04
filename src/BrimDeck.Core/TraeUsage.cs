@@ -577,7 +577,8 @@ public static class TraeUsage
             var walPath = _path + "-wal";
             try
             {
-                if (!File.Exists(walPath)) return true;
+                // A WAL read from that has gone was copied into the database file and deleted meanwhile.
+                if (!File.Exists(walPath)) return _walHeader is null;
                 using var wal = File.OpenHandle(walPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 var length = RandomAccess.GetLength(wal);
                 if (_walHeader is null) return length <= 32;

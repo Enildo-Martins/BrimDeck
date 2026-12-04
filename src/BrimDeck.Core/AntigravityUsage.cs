@@ -130,6 +130,7 @@ public sealed class AntigravityUsage
             // Recent messages may still sit in the write-ahead log, so it counts towards the file's age and identity.
             var wal = new FileInfo(database + "-wal");
             var info = new FileInfo(database);
+            if (!info.Exists) continue;
             var modified = wal.Exists && wal.LastWriteTimeUtc > info.LastWriteTimeUtc ? wal.LastWriteTimeUtc : info.LastWriteTimeUtc;
             if (modified < start.UtcDateTime) continue;
             visited.Add(database);

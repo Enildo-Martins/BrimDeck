@@ -225,10 +225,11 @@ internal sealed partial class WeatherView : Grid
         {
             if (ReferenceEquals(_token, cts))
             {
-                _token = null;
+                // Cancelled too (the page left): nothing fetches any more, so the page opened again fetches anew.
+                _token = null; _fetching = false;
                 if (!token.IsCancellationRequested)
                 {
-                    _fetching = false; _tried = true;
+                    _tried = true;
                     _failed = !ok;
                     if (ok) _reason = null;
                     Schedule(ok ? AutoInterval : RetryInterval);

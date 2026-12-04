@@ -780,7 +780,7 @@ internal sealed partial class WeatherView
         AnimationClock? running = null;
         void SlideTo(double to, bool eased, Action? then)
         {
-            hover.Children.Clear(); hover.Tag = null;
+            hover.Children.Clear(); hover.Tag = null; CutCurve(null);
             foreach (var element in outside) element.Visibility = Visibility.Visible;
             double x = -to * slot;
             if (!eased || !_app.Settings.Animations)

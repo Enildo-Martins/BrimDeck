@@ -108,8 +108,9 @@ public static class MiMoUsage
     //      the browser to its sign-in page instead, and the user has to sign in again.
     //   3. /api/sts sets the MiMo server's cookies.
     // Each request carries the user agent of the browser that signed in. Null when the account's sign-in was refused; the session
-    // returned holds both the MiMo server's new cookies and the account's, and has to be kept.
-    public static async Task<MiMoSession?> RenewAsync(MiMoSession session, HttpMessageHandler? handler, CancellationToken cancellation)
+    // returned holds both the MiMo server's new cookies and the account's, and has to be kept. keep: given the session with the
+    // account's replaced cookies as soon as step 2 answers, so a later step that fails does not lose the new passToken.
+    public static async Task<MiMoSession?> RenewAsync(MiMoSession session, HttpMessageHandler? handler, CancellationToken cancellation, Action<MiMoSession>? keep = null)
     {
         if (CookieValue(session.Account, "passToken").Length == 0) return null;
         using var http = new HttpClient(handler ?? new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }, handler is null) { Timeout = TimeSpan.FromSeconds(20) };
@@ -128,6 +129,7 @@ public static class MiMoUsage
         if (Next(first, start) is not { Scheme: "https", Host: AccountHost } login) return null;
         using var second = await Get(login, session.Account);
         var account = Merge(session.Account, SetCookies(second));
+        if (account != session.Account && account.Length > 0) keep?.Invoke(session with { Account = account });
         if (Next(second, login) is not { Scheme: "https" } sts || sts.Host != server) return null;
         using var third = await Get(sts, "");
         var cookie = Merge(session.Cookie, SetCookies(third));

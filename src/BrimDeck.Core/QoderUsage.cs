@@ -244,7 +244,7 @@ public static class QoderUsage
             if (response.Get("subtype").Text() != "success")
             {
                 // The plan only names the column; without it the credits still show.
-                if (requestId == "brimdeck-3") return Parse(usage, "");
+                if (requestId == "brimdeck-3") { await Request("brimdeck-4", "shutdown"); return Parse(usage, ""); }
                 throw new DaemonException(response.Get("code").Text(), response.Get("error").Text());
             }
             var result = response.Get("response");

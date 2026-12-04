@@ -483,7 +483,7 @@ internal sealed partial class MonitorView : Grid
         {
             string reason = Loc.T("暂无读数：", "No reading: ") + snapshot.Gpu.Reason;
             _nextGpu = null;
-            if (!cpuMain) _gpuGauge.Button = null;
+            if (!cpuMain || _gridMode) _gpuGauge.Button = null;
             _gpuGauge.Set(null, "—", "", "", reason, motion);
             _gpuBlock?.Set(null, null, reason, motion);
             _gpuGraph?.Set([], motion);

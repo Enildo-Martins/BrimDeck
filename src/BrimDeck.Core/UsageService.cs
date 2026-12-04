@@ -1764,7 +1764,7 @@ public sealed partial class UsageService(IDesktopSources desktop, DataLocations?
             {
                 response.Dispose();
                 bool waiting = _mimoRenewFailed is { } failed && now >= failed && now - failed < TimeSpan.FromMinutes(10);
-                var renewed = waiting ? null : await MiMoUsage.RenewAsync(session, null, ct);
+                var renewed = waiting ? null : await MiMoUsage.RenewAsync(session, null, ct, kept => desktop.SaveMiMoSession(kept.Serialize()));
                 if (renewed is null) { if (!waiting) _mimoRenewFailed = now; SignedOut(); return; }
                 _mimoRenewFailed = null;
                 desktop.SaveMiMoSession(renewed.Serialize());

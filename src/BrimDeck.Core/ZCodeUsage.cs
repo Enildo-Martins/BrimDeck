@@ -262,7 +262,8 @@ public sealed class LatestResponse
             var root = await load(timeout.Token);
             if (accept(root)) result = root; else error = new InvalidDataException();
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException or OperationCanceledException) { error = ex; }
+        // Every failure is kept here: a caller that took the last result does not wait for this task, so nothing else would see it.
+        catch (Exception ex) when (ex is not OutOfMemoryException) { error = ex; }
         lock (_sync)
         {
             if (account != _account) return;

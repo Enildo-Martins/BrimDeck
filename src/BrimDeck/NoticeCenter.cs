@@ -1212,8 +1212,11 @@ internal sealed partial class NoticeCenter : IDisposable
         _ = Task.Run(() => Log($"Dropped {count} reminders or stopwatches beyond {NoticeHub.MaxPending} (C-M3)."));
     }
 
+    // Failures are logged from several threads; one at a time, so a rename or an append does not fail on another's open file.
+    private static readonly object LogGate = new();
     private static void Write(string entry)
     {
+        lock (LogGate)
         try
         {
             var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "BrimDeck", "notices.log");

@@ -56,7 +56,7 @@ internal static partial class QoderDesktopReader
         try
         {
             key = ChromiumSecrets.Key(Path.Combine(folder, "Local State"));
-            plain = ChromiumSecrets.Decrypt(key, Convert.ToBase64String(File.ReadAllBytes(file)));
+            plain = ChromiumSecrets.Decrypt(key, Convert.ToBase64String(SharedFile.ReadAllBytes(file)));
             return Encoding.UTF8.GetString(plain);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or FormatException or CryptographicException or ArgumentException)

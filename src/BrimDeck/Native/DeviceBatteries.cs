@@ -131,7 +131,7 @@ internal sealed class DeviceBatteries : IDisposable
         _dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
             var later = new DispatcherTimer(DispatcherPriority.Background, _dispatcher) { Interval = TimeSpan.FromSeconds(2) };
-            later.Tick += (_, _) => { later.Stop(); DeviceReadStore.Book.Again(Environment.TickCount64, woke: true); _readNowAt = 0; ReadNow(); };
+            later.Tick += (_, _) => { later.Stop(); if (_disposed) return; DeviceReadStore.Book.Again(Environment.TickCount64, woke: true); _readNowAt = 0; ReadNow(); };
             later.Start();
         });
     }

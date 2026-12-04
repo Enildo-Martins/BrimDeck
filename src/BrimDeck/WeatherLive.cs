@@ -38,6 +38,9 @@ internal sealed class WeatherLive
 
     internal static void Located(City city) => _lastLocation = (city, DateTimeOffset.UtcNow);
 
+    private static void Save(City city, string source, Reading reading, DateTimeOffset? locatedAt)
+        => WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, source, reading, locatedAt)));
+
     internal static void Wake()
     {
         foreach (var live in Active.Values)
@@ -50,12 +53,18 @@ internal sealed class WeatherLive
         var reading = new Reading(city.Brief, temp, snapshot.Current.FeelsLike, snapshot.WeatherCode, snapshot.IsDay, at);
         if (_recent is { } previous && previous.City == city && previous.Source == source && previous.Value.At > at) return;
         _recent = (city, source, reading);
+        bool shown = false;
         foreach (var live in Active.Values.ToArray())
         {
-            if (live.Key.Source != source || (live.Key.City ?? live._located) != city || live.Latest?.At >= at) continue;
+            if (live.Key.Source != source || (live.Key.City ?? live._located) != city) continue;
+            shown = true;
+            if (live.Latest?.At >= at) continue;
             live.Latest = reading;
             live.Changed?.Invoke();
         }
+        // A place the collapsed row shows is kept for the next start as its own readings are (Read): in the smooth mode with the
+        // weather page on, it reads only through here. Another place the page shows does not replace it.
+        if (shown) Save(city, source, reading, _lastLocation is { } located && located.City == city ? located.At : null);
     }
 
     private readonly DispatcherTimer _timer = new(DispatcherPriority.Background);
@@ -201,7 +210,7 @@ internal sealed class WeatherLive
                     {
                         Latest = new(city.Brief, temp, current.FeelsLike, current.Code, current.IsDay ?? true, at);
                         _recent = (city, _selection.Source, Latest);
-                                        WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, _selection.Source, Latest, _selection.City is null ? _locatedAt : null)));
+                        Save(city, _selection.Source, Latest, _selection.City is null ? _locatedAt : null);
                     }
                     _next = now + Interval;
                 }
