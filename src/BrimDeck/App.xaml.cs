@@ -69,8 +69,9 @@ public partial class App : Application
     internal DeviceBatteryPace DevicePace { get; } = new();
     internal event Action? DevicesChanged;
     private readonly HashSet<MainWindow> _devicePages = [], _deviceStrips = [];
-    // The panels whose collapsed row shows readings or is only hidden for now (the panel open, a notice in it, PresentMonitor): the
-    // temperatures the row shows are read for these, so a row shown again has them in its first readings and not a dash.
+    // The panels whose collapsed row shows readings or is only hidden for now (the panel open, PresentMonitor; a notice over the
+    // row counts as shown): the temperatures the row shows are read for these, so a row shown again has them in its first
+    // readings and not a dash.
     private readonly HashSet<MainWindow> _heldStrip = [];
     public CancellationTokenSource Lifetime { get; } = new();
     public bool Exiting { get; private set; }

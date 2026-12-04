@@ -47,7 +47,10 @@ public partial class MainWindow
         // only hidden for now (the panel open) keeps its temperatures read while the sampler runs (App.UpdateMonitorExtras). A row
         // whose only chosen reading is the battery reads the devices (UpdateDevicesDemand), not the system.
         bool heldStrip = StripNeedsSystem && (_compactStrip is not null || StripAwaits()) && IsVisible && !IsSuppressed && !DisplayPower.Off && EffectiveStyle != CompactStyle.Line;
-        bool strip = heldStrip && !_expanded && !_islandCovered;
+        // A notice covers the row for a few seconds only: the row keeps being read under it, so it shows current figures again as the
+        // notice goes instead of dashes while a paused sampler starts over. It takes no readings while covered (MonitorUpdated), only
+        // the newest one as it shows again.
+        bool strip = heldStrip && !_expanded, stripShown = strip && !_islandCovered;
         // The line that opens into the capsule or the notch keeps the readings that style shows current, as that style does, so they
         // show as soon as it opens (MainWindow.Peek.cs); the line that opens the panel reads none.
         bool ahead = StripNeedsSystem && LineIsland is { } island && Settings.ShowsMonitor(island) && EffectiveStyle == CompactStyle.Line
@@ -66,8 +69,8 @@ public partial class MainWindow
         // Neither took readings while hidden: they show the current ones, or dashes once the sampler has paused, never the
         // figures they showed last time.
         if (page && !_monitorShowing) _monitorView?.Update(_app.Monitor?.Latest ?? WaitingSnapshot, motion: false);
-        if (strip && !_stripShowing) UpdateCompactStrips(_app.Monitor?.Latest, motion: false);
-        _monitorShowing = page; _stripShowing = strip;
+        if (stripShown && !_stripShowing) UpdateCompactStrips(_app.Monitor?.Latest, motion: false);
+        _monitorShowing = page; _stripShowing = stripShown;
         // The devices page and the collapsed battery reading ask on the same occasions.
         UpdateDevicesDemand();
     }
