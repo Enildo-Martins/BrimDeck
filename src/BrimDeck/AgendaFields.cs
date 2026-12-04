@@ -235,7 +235,14 @@ internal static class AgendaFields
         var host = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ContentHost");
         host.SetValue(FrameworkElement.VerticalAlignmentProperty, new TemplateBindingExtension(Control.VerticalContentAlignmentProperty));
         host.SetValue(ScrollViewer.FocusableProperty, false);
-        frame.AppendChild(host);
+        // Under the words, a layer for the selection's band where LetterBox draws it itself.
+        var bands = new FrameworkElementFactory(typeof(Canvas), "Bands");
+        bands.SetValue(UIElement.IsHitTestVisibleProperty, false);
+        bands.SetValue(UIElement.ClipToBoundsProperty, true);
+        var layers = new FrameworkElementFactory(typeof(Grid));
+        layers.AppendChild(bands);
+        layers.AppendChild(host);
+        frame.AppendChild(layers);
         var box = new LetterBox
         {
             Template = new ControlTemplate(typeof(TextBox)) { VisualTree = frame }, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(look.Primary),
@@ -253,7 +260,7 @@ internal static class AgendaFields
         return box;
     }
 
-    // A hint for box, laid over it: a box like it (LetterBox, its template, font, padding and frame) that only shows the words, so
+    // A hint for box, laid over it: a box like it (LetterBox, its template, font, line height, padding and frame) that only shows the words, so
     // they are where the typed words will be to the pixel at any display scale. It takes no pointer, focus or keyboard.
     public static TextBox Hint(TextBox box, string text, string color)
     {
@@ -264,6 +271,7 @@ internal static class AgendaFields
             VerticalContentAlignment = box.VerticalContentAlignment, TextAlignment = box.TextAlignment, IsReadOnly = true, Focusable = false, IsTabStop = false,
             IsHitTestVisible = false, IsUndoEnabled = false, Sample = (box as LetterBox)?.Sample
         };
+        TextBlock.SetLineHeight(hint, TextBlock.GetLineHeight(box)); TextBlock.SetLineStackingStrategy(hint, TextBlock.GetLineStackingStrategy(box));
         return hint;
     }
 
@@ -297,98 +305,6 @@ internal static class AgendaFields
         AutomationProperties.SetName(toggle, name);
         Paint();
         return toggle;
-    }
-}
-
-// A text box whose one line of letters sits in the middle of its height as drawn, the way the panel's button labels do
-// (InkCentredText): a TextBox centres its line box, in which the panel font's Chinese sits about 1 DIP low (2 to 4 device pixels
-// at 150% and more). Sample: the letters it centres ("中" for Chinese words, anything else for figures); null leaves the box as
-// it is. Its hint takes the same Sample (InkCentredText.Sample), so the hint is where the typed words go.
-//
-// A text box lays its line out unlike a TextBlock (at 100% its letters came 0.7 pixel lower than a TextBlock's in the same font),
-// so the letters are measured in a box like this one: Sample drawn once in it for each font, size and display scale, against the
-// top of its line (WPF's TextBoxView). After each layout, as InkCentredLabel does for the settings buttons, this box's line is
-// found where it was laid out and moved by whole device pixels to put the letters' middle at the box's.
-internal sealed class LetterBox : TextBox
-{
-    private static readonly Dictionary<(string, string, double, int, TextFormattingMode, double, double, VerticalAlignment, Thickness, Thickness), (double Top, double Bottom)> Spans = [];
-    private string? _sample;
-    private FrameworkElement? _host, _line;
-    private readonly TranslateTransform _shift = new();
-
-    public LetterBox()
-    {
-        Loaded += (_, _) => { LayoutUpdated -= Recentre; LayoutUpdated += Recentre; };
-        Unloaded += (_, _) => LayoutUpdated -= Recentre;
-        SizeChanged += Recentre;
-    }
-
-    public string? Sample { get => _sample; set { _sample = value; Recentre(null, EventArgs.Empty); } }
-
-    // A box that only shows words (a hint, AgendaFields.Hint): not offered to screen readers, which read the hint as the real box's name.
-    public bool Silent { get; init; }
-
-    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => Silent ? null! : base.OnCreateAutomationPeer();
-
-    public override void OnApplyTemplate()
-    {
-        base.OnApplyTemplate();
-        _host = GetTemplateChild("PART_ContentHost") as FrameworkElement;
-        _line = null;
-        if (_host is not null) _host.RenderTransform = _shift;
-    }
-
-    private void Recentre(object? sender, EventArgs e)
-    {
-        if (_host is null || ActualHeight <= 0) return;
-        if (_sample is null) { _shift.Y = 0; return; }
-        double pixels = UI.PixelsPerDip(this);
-        if (pixels <= 0 || (_line ??= Line(_host)) is not { } line || Template is null) return;
-        var (top, bottom) = Span(pixels);
-        // Where the line's top is in the box without the shift, and the whole pixels that bring the letters' middle to the box's.
-        // Where none does (an odd number of pixels left above and below them), they go half a pixel up rather than down: rounded to
-        // even, the time fields' figures sat half a pixel low at some scales and high at others.
-        double at = line.TransformToAncestor(this).Transform(new Point()).Y - _shift.Y;
-        double shift = Math.Ceiling((ActualHeight / 2 - (at + (top + bottom) / 2)) * pixels - .5) / pixels;
-        if (Math.Abs(shift - _shift.Y) > 1e-6) _shift.Y = shift;
-    }
-
-    // Where Sample's letters start and end below the top of the line, in DIP, drawn in a box with this one's template and font, as
-    // tall as this one and its line placed as this one's is (the same frame, padding and alignment). Where the line is centred on
-    // half a pixel (a 17 high line in a 28 high field at 100%), layout rounding moves the line a whole pixel but its letters are
-    // drawn from where it would have been, a pixel lower in it than in a box only as tall as its line: measured so, the time
-    // fields' figures stayed 1.5 pixels low.
-    private (double Top, double Bottom) Span(double pixels)
-    {
-        var mode = TextOptions.GetTextFormattingMode(this);
-        // The boxes' templates differ only in their corners (AgendaFields.Box), which do not move the line.
-        var key = (_sample!, FontFamily.Source, FontSize, FontWeight.ToOpenTypeWeight(), mode, pixels, ActualHeight, VerticalContentAlignment, BorderThickness, Padding);
-        if (Spans.TryGetValue(key, out var span)) return span;
-        var probe = new TextBox { Template = Template, Text = _sample, FontFamily = FontFamily, FontSize = FontSize, FontWeight = FontWeight, FontStyle = FontStyle,
-            Foreground = Brushes.White, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent, BorderThickness = BorderThickness, Padding = Padding,
-            Height = ActualHeight, VerticalContentAlignment = VerticalContentAlignment, UseLayoutRounding = true };
-        TextOptions.SetTextFormattingMode(probe, mode);
-        VisualTreeHelper.SetRootDpi(probe, new DpiScale(pixels, pixels));
-        probe.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        probe.Arrange(new Rect(probe.DesiredSize));
-        var (top, bottom) = InkCentredText.Ink(probe, pixels);
-        double lineTop = Line(probe) is { } line ? line.TransformToAncestor(probe).Transform(new Point()).Y : 0;
-        span = (top - lineTop, bottom - lineTop);
-        if (Spans.Count > 32) Spans.Clear();
-        Spans[key] = span;
-        return span;
-    }
-
-    // The element the box draws its lines in (WPF's TextBoxView), whose top is the first line's.
-    private static FrameworkElement? Line(DependencyObject node)
-    {
-        for (int i = 0, count = VisualTreeHelper.GetChildrenCount(node); i < count; i++)
-        {
-            var child = VisualTreeHelper.GetChild(node, i);
-            if (child is FrameworkElement element && child.GetType().Name == "TextBoxView") return element;
-            if (Line(child) is { } found) return found;
-        }
-        return null;
     }
 }
 

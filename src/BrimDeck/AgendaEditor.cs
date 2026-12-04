@@ -88,7 +88,7 @@ internal sealed class AgendaEditor : Grid
         Children.Add(head);
 
         // ---- An event ----
-        _title = Field(look, keyboard, 14, 20, FontWeights.SemiBold, Loc.T("标题", "Title"), out var titleField);
+        _title = Field(look, keyboard, 14, 20, FontWeights.SemiBold, Loc.T("标题", "Title"), out var titleField, sample: "中");
         _title.MaxLines = 2;
         _title.PreviewKeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Submit(); } };
         StartDay = AgendaFields.Date(look, Loc.T("开始日期", "Start date"));
@@ -169,11 +169,12 @@ internal sealed class AgendaEditor : Grid
     private long _shownAt;
     [System.Runtime.InteropServices.DllImport("user32")] private static extern uint GetDoubleClickTime();
 
-    // A text field on the fill, wrapping, with its hint where its words go; size and line: its words' size and line height.
-    private static TextBox Field(PanelLook look, Action<TextBox> keyboard, double size, double line, FontWeight weight, string hint, out Grid field)
+    // A text field on the fill, wrapping, with its hint where its words go; size and line: its words' size and line height. sample:
+    // while it is one line, its letters are centred by these (LetterBox); null keeps them at the top, as a field of many lines does.
+    private static TextBox Field(PanelLook look, Action<TextBox> keyboard, double size, double line, FontWeight weight, string hint, out Grid field, string? sample = null)
     {
         var box = AgendaFields.Box(look, keyboard, size);
-        ((LetterBox)box).Sample = null;
+        ((LetterBox)box).Sample = sample;
         box.Background = UI.Brush(look.Fill);
         box.FontWeight = weight;
         box.TextWrapping = TextWrapping.Wrap;
@@ -182,7 +183,6 @@ internal sealed class AgendaEditor : Grid
         TextBlock.SetLineHeight(box, line); TextBlock.SetLineStackingStrategy(box, LineStackingStrategy.BlockLineHeight);
         AutomationProperties.SetName(box, hint);
         var shown = AgendaFields.Hint(box, hint, look.Tertiary);
-        TextBlock.SetLineHeight(shown, line); TextBlock.SetLineStackingStrategy(shown, LineStackingStrategy.BlockLineHeight);
         shown.TextWrapping = TextWrapping.NoWrap;
         box.TextChanged += (_, _) => shown.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         field = new Grid { Children = { box, shown } };
