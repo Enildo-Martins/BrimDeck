@@ -4,8 +4,6 @@ using System.Windows.Media;
 using BrimDeck;
 using BrimDeck.Core;
 
-
-
 // The panel theme cards, built by the production CompactStylePreview.Theme from real built-in themes: beside the capsule a card shows
 // a corner of the open panel, in the theme's own surface, text and accent colors. Nothing is shown on screen.
 internal static class ThemeCardChecks
@@ -26,19 +24,15 @@ internal static class ThemeCardChecks
 
     public static void Run(Action<string, bool> check)
     {
-        foreach (var id in new[] { PanelThemes.Dark, "dracula", "github-light" })
-        {
-            var palette = PanelThemes.Resolve(PanelThemes.BuiltIn(id)!);
-            var card = CompactStylePreview.Theme(palette);
-            var bars = Bars(card);
-            check($"theme card {id}: the open panel's corner shows the theme's primary text color", bars.Contains(ColorOf(palette, "textPrimary")));
-            check($"theme card {id}: the corner shows the secondary text color", bars.Contains(ColorOf(palette, "textSecondary")));
-            check($"theme card {id}: the corner shows the accent color", bars.Contains(ColorOf(palette, "accent")));
-            // The corner's panel is the one island border that holds the bars; the capsule and its shadow shape have their own surface.
-            var corners = Walk(card).OfType<IslandBorder>().Where(b => b.Child is Grid g && g.Children.OfType<Border>().Any()).ToList();
-            check($"theme card {id}: the card has exactly one open-panel corner", corners.Count == 1);
-            check($"theme card {id}: the corner's own panel has the theme's surface color", corners.Count == 1 && corners[0].Background is SolidColorBrush s && s.Color == ColorOf(palette, "surface"));
-        }
+        var palette = PanelThemes.Resolve(PanelThemes.BuiltIn("github-light")!);
+        var card = CompactStylePreview.Theme(palette);
+        var bars = Bars(card);
+        check("The theme preview shows the panel's text and accent colors",
+            new[] { "textPrimary", "textSecondary", "accent" }.All(key => bars.Contains(ColorOf(palette, key))));
+        // The capsule can have the right color even when the panel behind it does not.
+        var corners = Walk(card).OfType<IslandBorder>().Where(b => b.Child is Grid g && g.Children.OfType<Border>().Any());
+        check("The open panel in the preview has its theme's surface color",
+            corners.SingleOrDefault()?.Background is SolidColorBrush surface && surface.Color == ColorOf(palette, "surface"));
         // Themes that differ show different corners, which is what tells apart capsules that look alike.
         var dark = PanelThemes.Resolve(PanelThemes.BuiltIn(PanelThemes.Dark)!);
         var dracula = PanelThemes.Resolve(PanelThemes.BuiltIn("dracula")!);

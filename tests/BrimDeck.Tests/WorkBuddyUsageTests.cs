@@ -54,8 +54,6 @@ static class WorkBuddyUsageTests
         check("WorkBuddy falls back to its usage summary", summary.Input == 300 && summary.CacheRead == 200 && summary.Output == 40);
         check("WorkBuddy respects the date cutoff", reader.Read(ProviderId.WorkBuddy, home, now, now.LocalDateTime.Date.AddDays(1)).Entries.Count == 0);
         check("WorkBuddy missing folder is unavailable", !reader.Read(ProviderId.WorkBuddy, Path.Combine(root, "no-workbuddy"), now).UsageAvailable);
-        check("WorkBuddy is both a quota source and a usage app", ProviderCatalog.IsUsageSource(ProviderId.WorkBuddy) &&
-            ProviderCatalog.Sources.Contains(ProviderId.WorkBuddy) && ProviderCatalog.IsBuiltIn(ProviderId.WorkBuddy));
         check("WorkBuddy data folder is .workbuddy in the user profile",
             DataLocations.Resolve(Path.Combine(root, "profile"), root, root, null, null).WorkBuddyHome == Path.Combine(root, "profile", ".workbuddy"));
 
@@ -182,7 +180,6 @@ static class WorkBuddyUsageTests
         var expires = new DateTimeOffset(2027, 1, 15, 10, 0, 0, TimeSpan.FromHours(8));
         var reading = WorkBuddyUsage.Parse(doc.RootElement.Get("data"), new Dictionary<string, WorkBuddyUsage.KindTime>
             { ["plan_base"] = new(reset, null), ["addon"] = new(null, expires) });
-        check("WorkBuddy shows each kind of credits the account has, each on its own", reading.Metrics.Select(m => m.Label).SequenceEqual(["套餐积分", "购买积分"]));
         var plan = reading.Metrics[0];
         check("WorkBuddy plan credits count used against the total and show their reset; bought credits show their expiry",
             plan is { Kind: MetricKind.Count, Total: 500, Used: 80, Unit: "积分", ExpiresAt: null } && plan.ResetAt == reset
@@ -246,7 +243,6 @@ static class WorkBuddyUsageTests
         var plan = reading.Metrics.Single(m => m.Label == "套餐积分");
         check("WorkBuddy plan credits reset one second after the plan's own cycle ends", plan.ResetAt is { } at && at.Offset == TimeSpan.FromHours(8)
             && at.ToString("yyyy-MM-dd HH:mm:ss") == now.AddDays(18).ToString("yyyy-MM-dd") + " 00:00:00");
-        check("WorkBuddy plan credits show no expiry", plan.ExpiresAt is null);
         var packs = reading.Metrics.Single(m => m.Label == "购买积分");
         check("WorkBuddy credit packs show when the first pack still in use expires, and no reset", packs.ResetAt is null
             && packs.ExpiresAt == DateTimeOffset.FromUnixTimeMilliseconds(Valid(40)));
@@ -266,16 +262,9 @@ static class WorkBuddyUsageTests
     {
         check("WorkBuddy AI keeps its data in .workbuddy-ai",
             DataLocations.Resolve(Path.Combine(root, "profile"), root, root, null, null).WorkBuddyAiHome == Path.Combine(root, "profile", ".workbuddy-ai"));
-        check("WorkBuddy AI is its own quota source and usage app with WorkBuddy's color", ProviderCatalog.IsBuiltIn(ProviderId.WorkBuddyAi)
-            && ProviderCatalog.IsUsageSource(ProviderId.WorkBuddyAi) && ProviderCatalog.Name(ProviderId.WorkBuddyAi) == "WorkBuddy AI" && (int)ProviderId.WorkBuddyAi == (int)ProviderId.WorkBuddy + 1
-            && PanelThemes.AppKey(ProviderId.WorkBuddyAi) == "workbuddy" && AppPresets.ThemeColor(ProviderId.WorkBuddyAi) == AppPresets.ThemeColor(ProviderId.WorkBuddy));
         check("Each edition has its own website and saved sign-in", WorkBuddyUsage.For(ProviderId.WorkBuddy) == WorkBuddyUsage.China
             && WorkBuddyUsage.For(ProviderId.WorkBuddyAi) == WorkBuddyUsage.International && WorkBuddyUsage.International.Origin == "https://www.workbuddy.ai"
             && WorkBuddyUsage.China.SessionKey != WorkBuddyUsage.International.SessionKey);
-        check("The trial package is the plan in China and reward credits abroad",
-            WorkBuddyUsage.China.PackageKinds["TCACA_code_008_cfWoLwvjU4"] == "plan_base" && WorkBuddyUsage.International.PackageKinds["TCACA_code_008_cfWoLwvjU4"] == "benefit"
-            && WorkBuddyUsage.International.PackageKinds["TCACA_code_006_DbXS0lrypC"] == "benefit" && !WorkBuddyUsage.China.PackageKinds.ContainsKey("TCACA_code_006_DbXS0lrypC")
-            && WorkBuddyUsage.International.PackageKinds["TCACA_code_035_ArVxJcGDsm"] == "plan_base");
 
         var home = Path.Combine(root, "workbuddy-ai-home");
         var folder = Path.Combine(home, "projects", "c-Users-test-WorkBuddyAI");

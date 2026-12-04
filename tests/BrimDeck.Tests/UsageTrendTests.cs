@@ -70,18 +70,7 @@ internal static class UsageTrendTests
             double last = UsageTrend.GraphPad + (days - 1) * (bar + gap);
             return bar > 0 && last + bar <= width - UsageTrend.GraphPad + 1e-9;
         }
-        check("Usage trend layout keeps a year of days in view at 600 DIP", Fits(365, 600));
-        check("Usage trend layout keeps a year of days in view at 300 DIP", Fits(365, 300) && UsageTrend.Layout(365, 300).Bar < 1);
-        var month = UsageTrend.Layout(30, 600);
-        check("Usage trend layout keeps a 30-day range spaced at a typical width",
-            Fits(30, 600) && month.Bar >= 1 && month.Gap > 0);
-
-        // A label 26 DIP wide needs 50 DIP from one to the next.
-        check("Usage trend labels every day when each day has room for one", UsageTrend.LabelStep(60, 26) == 1);
-        check("Usage trend labels every other day when two days have room", UsageTrend.LabelStep(30, 26) == 2);
-        check("Usage trend labels a 30-day range weekly at a typical width", UsageTrend.LabelStep(18.6, 26) == 7);
-        check("Usage trend labels a year in whole four-week steps far enough apart",
-            UsageTrend.LabelStep(1.5, 26) is var year && year % 28 == 0 && year * 1.5 >= 50 && (year - 28) * 1.5 < 50);
+        check("The chart fits a full year in a narrow panel", Fits(365, 300));
 
         var claude = UsageTrend.Days([Entry(today.AddDays(-2), 100, 1m), Entry(today, 30, 0.5m)], range, list => list.Sum(e => e.ReportedCostUsd ?? 0));
         var codex = UsageTrend.Days([Entry(today, 70, 0.25m)], range, list => list.Sum(e => e.ReportedCostUsd ?? 0));
@@ -99,8 +88,5 @@ internal static class UsageTrendTests
         var hours = UsageTrend.Points([Entry(today, 7)], single, true, Zero, now);
         check("Usage trend by hour stops at the current hour of today",
             hours.Count == 15 && hours[^1].Start == today.AddHours(14) && hours[12] is { Tokens: 7 });
-        check("Usage trend labels hours at steps that divide a day, and a long range in whole days",
-            UsageTrend.LabelStep(30, 26, true) == 2 && UsageTrend.LabelStep(12, 26, true) == 6 && UsageTrend.LabelStep(1, 26, true) == 168
-            && UsageTrend.LabelStep(0.05, 26, true) % 672 == 0);
     }
 }

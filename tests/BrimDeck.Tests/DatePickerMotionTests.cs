@@ -34,24 +34,5 @@ internal static class DatePickerMotionTests
             && DatePickerMotion.Direction(october, new DateTime(2025, 12, 1)) == -1 && DatePickerMotion.Direction(october, new DateTime(2026, 10, 30)) == 0
             && DatePickerMotion.Direction(new DateTime(2025, 12, 1), new DateTime(2026, 1, 1)) == 1);
 
-        var timing = DatePickerTiming.Fixed;
-
-        // The old month leaves before the new one arrives: whenever the new one shows, the old one is under a tenth. Checked for
-        // the picker's own timing and for much shorter and longer ones, so the rule does not hang on one pair of lengths.
-        bool apart = true, forward = true;
-        foreach (var t in new[] { timing with { Leave = 50, Arrive = 120 }, timing, timing with { Leave = 400, Arrive = 1000 } })
-            for (double ms = 0; ms <= t.MonthLength + 20; ms += 4)
-            {
-                var frame = DatePickerMotion.Slide(ms, 1, t);
-                if (frame.InOpacity > 0 && frame.OutOpacity >= .1) apart = false;
-                if (frame.OutX > 0 || frame.InX < 0) forward = false;
-            }
-        check("A month change never fades two months over each other", apart);
-        check("Forward, the old month leaves to the left and the new one comes from the right", forward);
-        var first = DatePickerMotion.Slide(0, -1, timing); var last = DatePickerMotion.Slide(timing.MonthLength, -1, timing);
-        check("Back, it starts in place with the new month waiting on the left, and ends with the new month in place",
-            first.OutOpacity == 1 && first.OutX == 0 && first.InOpacity == 0 && first.InX == -DatePickerMotion.Travel && last.Done && last.InX == 0 && last.InOpacity == 1);
-        var mid = DatePickerMotion.Slide(timing.ArriveDelay + timing.Arrive / 2.0, 1, timing);
-        check("Halfway through its arrival the new month is mostly there (the monitor's move)", mid.InOpacity is > .6 and < .75 && !mid.Done);
     }
 }

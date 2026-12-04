@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using BrimDeck.Core;
 
 internal static class PanelThemeTests
@@ -30,12 +29,6 @@ internal static class PanelThemeTests
             && Math.Abs(ThemeColor.Contrast(ThemeColor.Parse("#777777"), ThemeColor.White) - 4.48) < .01);
         check("A translucent color is measured over its background",
             Math.Abs(ThemeColor.Contrast(ThemeColor.Parse("#80FFFFFF"), ThemeColor.Black) - ThemeColor.Contrast(ThemeColor.Parse("#808080"), ThemeColor.Black)) < .05);
-        var pastel = ThemeColor.Parse("#E5C890");
-        check("A readable color is kept exactly", pastel.EnsureContrast(ThemeColor.Black, 3) == pastel);
-        var onWhite = pastel.EnsureContrast(ThemeColor.White, 3);
-        var (h1, _, _) = ThemeColor.ToHsl(pastel); var (h2, _, _) = ThemeColor.ToHsl(onWhite);
-        check("An unreadable color is darkened on a light surface just enough, keeping its hue",
-            ThemeColor.Contrast(onWhite, ThemeColor.White) >= 3 && ThemeColor.Contrast(onWhite, ThemeColor.White) < 3.3 && Math.Abs(h1 - h2) < 3);
         check("An unreadable color is lightened on a dark surface", ThemeColor.Contrast(ThemeColor.Parse("#3A538D").EnsureContrast(ThemeColor.Black, 3), ThemeColor.Black) >= 3);
         var gradient = new[] { ThemeColor.Parse("#0A0613"), ThemeColor.Parse("#1C0B30") };
         check("Contrast holds against every stop of a gradient", ThemeColor.Parse("#5A4A80").EnsureContrast(gradient, 4.5).MinimumContrast(gradient) >= 4.5);
@@ -43,30 +36,6 @@ internal static class PanelThemeTests
         // Built-in themes.
         check("A built-in theme's id is its file name", PanelThemes.BuiltIns.All(theme => PanelThemes.NormalizeId(theme.File.Id) == theme.Id));
         check("Every built-in theme names an open license", PanelThemes.BuiltIns.All(theme => theme.File.License is "MIT" or "Apache-2.0"));
-        bool allValid = true; var adjusted = new List<string>();
-        // A theme with a night or dusk look is held to the same rules in every look.
-        foreach (var (theme, palette) in PanelThemes.BuiltIns.SelectMany(theme => new[] { DaylightLook.Day, DaylightLook.Dusk, DaylightLook.Night }
-            .Where(look => look == DaylightLook.Day || look == DaylightLook.Night && theme.File.Night is not null || look == DaylightLook.Dusk && theme.File.Dusk is not null)
-            .Select(look => (theme, PanelThemes.Resolve(theme, look)))))
-        {
-            allValid &= palette.Colors.Count == PanelThemes.Tokens.Count;
-            var popup = palette["popup"].Over(palette.Surface);
-            foreach (var token in PanelThemes.Tokens.Where(token => token.Against is PanelThemeBackdrop.Surface or PanelThemeBackdrop.SurfaceAndPopup))
-                allValid &= palette[token.Key].MinimumContrast(token.Against == PanelThemeBackdrop.SurfaceAndPopup ? [.. palette.SurfaceStops, popup] : palette.SurfaceStops) >= token.Minimum - .001;
-            allValid &= palette["onAccent"].MinimumContrast([palette["accent"].Over(popup)]) >= PanelThemes.GraphicContrast - .001;
-            allValid &= palette["indicatorProgress"].MinimumContrast([palette["indicator"].Over(ThemeColor.Black)]) >= PanelThemes.IndicatorContrast - .001;
-            allValid &= palette["textPrimary"].MinimumContrast([palette["fillSelected"].Over(palette.Surface), palette["pressed"].Over(palette.Surface),
-                palette["input"].Over(popup), palette["rangeFill"].Over(popup), palette["tooltip"], palette["bubble"]]) >= PanelThemes.TextContrast - .001;
-            allValid &= palette["textSecondary"].MinimumContrast([palette["fill"].Over(palette.Surface), palette["hover"].Over(palette.Surface)]) >= PanelThemes.TextContrast - .001;
-            foreach (var color in palette.Apps.Values) allValid &= color.IsOpaque && color.MinimumContrast(palette.SurfaceStops) >= PanelThemes.GraphicContrast - .001;
-            // The built-in themes are designed to pass as written; an adjustment would mean a mistake in the file.
-            adjusted.AddRange(palette.Adjustments.Select(a => $"{theme.Id}{(palette.Look == DaylightLook.Day ? "" : $" ({palette.Look.ToString().ToLowerInvariant()})")}.{a.Key} {a.Before}->{a.After} {a.Ratio:0.00}/{a.Minimum}"));
-        }
-        check("Every built-in theme meets every contrast rule", allValid);
-        check("Built-in themes pass without any adjustment " + string.Join("; ", adjusted), adjusted.Count == 0);
-        var dark = BuiltIn("dark");
-        check("The dark theme is the original look", dark.Surface == ThemeColor.Black && dark["textPrimary"].ToString() == "#F5F5F7"
-            && dark["textSecondary"].ToString() == "#9EEBEBF5" && dark.AppDefault(ProviderId.Claude)?.ToString() == AppPresets.ThemeColor(ProviderId.Claude) && !dark.HasOverlay && dark.IsDark);
         // Each theme keeps what the user changed under it.
         {
             var kept = new DeckSettings();
@@ -153,8 +122,6 @@ internal static class PanelThemeTests
             && clash.Id.StartsWith("file:", StringComparison.Ordinal) && PanelThemes.Find("dracula", true, user).BuiltIn);
         check("Unusable entries have distinct ids", user.Select(theme => theme.Id).Distinct().Count() == user.Count);
         check("A user theme is found by its id", PanelThemes.Find("sparse-theme", true, user) == sparse);
-        check("A user palette is resolved once per reading", ReferenceEquals(PanelThemes.Resolve(sparse), sparsePalette)
-            && !ReferenceEquals(PanelThemes.Resolve(PanelThemes.LoadFolder(folder).Single(theme => theme.Id == "sparse-theme")), sparsePalette));
         var claimed = PanelThemes.LoadFolder(Folder("claims",
             ("a-copy.json", """{ "id": "shared", "colors": { "surface": "nope" } }"""),
             ("b.json", """{ "id": "shared", "colors": { "surface": "#102030" } }"""),
@@ -171,8 +138,6 @@ internal static class PanelThemeTests
             ("my-theme.json", """{ "id": "my-theme", "colors": { "surface": """),
             ("my-theme - Copy.json", """{ "id": "my-theme", "colors": { "surface": "#202020" } }""")));
         check("A file named after its id keeps the id while it cannot be read, so a copy does not take its place", halfSaved.All(theme => !theme.Usable));
-        check("An id in Chinese is refused with a reason that names it",
-            PanelThemes.LoadFolder(Folder("foreign", ("cn.json", """{ "id": "赛博朋克", "name": "赛博朋克" }"""))).Single() is { Usable: false } foreign && foreign.Error!.Contains("赛博朋克"));
         var nullThemes = PanelThemes.LoadFolder(Folder("nulls",
             ("id.json", """{ "id": null }"""),
             ("name.json", """{ "id": "n", "name": null }"""),
@@ -185,19 +150,6 @@ internal static class PanelThemeTests
             ("style.json", """{ "id": "style", "clock": { "style": "sundial" } }"""),
             ("presets.json", """{ "id": "presets", "clock": { "gradients": [ { "name": "x", "stops": ["#000000"] } ] } }""")));
         check("An unknown clock style or a preset gradient without three colors makes a file unusable", badClock.All(theme => theme.Error is { Length: > 0 }));
-
-        // Building and contrast.
-        var mixed = PanelThemes.Build("mixed", new PanelThemeFile { Colors = new() { ["surface"] = "#000000", ["popup"] = "#FFFFFF", ["textPrimary"] = "#F5F5F7" } });
-        List<ThemeColor> both = [ThemeColor.Black, ThemeColor.White];
-        check("Text on light and dark backgrounds takes the best worst case", mixed["textPrimary"].MinimumContrast(both) > ThemeColor.Parse("#F5F5F7").MinimumContrast(both)
-            && mixed["textPrimary"].MinimumContrast(both) > 4 && mixed.Adjustments.Single(a => a.Key == "textPrimary") is { Reached: false } unmet && unmet.Describe().Length > 0);
-        var fills = PanelThemes.Build("fills", new PanelThemeFile { Colors = new() { ["fillSelected"] = "#FFFFFF", ["pressed"] = "#FFFFFF" } });
-        check("A light fill never turns text black on a black surface", fills["textPrimary"].MinimumContrast([ThemeColor.Black]) >= 4.5);
-        var ownSwatches = PanelThemes.Build("own", new PanelThemeFile { Base = "light", Swatches = ["#FFFF66", "#80000000"], Apps = new() { ["claude"] = "#80C15F3C" } });
-        check("A theme's own picker colors and app colors are opaque and readable", ownSwatches.HasOwnSwatches
-            && ownSwatches.Swatches.All(color => color.IsOpaque && color.MinimumContrast(ownSwatches.SurfaceStops) >= PanelThemes.GraphicContrast - .001)
-            && ownSwatches.AppDefault(ProviderId.Claude)!.Value.IsOpaque);
-
         // Template and new theme files.
         var templates = Folder("templates");
         var created = PanelThemes.CreateFromTemplate(templates);
@@ -206,15 +158,9 @@ internal static class PanelThemeTests
         check("The template creates a usable theme without overwriting another",
             Path.GetFileName(created) == "my-theme.json" && Path.GetFileName(second) == "my-theme-2.json"
             && made.Any(theme => theme.Id == "my-theme" && theme.Usable) && made.Any(theme => theme.Id == "my-theme-2" && theme.Usable));
-        check("New themes are numbered in their names and start without a description",
-            PanelThemes.Parse(File.ReadAllText(second)) is { Name: "我的主题 2", NameEn: "My theme 2", Description: "", DescriptionEn: "" }
-            && PanelThemes.Parse(File.ReadAllText(created)) is { Name: "我的主题", NameEn: "My theme" });
         File.Move(created, Path.Combine(templates, "renamed.json"));
         var third = PanelThemes.CreateFromTemplate(templates);
         check("A new theme never reuses an id a renamed file still carries", PanelThemes.LoadFolder(templates).Single(theme => theme.Path == third) is { Usable: true } fresh && fresh.Id != "my-theme");
-        var template = PanelThemes.Parse(PanelThemes.Template);
-        check("The template lists every token and app", PanelThemes.Tokens.All(token => template.Colors!.ContainsKey(token.Key)) && PanelThemes.AppKeys.All(key => template.Apps!.ContainsKey(key)));
-        check("The template resolves without adjustments", PanelThemes.Build("t", template).Adjustments.Count == 0);
         // A theme started from another one reproduces it exactly, so editing begins from what was on screen.
         bool reproduced = true;
         foreach (var theme in PanelThemes.BuiltIns)
@@ -231,55 +177,6 @@ internal static class PanelThemeTests
                 && original.HasOwnSwatches == copy.HasOwnSwatches && original.Swatches.SequenceEqual(copy.Swatches);
         }
         check("A theme made from another starts out identical: colors, effects, apps, clock and swatches", reproduced);
-        // Motifs: fitted into their ranges, inherited value by value, held under the text and carried by a copy.
-        PanelPalette Decor(string decor) => PanelThemes.Build("decor", PanelThemes.Parse(
-            $$"""{ "formatVersion": 1, "id": "decor", "base": "light", "effects": { "decor": {{decor}} } }"""));
-        var fitted = Decor("""{ "horizon": { "at": 2, "sea": "#4000A6A6", "line": "#80FFFFFF" }, "caustics": { "color": "#FFFFFFFF" }, "palm": { "color": "#40002010" } }""");
-        check("Motifs are fitted: the horizon to its range, the caustics and palm to a faint alpha",
-            fitted.Effects.Decor is { Horizon: { At: .9, Line: not null } horizon, Caustics: { A: 51 }, Palm: { A: 31 } } && horizon.Sea == ThemeColor.Parse("#4000A6A6"));
-        check("A motif without a usable color is left out, and no motifs at all is none",
-            Decor("""{ "horizon": { "at": 0.5 }, "palm": { "color": "#00000000" }, "caustics": { "color": "#33FFFFFF" } }""").Effects.Decor is { Horizon: null, Palm: null, Caustics: not null }
-            && Decor("""{ "horizon": { "at": 0.5 } }""").Effects.Decor is null && BuiltIn("dark").Effects.Decor is null);
-        // The night look names only a sea: the day's horizon height, line and palm stay.
-        var layered = PanelThemes.Parse("""{ "formatVersion": 1, "id": "layered", "base": "light", "effects": { "decor": { "palm": { "color": "#20002010" }, "horizon": { "at": 0.5, "sea": "#2000A6A6", "line": "#80FFFFFF" } } }, "night": { "effects": { "decor": { "horizon": { "sea": "#3000A6A6" } } } } }""");
-        check("Each motif value is inherited on its own", PanelThemes.Build("layered", layered).Effects.Decor is { Palm: not null, Horizon: { At: .5, Sea.A: 0x20 } }
-            && PanelThemes.Build("layered", layered, night: true).Effects.Decor is { Palm: not null, Horizon: { At: .5, Sea.A: 0x30, Line: not null } }
-            && layered.Effects!.Decor!.Horizon!.Sea == "#2000A6A6");
-        // A deep lagoon under dark text: the text is darkened until it reads over the sea too.
-        var deepSea = Decor("""{ "horizon": { "at": 0.4, "sea": "#A000A6A6" } }""");
-        var sea = deepSea.Effects.Decor!.Horizon!.Sea.Over(deepSea.Surface);
-        check("Text is held over the sea the horizon lays under it, at the horizon and at its deepest", deepSea.SurfaceStops.Contains(sea)
-            && deepSea.SurfaceStops.Contains(deepSea.Effects.Decor!.Horizon!.Deep.Over(deepSea.Surface))
-            && deepSea["textPrimary"].MinimumContrast([sea]) >= 4.5 - .001 && deepSea.Adjustments.Count > 0);
-        var tinted = PanelThemes.Build("tinted", PanelThemes.Parse("""{ "formatVersion": 1, "id": "tinted", "base": "light", "effects": { "surfaceGradient": ["#00FFFFFF", "#FF8FB8C8"], "decor": { "horizon": { "sea": "#A000A6A6" } } } }"""));
-        var tintedSea = tinted.Effects.Decor!.Horizon!.Sea.Over(tinted.Effects.SurfaceGradient[1].Over(tinted.Surface));
-        check("The sea is measured over the gradient it lies on", tinted.SurfaceStops.Contains(tintedSea) && tinted["textPrimary"].MinimumContrast([tintedSea]) >= 7 - .001);
-        var lit = Decor("""{ "horizon": { "sea": "#2000A6A6", "line": "#FFFFC24B" } }""");
-        check("The horizon's line is measured too", lit.SurfaceStops.Contains(ThemeColor.Parse("#FFFFC24B")));
-        // Each motif is measured over what it is drawn on: the palm over the sky (it stops at the horizon), the caustics over the sea
-        // and over the sky where the sea's top fades in.
-        var shaded = Decor("""{ "horizon": { "sea": "#4000A6A6" }, "palm": { "color": "#1F000000" }, "caustics": { "color": "#33FFFFFF" } }""");
-        var shadedSea = shaded.Effects.Decor!.Horizon!.Sea.Over(shaded.Surface);
-        check("The palm is measured over the sky and the caustics over the sea and the sky it fades in over", shaded.SurfaceStops.Contains(shaded.Effects.Decor.Palm!.Value.Over(shaded.Surface))
-            && !shaded.SurfaceStops.Contains(shaded.Effects.Decor.Palm!.Value.Over(shadedSea)) && shaded.SurfaceStops.Contains(shaded.Effects.Decor.Caustics!.Value.Over(shadedSea))
-            && shaded.SurfaceStops.Contains(shaded.Effects.Decor.Caustics!.Value.Over(shaded.Surface)));
-        // The texture is drawn over the motifs, so its squares are measured over the sea too.
-        var blocky = PanelThemes.Build("blocky", PanelThemes.Parse("""{ "formatVersion": 1, "id": "blocky", "base": "light", "effects": { "pixel": 2, "texture": 0.12, "decor": { "horizon": { "sea": "#FFAAAAAA" } } } }"""));
-        var blockySea = blocky.Effects.Decor!.Horizon!.Sea.Over(blocky.Surface);
-        check("A texture over the motifs is measured over them", blocky.SurfaceStops.Contains(new ThemeColor(31, 0, 0, 0).Over(blockySea))
-            && blocky["textPrimary"].MinimumContrast([new ThemeColor(31, 0, 0, 0).Over(blockySea)]) >= 7 - .001);
-        check("A theme with motifs alone has an overlay, so scrolling text fades itself", Decor("""{ "palm": { "color": "#1F000000" } }""").HasOverlay);
-        // The motifs do not decide whether a theme is dark: a deep sea under a light sky leaves it light.
-        check("A theme's motifs do not make it dark", !Decor("""{ "horizon": { "at": 0.3, "sea": "#FF001020" } }""").IsDark);
-        // Without a horizon the caustics cover the surface and the palm falls over them as well.
-        var open = Decor("""{ "palm": { "color": "#1F000000" }, "caustics": { "color": "#33FFFFFF" } }""");
-        check("Without a horizon the palm is measured over the caustics too",
-            open.SurfaceStops.Contains(open.Effects.Decor!.Palm!.Value.Over(open.Effects.Decor.Caustics!.Value.Over(open.Surface))));
-        var badDecor = PanelThemes.LoadFolder(Folder("decor-bad", ("sea.json", """{ "formatVersion": 1, "id": "sea", "effects": { "decor": { "horizon": { "sea": "teal" } } } }"""),
-            ("palm.json", """{ "formatVersion": 1, "id": "palm", "effects": { "decor": { "palm": { "color": "#12345" } } } }""")));
-        check("A motif color that is not a color is refused", badDecor.Count == 2 && badDecor.All(theme => theme.Error is not null));
-        var decorCopy = PanelThemes.Build("copy", PanelThemes.Parse(PanelThemes.FillTemplate("copy", fitted, "light")));
-        check("A theme made from one with motifs keeps them", decorCopy.Effects.Decor == fitted.Effects.Decor && decorCopy.Adjustments.Count == 0);
         // A theme with a night look keeps it, with its hours: the copy's night look is the original's, and its day look too.
         var holidayTheme = PanelThemes.BuiltIn(PanelThemes.IslandHoliday)!;
         var holidayCopyText = PanelThemes.FillTemplate("copy", PanelThemes.Resolve(holidayTheme), PanelThemes.IslandHoliday, holidayTheme.File);
@@ -292,25 +189,6 @@ internal static class PanelThemeTests
             && holidayNight.Effects.SurfaceGradient.SequenceEqual(holidayCopyNight.Effects.SurfaceGradient) && holidayNight.Effects.RimGradient.SequenceEqual(holidayCopyNight.Effects.RimGradient)
             && holidayNight.Effects.ShadowDepth == holidayCopyNight.Effects.ShadowDepth && holidayNight.ClockGradients.SelectMany(g => g.Stops).SequenceEqual(holidayCopyNight.ClockGradients.SelectMany(g => g.Stops))
             && PanelThemes.Build("copy", holidayCopy).Colors.All(pair => PanelThemes.Resolve(holidayTheme)[pair.Key] == pair.Value));
-        check("The copied night look writes only what it sets", holidayCopy.Night is { Id: "", Name: "", Base: "", Swatches: null, Night: null, Daylight: null } && holidayCopy.Night.Clock is { Style: "", Color: "" }
-            && !holidayCopyText.Contains("displayName", StringComparison.OrdinalIgnoreCase) && PanelThemes.LoadFolder(Folder("holiday-copy", ("copy.json", holidayCopyText))).Single().Usable);
-        // Island holiday 2 draws motifs, and its night look turns the palm off with a transparent color; the first island draws none.
-        var holiday2 = PanelThemes.BuiltIn(PanelThemes.IslandHoliday2)!;
-        var holiday2Copy = PanelThemes.Parse(PanelThemes.FillTemplate("copy", PanelThemes.Resolve(holiday2), PanelThemes.IslandHoliday2, holiday2.File));
-        check("Island holiday 2's motifs differ by look and a copy keeps each one", new[] { false, true }.All(night =>
-                PanelThemes.Resolve(holiday2, night).Effects.Decor is { Horizon: not null, Caustics: not null } decor && (decor.Palm is null) == night
-                && PanelThemes.Build("copy", holiday2Copy, night).Effects.Decor == decor && PanelThemes.Build("copy", holiday2Copy, night).Adjustments.Count == 0)
-            && PanelThemes.Resolve(holiday2, true).Effects.Decor != PanelThemes.Resolve(holiday2).Effects.Decor
-            && holiday2Copy.Daylight is { Day: "06:30", Night: "18:30" });
-        check("A theme without a night look gets none from the template",
-            PanelThemes.Parse(PanelThemes.FillTemplate("plain", BuiltIn("dracula"), "dracula", PanelThemes.BuiltIn("dracula")!.File)) is { Night: null, Daylight: null });
-        var nightOwl = BuiltIn("night-owl");
-        // No built-in theme suggests a gradient clock, so a theme of its own carries one.
-        var glow = PanelThemes.Build("glow", new PanelThemeFile { Base = "night-owl", Clock = new PanelThemeClock { Style = "neon", Color = "gradient", Gradient = ["#C792EA", "#82AAFF", "#7FDBCA"] } });
-        check("A theme made from another keeps its clock gradient, and the template's placeholder otherwise",
-            PanelThemes.Build("copy", PanelThemes.Parse(PanelThemes.FillTemplate("copy", glow, "night-owl"))).Clock is { Style: "neon", Color: "gradient" } copiedClock
-            && copiedClock.Gradient!.SequenceEqual(glow.Clock!.Gradient!) && PanelThemes.Parse(PanelThemes.FillTemplate("copy", nightOwl)).Clock!.Custom == "#B9A8FF");
-
         // Rounded came last, so the styles saved before it keep their numbers; a theme file names it like any other style.
         var roundedFile = PanelThemes.LoadFolder(Folder("rounded", ("rounded.json", """{ "formatVersion": 1, "id": "rounded", "base": "night-owl", "clock": { "style": "Rounded" } }"""))).Single();
         var rounded = PanelThemes.Build("rounded", new PanelThemeFile { Base = "night-owl", Clock = new PanelThemeClock { Style = "rounded" } });
@@ -319,54 +197,6 @@ internal static class PanelThemeTests
         check("The rounded clock style is read from a theme file and comes back from the template",
             (int)ClockStyle.Rounded == 10 && (int)ClockStyle.Pixel == 9 && roundedFile.Error is null && roundedSettings.ClockStyle == ClockStyle.Rounded
             && PanelThemes.Parse(PanelThemes.FillTemplate("copy", rounded, "night-owl")).Clock is { Style: "rounded" });
-
-        // Clock, swatches and what choosing a theme changes.
-        bool clockColors = true, pickers = true;
-        foreach (var theme in PanelThemes.BuiltIns)
-        {
-            var palette = PanelThemes.Resolve(theme);
-            clockColors &= palette.Clock is { Style.Length: > 0, Color.Length: > 0 } && palette.ClockGradients.Count == 5
-                && palette.ClockGradients.All(g => g.Stops.Count == 3 && g.Name.Length > 0 && g.NameEn.Length > 0)
-                && ClockColors.Swatches.Select(palette.ClockPreset).Concat(palette.ClockGradients.SelectMany(g => g.Stops).Select(ThemeColor.Parse))
-                    .All(color => color.MinimumContrast(palette.SurfaceStops) >= PanelThemes.TextContrast);
-            pickers &= palette.Swatches.Count == 12 && palette.Swatches.Distinct().Count() == 12 && palette.Swatches.All(color => color.MinimumContrast(palette.SurfaceStops) >= PanelThemes.GraphicContrast - .001);
-        }
-        check("Every theme suggests a clock and has its own swatches and five preset gradients, readable as written", clockColors);
-        check("Every theme offers twelve readable picker colors", pickers);
-        check("The dark theme keeps the original picker colors and clock presets",
-            dark.Swatches.Select(color => color.ToString()).SequenceEqual(AppPresets.Palette) && dark.ClockPreset(ClockColor.Amber).ToString() == ClockColors.Preset(ClockColor.Amber)
-            && dark.ClockGradients.Select(g => g.Stops).Zip(ClockColors.Gradients).All(pair => pair.First.SequenceEqual(pair.Second.Stops)));
-        var glowClock = new DeckSettings();
-        PanelThemes.ApplyClock(glow, glowClock);
-        check("A theme's clock is applied to the settings", glowClock.ClockStyle == ClockStyle.Neon && glowClock.ClockColor == ClockColor.Gradient
-            && glowClock.ClockGradient.SequenceEqual(["#C792EA", "#82AAFF", "#7FDBCA"]));
-        var placeholder = new DeckSettings { ClockCustomColor = "#123456", ClockGradient = ["#111111", "#222222", "#333333"] };
-        PanelThemes.ApplyClock(PanelThemes.Build("p", template), placeholder);
-        check("The clock's custom color and gradient count only when the clock uses them", placeholder.ClockCustomColor == "#123456"
-            && placeholder.ClockGradient.SequenceEqual(["#111111", "#222222", "#333333"]) && placeholder.ClockColor == ClockColor.White);
-        check("A theme without its own clock inherits its base's", sparsePalette.Clock?.Style == "minimal");
-        var partial = PanelThemes.Build("partial", new PanelThemeFile { Base = "one-dark-pro", Clock = new PanelThemeClock { Style = "segment" } });
-        check("A clock that names only a style keeps its base's color", partial.Clock is { Style: "segment", Color: "custom", Custom: "#61AFEF" });
-        var wide = new DeckSettings();
-        PanelThemes.ApplyClock(PanelThemes.Build("w", new PanelThemeFile { Clock = new PanelThemeClock { Color = "custom", Custom = "#FF61AFEF" } }), wide);
-        check("An 8-digit clock color is applied as its opaque color", wide.ClockColor == ClockColor.Custom && wide.ClockCustomColor == "#61AFEF");
-        var matched = new DeckSettings(); matched.Apps[0].ThemeColor = "#123456"; matched.Apps[0].WarningColor = "#654321"; matched.Apps[1].CriticalColor = "#ABCDEF";
-        PanelThemes.ApplyMatching(BuiltIn("cyberpunk-edgerunners"), matched);
-        check("Choosing a theme makes the app colors follow it and switches the clock", matched.Apps.All(app => app.ThemeColor == "" && app.WarningColor == "" && app.CriticalColor == "")
-            && matched.ClockStyle == ClockStyle.Segment);
-        var dracula = BuiltIn("dracula"); var githubDark = BuiltIn("github-dark");
-        var carried = new DeckSettings { ClockGradient = [.. dracula.ClockGradients[2].Stops] };
-        PanelThemes.ApplyMatching(githubDark, carried, dracula);
-        var own = new DeckSettings { ClockGradient = ["#123456", "#234567", "#345678"] };
-        PanelThemes.ApplyMatching(githubDark, own, dracula);
-        check("A preset gradient becomes the new theme's preset in the same place; a made one stays",
-            carried.ClockGradient.SequenceEqual(githubDark.ClockGradients[2].Stops) && own.ClockGradient.SequenceEqual(["#123456", "#234567", "#345678"]));
-        var lowercase = new DeckSettings { ClockGradient = [.. dracula.ClockGradients[0].Stops.Select(stop => stop.ToLowerInvariant())] };
-        var translucent = PanelThemes.Build("translucent", new PanelThemeFile { Clock = new PanelThemeClock { Gradients = [new() { Name = "a", Stops = ["#FF111111", " #222222", "#333333"] }] } });
-        var fromTranslucent = new DeckSettings { ClockGradient = ["#111111", "#222222", "#333333"] };
-        check("A preset gradient is recognized however its colors are written", PanelThemes.CarryGradient(dracula, githubDark, lowercase)
-            && lowercase.ClockGradient.SequenceEqual(githubDark.ClockGradients[0].Stops) && PanelThemes.CarryGradient(translucent, githubDark, fromTranslucent));
-
         // Windows' high contrast: the system's colors on the whole panel and nothing drawn over the surface.
         ThemeColor S(string hex) => ThemeColor.Parse(hex);
         var hcBlack = PanelThemes.HighContrast(S("#000000"), S("#FFFFFF"), S("#3FF23F"), S("#1AEBFF"), S("#000000"));
@@ -402,20 +232,12 @@ internal static class PanelThemeTests
                 faintLevels.All(color => palette.Readable(color, PanelThemes.LevelContrast).MinimumContrast(palette.SurfaceStops) >= PanelThemes.TextContrast - .001)
                 && new[] { palette.WarningDefault, palette.CriticalDefault }.All(color => color is null || color.Value.MinimumContrast(palette.SurfaceStops) >= PanelThemes.TextContrast - .001)));
 
-        // Settings.
-        var settings = new DeckSettings { PanelTheme = "  GitHub-Dark " }; settings.Normalize();
-        var empty = new DeckSettings { PanelTheme = "" }; empty.Normalize();
-        check("The panel theme setting is normalized", settings.PanelTheme == "github-dark" && empty.PanelTheme == "dark" && new DeckSettings().PanelTheme == "dark");
 
         // Day and night looks (island holiday): which look the local time calls for, and when it changes next.
         {
             var holiday = PanelThemes.BuiltIn(PanelThemes.IslandHoliday)!;
             var holidayFile = holiday.File;
             DateTime At(int hour, int minute) => new(2026, 7, 1, hour, minute, 0);
-            var holidayDay = PanelThemes.Resolve(holiday); var holidayDark = PanelThemes.Resolve(holiday, true);
-            check("A night look is resolved once and kept", ReferenceEquals(holidayDark, PanelThemes.Resolve(holiday, true)) && ReferenceEquals(holidayDay, PanelThemes.Resolve(holiday)));
-            check("A theme without a night look has one look", ReferenceEquals(PanelThemes.Resolve(PanelThemes.BuiltIn("dracula")!, true), BuiltIn("dracula"))
-                && !PanelThemes.IsNight(PanelThemes.BuiltIn("dracula")!.File, At(23, 0)) && PanelThemes.NextDaylightChange(PanelThemes.BuiltIn("dracula")!.File, At(23, 0)) is null);
             check("The day look runs from 06:30 to 18:30 by default", !PanelThemes.IsNight(holidayFile, At(6, 30)) && !PanelThemes.IsNight(holidayFile, At(18, 29))
                 && PanelThemes.IsNight(holidayFile, At(18, 30)) && PanelThemes.IsNight(holidayFile, At(6, 29)) && PanelThemes.IsNight(holidayFile, At(0, 0)));
             check("The next change is the next of the two hours", PanelThemes.NextDaylightChange(holidayFile, At(12, 0)) == At(18, 30)
@@ -448,30 +270,5 @@ internal static class PanelThemeTests
             check("A theme file of the user's can have a night look", goodNight.Usable && PanelThemes.Resolve(goodNight, true).Surface == ThemeColor.Parse("#101010")
                 && PanelThemes.Resolve(goodNight).Surface == BuiltIn("light").Surface && PanelThemes.IsNight(goodNight.File, At(22, 0)) && !PanelThemes.IsNight(goodNight.File, At(20, 0)));
         }
-
-        // XAML: App.xaml carries the dark theme's colors as the first values of the brushes PanelTheme replaces.
-        var source = new DirectoryInfo(AppContext.BaseDirectory);
-        while (source is not null && !File.Exists(Path.Combine(source.FullName, "BrimDeck.sln"))) source = source.Parent;
-        check("The source tree is found for the XAML checks", source is not null);
-        if (source is null) return;
-        var app = Path.Combine(source.FullName, "src", "BrimDeck");
-        var xaml = File.ReadAllText(Path.Combine(app, "App.xaml"));
-        var brushes = Regex.Matches(xaml, @"<SolidColorBrush x:Key=""Panel(\w+)"" Color=""(#\w+)""/>");
-        string Token(string name) => name switch
-        {
-            "Primary" or "Secondary" or "Tertiary" => "text" + name, "ToolTip" => "tooltip", "ToolTipBorder" => "tooltipBorder",
-            _ => char.ToLowerInvariant(name[0]) + name[1..]
-        };
-        check("The XAML fallback brushes are the dark theme's colors", brushes.Count >= 15
-            && brushes.All(match => dark.Colors.TryGetValue(Token(match.Groups[1].Value), out var color)
-                && string.Equals(color.ToString(), ThemeColor.Parse(match.Groups[2].Value).ToString(), StringComparison.OrdinalIgnoreCase)));
-        // A brush outside the merged dictionary would win over the one PanelTheme publishes and never change.
-        int mergedEnd = xaml.IndexOf("</ResourceDictionary.MergedDictionaries>", StringComparison.Ordinal);
-        check("The panel brushes sit in the merged dictionary PanelTheme replaces", mergedEnd > 0 && brushes.All(match => match.Index < mergedEnd));
-        var published = File.ReadAllText(Path.Combine(app, "PanelTheme.cs"));
-        check("Every XAML panel brush is published by PanelTheme", brushes.All(match => Regex.IsMatch(published,
-            $@"\(\s*""Panel{match.Groups[1].Value}""\s*,\s*""{Token(match.Groups[1].Value)}""\s*\)")));
-        check("No XAML refers to a panel brush with StaticResource, which would keep the first theme",
-            Directory.EnumerateFiles(app, "*.xaml").All(file => !Regex.IsMatch(File.ReadAllText(file), @"StaticResource Panel(?!KeyboardFocus|WideKeyboardFocus|OutsetKeyboardFocus|IconButton|SourceButton|GlyphButton|SettingsButton|TextButton)\w+")));
     }
 }

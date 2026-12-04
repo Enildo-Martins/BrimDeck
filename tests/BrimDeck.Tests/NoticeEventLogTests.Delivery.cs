@@ -1,16 +1,9 @@
 using BrimDeck.Core.Notices;
 
-// Follow-ups to the notice loop (pr-plan PLAN-notice-latency-followups B and C, REVIEW-notice-loop E and F). Every case
-// drives the real WindowsNoticeLoop with a fake Windows, in the order that used to go wrong:
-//  E: the log entry of a toast arrives after the startup baseline (which already lists the toast) was applied.
-//  F: Stop and Start land between a step applying its result and handing it over.
-//  B: Windows wrote the log entry but the listener cannot return the notification yet.
-//  C: access is revoked with log ids still queued, and granted again.
-internal static class NoticeLoopFollowupTests
+// Late arrivals, access changes and restarts while a Windows notification is being read.
+internal static partial class NoticeEventLogTests
 {
-    private const string App = "Vendor.Chat";
-
-    internal static void Run(Action<string, bool> check)
+    private static void DeliveryRaces(Action<string, bool> check)
     {
         LateLogAfterBaseline(check);
         LateLogLookupFails(check);
@@ -23,8 +16,8 @@ internal static class NoticeLoopFollowupTests
     // afterwards arrived after the subscription, so it is shown; one the log never names was already there and is not.
     private static void LateLogAfterBaseline(Action<string, bool> check)
     {
-        var (loop, run, host) = Started(10, 11);
-        host.Listed[50] = Input(50);
+        var (loop, run, host) = StartedWithSenders(10, 11);
+        host.Listed[50] = Input(50, title: "sender " + 50);
         host.Finish([10u, 11u, 50u]);
         loop.Step(run, host, default);
         check("Loop followup E: a baseline listing a toast arrived after subscribing shows nothing by itself", host.Arrived.Count == 0 && host.Missed.Count == 0);
@@ -47,8 +40,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup E: a toast shown from the late entry is removed when Windows drops it", host.Removed.SequenceEqual([Key(50)]));
 
         // The reading after the baseline settles which ids are old news: an entry for a baseline id after it is not trusted.
-        var (laterLoop, laterRun, later) = Started(10);
-        later.Listed[51] = Input(51);
+        var (laterLoop, laterRun, later) = StartedWithSenders(10);
+        later.Listed[51] = Input(51, title: "sender " + 51);
         later.Finish([10u, 51u]);
         laterLoop.Step(laterRun, later, default);
         laterLoop.Refresh(WindowsNoticeBaseline.None, later.Now);
@@ -60,8 +53,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup E: an entry that comes after a later reading has settled the baseline ids is not shown", later.Arrived.Count == 0 && later.Lookups == 0);
 
         // Not the startup baseline: a reading that finds a toast first shows it, and the entry after it is the same toast.
-        var (steadyLoop, steadyRun, steady) = Settled(10);
-        steady.Listed[60] = Input(60);
+        var (steadyLoop, steadyRun, steady) = SettledWithSenders(10);
+        steady.Listed[60] = Input(60, title: "sender " + 60);
         steadyLoop.Refresh(WindowsNoticeBaseline.None, steady.Now);
         steadyLoop.Step(steadyRun, steady, default);
         steady.Finish();
@@ -75,8 +68,8 @@ internal static class NoticeLoopFollowupTests
     // the id keeps its place, so the reading that follows shows the toast instead of taking it for one the baseline already had.
     private static void LateLogLookupFails(Action<string, bool> check)
     {
-        var (loop, run, host) = Started(10);
-        host.Listed[50] = Input(50);
+        var (loop, run, host) = StartedWithSenders(10);
+        host.Listed[50] = Input(50, title: "sender " + 50);
         host.Finish([10u, 50u]);
         loop.Step(run, host, default);
         var at = host.Now;
@@ -97,8 +90,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup E (lookup fails): a later entry for it does not show it again", Keys(host.Arrived).SequenceEqual([Key(50)]));
 
         // A reading that cannot read it either shows nothing and leaves it for the next one.
-        var (laterLoop, laterRun, later) = Started(10);
-        later.Listed[51] = Input(51);
+        var (laterLoop, laterRun, later) = StartedWithSenders(10);
+        later.Listed[51] = Input(51, title: "sender " + 51);
         later.Finish([10u, 51u]);
         laterLoop.Step(laterRun, later, default);
         later.Lookup = _ => WindowsNoticeNotificationRead.Missing;
@@ -110,7 +103,7 @@ internal static class NoticeLoopFollowupTests
         later.Finish([10u, 51u]);
         laterLoop.Step(laterRun, later, default);
         check("Loop followup E (lookup fails): a reading that cannot read it shows nothing", later.Arrived.Count == 0);
-        later.Listed[51] = Input(51);
+        later.Listed[51] = Input(51, title: "sender " + 51);
         laterLoop.Refresh(WindowsNoticeBaseline.None, later.Now);
         laterLoop.Step(laterRun, later, default);
         later.Finish();
@@ -118,8 +111,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup E (lookup fails): the next reading that can read it shows it", Keys(later.Arrived).SequenceEqual([Key(51)]));
 
         // Windows does not answer the lookup at all (seen after waking): the same, the reading that follows shows the toast.
-        var (slowLoop, slowRun, slow) = Started(10);
-        slow.Listed[53] = Input(53);
+        var (slowLoop, slowRun, slow) = StartedWithSenders(10);
+        slow.Listed[53] = Input(53, title: "sender " + 53);
         slow.Finish([10u, 53u]);
         slowLoop.Step(slowRun, slow, default);
         var slowAt = slow.Now;
@@ -135,8 +128,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup E (lookup fails): a lookup Windows did not answer in time is shown by the reading that follows, once", timedOut && Keys(slow.Arrived).SequenceEqual([Key(53)]));
 
         // The toast leaves Windows before anything could read it: nothing is kept for it.
-        var (goneLoop, goneRun, gone) = Started(10);
-        gone.Listed[52] = Input(52);
+        var (goneLoop, goneRun, gone) = StartedWithSenders(10);
+        gone.Listed[52] = Input(52, title: "sender " + 52);
         gone.Finish([10u, 52u]);
         goneLoop.Step(goneRun, gone, default);
         gone.Lookup = _ => WindowsNoticeNotificationRead.Missing;
@@ -147,7 +140,7 @@ internal static class NoticeLoopFollowupTests
         goneLoop.Step(goneRun, gone, default);
         gone.Finish([10u]);
         goneLoop.Step(goneRun, gone, default);
-        gone.Listed[52] = Input(52);
+        gone.Listed[52] = Input(52, title: "sender " + 52);
         goneLoop.Refresh(WindowsNoticeBaseline.None, gone.Now);
         goneLoop.Step(goneRun, gone, default);
         gone.Finish();
@@ -161,9 +154,9 @@ internal static class NoticeLoopFollowupTests
     // them, and the ended run does nothing more. (Dropping them would lose the notice: the new baseline takes it in as old.)
     private static void StopStartBetweenApplyAndPublish(Action<string, bool> check)
     {
-        var (loop, run, host) = Settled(10);
+        var (loop, run, host) = SettledWithSenders(10);
         var next = new WindowsNoticeRun();
-        host.Listed[70] = Input(70);
+        host.Listed[70] = Input(70, title: "sender " + 70);
         host.OnPublish = () =>
         {
             host.OnPublish = null;
@@ -182,7 +175,7 @@ internal static class NoticeLoopFollowupTests
             host.ListReads == reads + 1 && Keys(host.Arrived).SequenceEqual([Key(70)]) && host.Missed.Count == 0);
 
         int arrived = host.Arrived.Count;
-        host.Listed[71] = Input(71);
+        host.Listed[71] = Input(71, title: "sender " + 71);
         Log(loop, run, 71);
         bool oldStepped = loop.Step(run, host, default);
         check("Loop followup F: the ended run takes no more steps", !oldStepped && host.Arrived.Count == arrived && host.Lookups == 1);
@@ -197,7 +190,7 @@ internal static class NoticeLoopFollowupTests
     // clear entry already asked for one (QQ clears its previous toast with every message: a busy chat keeps its pace).
     private static void MissingNotificationReconciliation(Action<string, bool> check)
     {
-        var (loop, run, host) = Settled(10);
+        var (loop, run, host) = SettledWithSenders(10);
         int reads = host.ListReads;
         var settledAt = host.Now;
         host.Lookup = _ => WindowsNoticeNotificationRead.Missing;
@@ -210,13 +203,13 @@ internal static class NoticeLoopFollowupTests
         host.Now = settledAt + WindowsNoticeLogBatch.FailedReadReconcileInterval;
         loop.Step(run, host, default);
         check("Loop followup B: the full reading comes about a second after the last one, not ReconcileInterval", host.ListReads == reads + 1);
-        host.Listed[80] = Input(80);
+        host.Listed[80] = Input(80, title: "sender " + 80);
         host.Finish();
         loop.Step(run, host, default);
         check("Loop followup B: that reading shows the notification", Keys(host.Arrived).SequenceEqual([Key(80)]));
 
         // A clear entry is in the same batch: the missing id rides with it.
-        var (clearLoop, clearRun, clear) = Settled(10);
+        var (clearLoop, clearRun, clear) = SettledWithSenders(10);
         clearRun.Batch.Add(WindowsNoticeLogEvent.Reconcile);
         clear.Lookup = _ => WindowsNoticeNotificationRead.Missing;
         var clearSettled = clear.Now;
@@ -231,8 +224,8 @@ internal static class NoticeLoopFollowupTests
         check("Loop followup B: and is read with the clear once that interval has passed", clear.ListReads == clearReads + 1);
 
         // An id that is found needs no reading at all.
-        var (foundLoop, foundRun, found) = Settled(10);
-        found.Listed[82] = Input(82);
+        var (foundLoop, foundRun, found) = SettledWithSenders(10);
+        found.Listed[82] = Input(82, title: "sender " + 82);
         int foundReads = found.ListReads;
         Log(foundLoop, foundRun, 82);
         foundLoop.Step(foundRun, found, default);
@@ -245,9 +238,9 @@ internal static class NoticeLoopFollowupTests
     // baseline, which takes in what is listed without showing it: the queued ids must not be read and shown as new then.
     private static void AccessRevokedWithQueuedIds(Action<string, bool> check)
     {
-        var (loop, run, host) = Settled(10);
-        host.Listed[90] = Input(90);
-        host.Listed[91] = Input(91);
+        var (loop, run, host) = SettledWithSenders(10);
+        host.Listed[90] = Input(90, title: "sender " + 90);
+        host.Listed[91] = Input(91, title: "sender " + 91);
         host.Access = WindowsNoticeAccess.Denied;
         Log(loop, run, 90);
         Log(loop, run, 91);
@@ -265,15 +258,15 @@ internal static class NoticeLoopFollowupTests
             host.Arrived.Count == 0 && host.Missed.Count == 0 && host.Lookups == 0 && host.Listening);
 
         Log(loop, run, 92);
-        host.Listed[92] = Input(92);
+        host.Listed[92] = Input(92, title: "sender " + 92);
         loop.Step(run, host, default);
         check("Loop followup C: a notification that arrives after that is still shown", Keys(host.Arrived).SequenceEqual([Key(92)]));
     }
 
-    private static (WindowsNoticeLoop Loop, WindowsNoticeRun Run, FakeHost Host) Started(params uint[] listed)
+    private static (WindowsNoticeLoop Loop, WindowsNoticeRun Run, FakeHost Host) StartedWithSenders(params uint[] listed)
     {
         var host = new FakeHost();
-        foreach (var id in listed) host.Listed[id] = Input(id);
+        foreach (var id in listed) host.Listed[id] = Input(id, title: "sender " + id);
         var loop = new WindowsNoticeLoop(host.Now);
         var run = new WindowsNoticeRun();
         loop.Begin(run, host.Now);
@@ -281,98 +274,11 @@ internal static class NoticeLoopFollowupTests
         return (loop, run, host);
     }
 
-    private static (WindowsNoticeLoop Loop, WindowsNoticeRun Run, FakeHost Host) Settled(params uint[] listed)
+    private static (WindowsNoticeLoop Loop, WindowsNoticeRun Run, FakeHost Host) SettledWithSenders(params uint[] listed)
     {
-        var (loop, run, host) = Started(listed);
+        var (loop, run, host) = StartedWithSenders(listed);
         host.Finish();
         loop.Step(run, host, default);
         return (loop, run, host);
-    }
-
-    private static void Log(WindowsNoticeLoop loop, WindowsNoticeRun run, uint id)
-    {
-        WindowsNoticeLoop.Arrive(run, WindowsNoticeTriggers.Parse(3052, null, App, id));
-        loop.Fired(run);
-    }
-
-    private static IEnumerable<string> Keys(IEnumerable<NoticeInput> inputs) => inputs.Select(input => input.InstanceKey);
-    private static string Key(uint id) => Input(id).InstanceKey;
-
-    private static NoticeInput Input(uint id)
-        => new()
-        {
-            Origin = NoticeOrigin.Windows,
-            AppKey = "windows:" + App,
-            AppName = App,
-            AppId = App,
-            InstanceKey = $"windows:{App}:{id}",
-            Title = "sender " + id,
-            Body = "body",
-            CreatedAt = DateTimeOffset.UnixEpoch.AddSeconds(id)
-        };
-
-    // Windows as the loop sees it: Windows holds the listed notifications; a full reading stays out until Finish.
-    private sealed class FakeHost : IWindowsNoticeHost
-    {
-        public readonly SortedDictionary<uint, NoticeInput> Listed = [];
-        private readonly List<(TaskCompletionSource<WindowsNoticeReadSnapshot> Read, IReadOnlySet<uint> Known)> _reads = [];
-        public WindowsNoticeAccess Access = WindowsNoticeAccess.Allowed;
-        public Func<uint, WindowsNoticeNotificationRead>? Lookup;
-        // Runs when the loop hands changes over, before they are taken: where the interleaving of another thread is put.
-        public Action? OnPublish;
-        public bool Listening, LogOpen;
-        public int Lookups, ListReads;
-        public readonly List<WindowsNoticeLoopState> States = [];
-        public readonly List<NoticeInput> Arrived = [], Missed = [];
-        public readonly List<string> Removed = [];
-
-        public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch.AddSeconds(1_000_000);
-        public DateTimeOffset LastInteraction => DateTimeOffset.MinValue;
-        bool IWindowsNoticeHost.LogOpen => LogOpen;
-
-        WindowsNoticeAccess IWindowsNoticeHost.Access() => Access;
-        public void OpenListener() => Listening = true;
-        public void CloseListener() => Listening = false;
-
-        public WindowsNoticeNotificationRead ReadOne(uint id)
-        {
-            Lookups++;
-            if (Lookup is { } lookup) return lookup(id);
-            return Listed.TryGetValue(id, out var input) ? new(true, input.AppId, input) : WindowsNoticeNotificationRead.Missing;
-        }
-
-        public bool Probe(IEnumerable<uint> ids) => ids.Any(Listed.ContainsKey);
-
-        public Task<WindowsNoticeReadSnapshot> ReadAll(IReadOnlySet<uint> known, CancellationToken token)
-        {
-            ListReads++;
-            var read = new TaskCompletionSource<WindowsNoticeReadSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-            _reads.Add((read, known));
-            return read.Task;
-        }
-
-        public void Finish(IEnumerable<uint>? ids = null)
-        {
-            var (read, known) = _reads[^1];
-            _reads.RemoveAt(_reads.Count - 1);
-            var listed = (ids ?? Listed.Keys).ToList();
-            read.SetResult(new(listed, listed.Where(id => !known.Contains(id)).ToDictionary(id => id, id => (NoticeInput?)Listed.GetValueOrDefault(id))));
-        }
-
-        public bool LogEnabled() => true;
-        public bool OpenLog() { LogOpen = true; return true; }
-        public void CloseLog() => LogOpen = false;
-        public void Wake() { }
-        public void Report(WindowsNoticeLoopState state) => States.Add(state);
-
-        public void Publish(WindowsNoticeList.Changes changes)
-        {
-            OnPublish?.Invoke();
-            Arrived.AddRange(changes.Arrived);
-            Missed.AddRange(changes.Missed);
-            Removed.AddRange(changes.Removed);
-        }
-
-        public void Synced(int covers) { }
     }
 }

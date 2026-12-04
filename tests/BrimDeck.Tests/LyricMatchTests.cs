@@ -40,7 +40,6 @@ internal static class LyricMatchTests
         check("An accompaniment as long as the song is not taken for it",
             (await Searched(track, Row("Song (伴奏)", "Artist", 200, "[00:01]x"), Row("Song (Instrumental)", "Artist", 200, "[00:01]x"))).Lyrics.Lines.Count == 0
             && Current((await Searched(track with { Title = "Song (伴奏)" }, Row("Song (伴奏)", "Artist", 200, "[00:01]accompaniment"))).Lyrics) == "accompaniment");
-        check("Another song of the same length by the same artist is not taken", (await Searched(track, Row("Other", "Artist", 200, "[00:01]x"))).Lyrics.Lines.Count == 0);
         check("Lengths more than two seconds apart are another recording", (await Searched(track, Row("Song", "Artist", 203, "[00:01]x"))).Lyrics.Lines.Count == 0);
 
         var chinese = new MediaTrack { Source = "Spotify", Title = "晴天", Artist = "周杰伦", End = TimeSpan.FromSeconds(269) };

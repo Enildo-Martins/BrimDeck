@@ -19,6 +19,9 @@ static class BrandsKeyboardTests
 
     public static void Run(Action<string, bool> check)
     {
+        Rk(check);
+        Fa09Receiver(check);
+        Rapoo(check);
         Alienware(check);
         Urx(check);
         WobRainy(check);
@@ -357,5 +360,107 @@ static class BrandsKeyboardTests
             && BrimDeck.Core.NuPhy.Battery(Padded(64, "FA FB 07 00 00 00"), 0x0060) is null
             && BrimDeck.Core.NuPhy.Battery(Padded(64, "FA FB 07 00 05 50"), 0x0060) is null
             && BrimDeck.Core.NuPhy.Battery(req1, 0x0060) is null);
+    }
+
+    private static void Rapoo(Action<string, bool> check)
+    {
+        check("Rapoo: any product of its own id on the 19-byte status collection, 0xFF00 as the page (either order) or the usage; listen only",
+            Pushes.Find(0x24AE, 0x14C7, 0xFF00, 0x0002, 1, 19) == Pushes.Kind.Rapoo && Pushes.Find(0x24AE, 0x14C7, 0x00FF, 0x0002, 1, 19) == Pushes.Kind.Rapoo
+            && Pushes.Find(0x24AE, 0x14C7, 0x0001, 0xFF00, 1, 19) == Pushes.Kind.Rapoo && Pushes.Find(0x24AE, 0x14C7, 0xFF00, 0x0002, 1, 33) is null
+            && Pushes.Find(0x24AE, 0x14C7, 0x0001, 0x0002, 1, 19) is null && Pushes.Find(0x24AE, 0x1231, 0xFF00, 0x0002, 1, 19) is null
+            && Pushes.Find(0x24AE, 0x14A1, 0xFF00, 0x0002, 1, 20) == Pushes.Kind.Rapoo && Pushes.Find(0x24AF, 0x14C7, 0xFF00, 0x0002, 1, 19) is null);
+        check("Rapoo V700DIY-98: its vendor collections, the 0xBD push as captured (84 %, on battery) and charging, and report 7 too",
+            Pushes.Find(0x24AE, 0x1924, 0xFF00, 0x0001, 1, 20) == Pushes.Kind.RapooKeyboard && Pushes.Find(0x24AE, 0x4824, 0x000C, 0x0001, 1, 20) is null
+            && Pushes.Battery(Pushes.Kind.RapooKeyboard, Hex("BD 01 00 07 00 46 00 01 54 00")) == new BatteryRead(84)
+            && Pushes.Battery(Pushes.Kind.RapooKeyboard, Hex("BD 01 00 07 00 46 00 02 32 00")) == new BatteryRead(50, true)
+            && Pushes.Battery(Pushes.Kind.RapooKeyboard, Hex("BD 01 00 07 00 46 00 00 54 00")) is null && Pushes.Battery(Pushes.Kind.RapooKeyboard, Hex("BD 02 00 07 00 46 00 01 54 00")) is null
+            && Pushes.KindOf(Pushes.Kind.RapooKeyboard) == DeviceKind.Keyboard && Pushes.Battery(Pushes.Kind.Rapoo, Hex("BD 01 00 07 00 46 00 01 54 00")) is null);
+        // The general layout: BD 01, then config, effect, brightness, speed, colour, sleep, rate, the level, and the word whose
+        // bits 14 and 15 are the state (byte 11's top two bits).
+        static byte[] Telink(byte level, int state) { var r = new byte[20]; r[0] = 0xBD; r[1] = 0x01; r[9] = level; r[10] = 0x40; r[11] = (byte)(state << 6 | 0x01); return r; }
+        check("Rapoo A83 Air and V700DIY-75 Long Battery Edition: the general layout, states 1 on battery, 2 and 3 charging, 0 none",
+            new[] { 0x1914, 0x4814, 0x7204, 0x6204 }.All(id => Pushes.Find(0x24AE, id, 0xFF00, 0x000E, 1, 20) == Pushes.Kind.RapooTelink)
+            && Pushes.Find(0x24AE, 0x1914, 0xFF00, 0x000E, 1, 9) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 1)) == new BatteryRead(66) && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(40, 2)) == new BatteryRead(40, true)
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(100, 3)) == new BatteryRead(100, true) && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 0)) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(101, 1)) is null && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 1)[..16]) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Hex("BD 01 00 07 00 46 00 01 54 00")) is null
+            && Pushes.Name(Pushes.Kind.RapooTelink, null, 0x4814) == "Rapoo A83 Air" && Pushes.Name(Pushes.Kind.RapooTelink, null, 0x7204) == "Rapoo V700DIY-75 Long Battery Edition"
+            && Pushes.KindOf(Pushes.Kind.RapooTelink) == DeviceKind.Keyboard);
+        // A GCOME_AP frame as the keyboard sends it: AA, command, key, checksum, length, address, reserved, data; masked from 3 on.
+        static byte[] Gcome(byte key, params byte[] data)
+        {
+            var f = new byte[64]; f[0] = 0xAA; f[1] = 0xA2; f[2] = key; f[4] = (byte)data.Length; data.CopyTo(f, 8);
+            int sum = 0; for (int i = 4; i < 8 + data.Length; i++) sum = (sum + f[i]) & 0xFF;
+            f[3] = (byte)sum;
+            if (key != 0) for (int i = 3; i < 64; i++) f[i] ^= key;
+            return [0x00, .. f];
+        }
+        var vt68Charging = Gcome(0x5A, 0xFA, 0xFB, 0x07, 0x00, 0x01, 0x4B);
+        var broken = (byte[])vt68Charging.Clone(); broken[10] ^= 0x01;
+        check("Rapoo VT68: the GCOME_AP frame unmasked and checked, any charging code but 0 charging, the link report, sent nothing",
+            Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0000, 0, 65) == Pushes.Kind.RapooGcome && Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0006, 0, 65) is null
+            && Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0000, 0, 33) is null
+            && Pushes.Battery(Pushes.Kind.RapooGcome, vt68Charging) == new BatteryRead(75, true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x00, 0xFA, 0xFB, 0x07, 0x00, 0x00, 0x32)) == new BatteryRead(50)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x13, 0xFA, 0xFB, 0x07, 0x00, 0x04, 0x64)) == new BatteryRead(100, true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, broken) is null && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x5A, 0xFA, 0xFB, 0x07, 0x00, 0x05, 0x4B)) is null
+            && Pushes.Apply(Pushes.Kind.RapooGcome, new BatteryRead(60), Gcome(0x22, 0xFA, 0xFB, 0x06, 0x00)) == new BatteryRead(60, Asleep: true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x22, 0xFA, 0xFB, 0x06, 0x01)) is null
+            && Pushes.Name(Pushes.Kind.RapooGcome, null, 0x4832) == "Rapoo VT68" && Pushes.KindOf(Pushes.Kind.RapooGcome) == DeviceKind.Keyboard
+            && Dongles.Find(0x24AE, 0x1905, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) is null
+            && Dongles.Find(0x24AE, 0x1914, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) is null
+            && Dongles.Find(0x24AE, 0x1870, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) == Dongles.Protocol.RapooQuery);
+    }
+
+    private static void Fa09Receiver(Action<string, bool> check)
+    {
+        check("3554:FA09: only the 20-byte 0xFF02 collection without a feature report that declares report 0x13",
+            Dongles.Find(0x3554, 0xFA09, 0xFF02, "", 0, 1, 0x0002, 20, 20, -1, new HashSet<byte> { 0x13 }) == Dongles.Protocol.Aula
+            && Dongles.Find(0x3554, 0xFA09, 0xFF02, "", 0, 1, 0x0002, 20, 20, -1, new HashSet<byte> { 0x08 }) is null
+            && Dongles.Find(0x3554, 0xFA09, 0xFF02, "", 0, 1, 0x0002, 64, 64) is null && Dongles.Find(0x3554, 0xFA09, 0xFF02, "", 65, 1, 0x0002, 20, 20) is null);
+        check("3554:FA09: the keyboards named by their answer to 13 05 (the K98's and F99 Pro's as measured), a code not known names none",
+            Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x02, 0x12, 0x01)) == "LINGBAO K98"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x01, 0x58, 0x01)) == "AULA F99 Pro"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x01, 0x15, 0x01)) == "MCHOSE G75 Pro"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x06, 0x03, 0x00, 0x00, 0x00, 0x01, 0x44)) == "KZZI K75 Lite"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x00, 0xCD)) == "AULA F75"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x09, 0x99)) is null
+            && Dongles.AulaModel([0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x02, 0x12, 0x01, 0, 0, 0, 0, 0, 0, 0, 0x00]) is null);
+        check("3554:FA09: the 0x0A push (the K98's 100 % with 01) and the 0x4A answer, charging by the high nibble",
+            Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x64, 0x01), "MCHOSE G75 Pro") == new BatteryRead(100)
+            && Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x0A, 0x10), "MCHOSE G75 Pro") == new BatteryRead(10, true)
+            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x55, 0x00), "MCHOSE G75 Pro") == new BatteryRead(85)
+            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x65, 0x00), "MCHOSE G75 Pro") is null && Dongles.AulaBattery(Dongles.AulaRequest(0x4A), "MCHOSE G75 Pro") is null);
+    }
+
+    // A 3554:FA09 frame with its checksum (byte 19 the low byte of the sum of the nineteen before it).
+    private static byte[] Fa09(params byte[] head) { var frame = new byte[20]; head.CopyTo(frame, 0); frame[19] = (byte)frame.Take(19).Sum(b => b); return frame; }
+
+    private static void Rk(Action<string, bool> check)
+    {
+        var receiver = Shape(0x258A, 0x01BB, 0xFF02, 2, 1, 20, 20, outputIds: [0x13]);
+        check("RK: the R98Pro V2's receivers (01BB, 0233) on their 0xFF02 usage 2 collection with 20-byte reports; no other Sinowealth product, length or page order",
+            Names(BrandFamilies.Find(receiver)).SequenceEqual(["rk.r98pro"]) && Names(BrandFamilies.Find(Shape(0x258A, 0x0233, 0xFF02, 2, 1, 20, 20, outputIds: [0x13]))).Length == 1
+            && BrandFamilies.Find(Shape(0x258A, 0x2022, 0xFF02, 2, 1, 20, 20, outputIds: [0x13])) is not { Family.Brand: "RK" }
+            && BrandFamilies.Find(Shape(0x258A, 0x01BB, 0xFF02, 2, 1, 64, 64, outputIds: [0x13])) is not { Family.Brand: "RK" }
+            && BrandFamilies.Find(Shape(0x258A, 0x01BB, 0x02FF, 2, 1, 20, 20, outputIds: [0x13])) is not { Family.Brand: "RK" }
+            && BrandFamilies.Find(Shape(0x258A, 0x01BB, 0xFF02, 1, 1, 20, 20, outputIds: [0x13])) is not { Family.Brand: "RK" });
+        var way = BrandFamilies.Find(receiver)!.Value.Ways.Single();
+        check("RK: the identity query (13 05 01, sum 19 at 19) asked first, then the battery (13 4A 01, 5E at 19), light",
+            way.Gate is { } gate && gate.SequenceEqual(Summed(20, "13 05 01")) && gate[19] == 0x19
+            && way.Request.SequenceEqual(Summed(20, "13 4A 01")) && way.Request[19] == 0x5E && way.Attempts is >= 1 and <= 2 && way.TimeoutMs <= 1500);
+
+        // Constructed from the documented answer layout 13 <command> 01 00 <length> <data>, byte 19 the sum.
+        var identity = Summed(20, "13 05 01 00 06 0A 00 00 00 00 46");
+        var otherKeyboard = Summed(20, "13 05 01 00 06 0B 00 00 00 00 46");
+        var badSum = (byte[])identity.Clone(); badSum[19] ^= 0x01;
+        check("RK: only the R98Pro V2's identity (0A 00 00 00 00 46) lets the read go on; another keyboard's, a bad sum or the request read back are not the answer",
+            RkKeyboard.IsR98ProV2(identity) == true && RkKeyboard.IsR98ProV2(otherKeyboard) is null && RkKeyboard.IsR98ProV2(badSum) is null
+            && RkKeyboard.IsR98ProV2(RkKeyboard.Request(0x05)) is null);
+        check("RK: the battery answer's percent at 5 (55 85 %); the request read back, 0, over 100, a bad sum or another length is none",
+            RkKeyboard.Level(Summed(20, "13 4A 01 00 02 55")) == new BatteryRead(85) && RkKeyboard.Level(RkKeyboard.Request(0x4A)) is null
+            && RkKeyboard.Level(Summed(20, "13 4A 01 00 02 00")) is null && RkKeyboard.Level(Summed(20, "13 4A 01 00 02 65")) is null
+            && RkKeyboard.Level(Padded(20, "13 4A 01 00 02 55")) is null && RkKeyboard.Level(Summed(20, "13 4A 01 00 03 55")) is null);
     }
 }

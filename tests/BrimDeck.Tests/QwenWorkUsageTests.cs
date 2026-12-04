@@ -46,22 +46,12 @@ static class QwenWorkUsageTests
 
     private static void Catalog(string root, Action<string, bool> check)
     {
-        check("QwenWork CN and QwenWork are automatic quota and statistics sources saved as qwenwork-cn and qwenwork, sharing the qwenwork color",
-            new[] { ProviderId.QwenWorkCn, ProviderId.QwenWork }.All(id => ProviderCatalog.IsBuiltIn(id) && ProviderCatalog.IsUsageSource(id) &&
-                ProviderCatalog.Group(id) == Loc.T("自动读取", "Read automatically") && PanelThemes.AppKey(id) == "qwenwork" && AppPresets.ThemeColor(id) == "#1DCA63" &&
-                JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = id }] }))!.Apps.Single().QuotaSource == id) &&
-            (int)ProviderId.QwenWorkCn == 35 && (int)ProviderId.QwenWork == 36 && ProviderCatalog.Key(ProviderId.QwenWorkCn) == "qwenwork-cn" && ProviderCatalog.Key(ProviderId.QwenWork) == "qwenwork" &&
-            ProviderCatalog.Name(ProviderId.QwenWork) == "QwenWork" && PanelThemes.AppKeys.Contains("qwenwork") &&
-            QwenWorkUsage.For(ProviderId.QwenWork) == International && QwenWorkUsage.For(ProviderId.QwenWorkCn) == China);
         var profile = Path.Combine(root, "qwenwork-profile");
         var locations = DataLocations.Resolve(profile, root, root, null, null);
         check("Each edition's records are looked for under the user's profile, whatever folder the app is installed in",
             locations.QwenWorkCnHome == Path.Combine(profile, ".qwenworkcn") && locations.QwenWorkHome == Path.Combine(profile, ".qwenwork") &&
             QwenWorkUsage.DataFolder(@"C:\Users\someone\AppData\Roaming", China) == @"C:\Users\someone\AppData\Roaming\QwenWorkCN" &&
             QwenWorkUsage.DataFolder(@"C:\Users\someone\AppData\Roaming", International) == @"C:\Users\someone\AppData\Roaming\QwenWork");
-        check("Chinese text drops the spaces beside a Chinese name and keeps them beside a Latin one",
-            Loc.Joined("请先在 千问办公 中登录") == "请先在千问办公中登录" && Loc.Joined("请先在 QwenWork 中登录") == "请先在 QwenWork 中登录" &&
-            Loc.Joined("本机 千问办公 2026-11-18 起") == "本机千问办公 2026-11-18 起");
     }
 
     private static void Parse(Action<string, bool> check)

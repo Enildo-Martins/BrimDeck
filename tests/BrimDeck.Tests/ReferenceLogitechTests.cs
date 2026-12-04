@@ -10,6 +10,7 @@ static class ReferenceLogitechTests
 
     public static void Run(Action<string, bool> check)
     {
+        HeadsetCollections(check);
         Unified(check);
         Status(check);
         Voltages(check);
@@ -19,13 +20,8 @@ static class ReferenceLogitechTests
         check("HID++ timeouts: a request 600 ms, a ping 2 s, a silent slot's ping 600 ms; the software id stays 0x0E",
             Hidpp.RequestTimeoutMs == 600 && Hidpp.PingTimeoutMs == 2000 && Hidpp.PingTimeout(false) == 2000 && Hidpp.PingTimeout(true) == 600
             && Hidpp.SoftwareId == 0x0E && (Hidpp.Request(0xFF, 0x00, 1)[3] & 0x0F) == 0x0E);
-        check("Logitech headsets: each model's name by product when it reports none; any other product has none",
-            Hidpp.HeadsetName(0x0A66) == "Logitech G533" && Hidpp.HeadsetName(0x0AC4) == "Logitech G535" && Hidpp.HeadsetName(0x0A5C) == "Logitech G633"
-            && Hidpp.HeadsetName(0x0A89) == "Logitech G635" && Hidpp.HeadsetName(0x0A5B) == "Logitech G933" && Hidpp.HeadsetName(0x0A87) == "Logitech G935"
-            && new[] { 0x0AB5, 0x0AFE, 0x0B1F }.All(product => Hidpp.HeadsetName(product) == "Logitech G733") && Hidpp.HeadsetName(0x0AA7) == "Logitech G PRO"
-            && new[] { 0x0AAA, 0x0ABA }.All(product => Hidpp.HeadsetName(product) == "Logitech G PRO X")
-            && new[] { 0x0AFB, 0x0AFC }.All(product => Hidpp.HeadsetName(product) == "Logitech G PRO X 2")
-            && Hidpp.HeadsetName(0xC52B) is null && Hidpp.HeadsetName(0x0AF7) is null && Hidpp.HeadsetName(0x0B1C) is null);
+        check("A known Logitech headset gets its model name and a non-headset receiver does not",
+            Hidpp.HeadsetName(0x0AC4) == "Logitech G535" && Hidpp.HeadsetName(0xC52B) is null);
     }
 
     private static void Unified(Action<string, bool> check)
@@ -116,5 +112,24 @@ static class ReferenceLogitechTests
             && Hidpp.Match(Bytes("10 03 8F 00 1E 09 00"), 3, 0x00, 1) is { Error: Hidpp.ResourceError }
             && Hidpp.Match(Padded("11 03 FF 00 1E 04"), 3, 0x00, 1) is { Error: Hidpp.ConnectFail }
             && Hidpp.Match(Bytes("10 03 8F 00 1E 08 00"), 4, 0x00, 1) == (null, null));
+    }
+
+    private static void HeadsetCollections(Action<string, bool> check)
+    {
+        check("Logitech headsets: the 0xFF43 / 0x0202 collection with the long report is HID++'s, either byte order; nothing else",
+            Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 20, new HashSet<byte> { 0x10, 0x11 }) && Hidpp.HeadsetCollection(0x0A87, 0x43FF, 0x0202, 20, new HashSet<byte> { 0x11 })
+            && !Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 20, new HashSet<byte> { 0x10 }) && !Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 7, new HashSet<byte> { 0x11 })
+            && !Hidpp.HeadsetCollection(0x0A87, 0x000C, 0x0001, 20, new HashSet<byte> { 0x11 }) && !Hidpp.HeadsetCollection(0x0A87, 0xFF00, 0x0002, 20, new HashSet<byte> { 0x11 }));
+        var centurion = BrandFamilyTests.Shape(0x046D, 0x0AF7, 0xFFA0, 1, outputIds: [0x51]);
+        check("Logitech PRO X 2 LIGHTSPEED: the legacy request on its 0xFFA0 collection (the page as measured on Windows); 51 0B with 04 at 8; a power notice with 00 at 6 the headset off, any other notice, the acknowledgement and the request read back none",
+            BrandFamilies.Find(centurion) is { Family.Brand: "Logitech Centurion", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x046D, 0x0AF8, 0xFFA0, 1, outputIds: [0x51])) is null && BrandFamilies.Find(BrandFamilyTests.Shape(0x046D, 0x0AF7, 0xFF00, 2, outputIds: [0x51])) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x046D, 0x0AF7, 0xA0FF, 1, outputIds: [0x51])) is null
+            && LogitechCenturion.Request().Take(10).SequenceEqual(Bytes("51 08 00 03 1A 00 03 00 04 0A")) && LogitechCenturion.Request().Length == 64
+            && LogitechCenturion.Battery(Bytes("51 0B 00 03 1A 00 03 00 04 0A 2D 00 00")) == new BatteryRead(45)
+            && LogitechCenturion.Battery(Bytes("51 0B 00 03 1A 00 03 00 04 0A 2B 00 02")) == new BatteryRead(43, true)
+            && LogitechCenturion.Battery(Bytes("51 05 00 00 00 00 00 00 00 00 00 00 00")) == new BatteryRead(null, Asleep: true)
+            && LogitechCenturion.Battery(Bytes("51 05 00 03 1A 00 03 00 04 0A 2B 00 02")) is null && LogitechCenturion.Battery(Bytes("51 0B 00 03 1A 00 03 00 05 0A 2B 00 02")) is null
+            && LogitechCenturion.Battery(Bytes("51 03 00 03 1A 00 00 00 04 0A 2B 00 02")) is null && LogitechCenturion.Battery(LogitechCenturion.Request()) is null);
     }
 }

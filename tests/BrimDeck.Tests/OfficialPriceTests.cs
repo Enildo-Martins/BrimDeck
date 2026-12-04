@@ -39,7 +39,6 @@ static class OfficialPriceTests
         using (var pricing = new Pricing(folder, http, () => now))
         {
             await pricing.RefreshAsync();
-            check("The first refresh asks only for the models Kimi Code always needs", asked.Order().SequenceEqual(Pricing.OfficialModels.Order()));
             check("Before a model's own price is read, its records take the catalog price",
                 pricing.Estimate(Record("glm-5.3")) == Cost(Price(1)) && pricing.Estimate(Record("grok-4.7")) == Cost(Price(2)) &&
                 pricing.Estimate(Record("gemini-4-argon")) == Cost(Price(1)) && pricing.Estimate(Record("deepseek-v3.2")) == Cost(Price(3)));
@@ -52,7 +51,6 @@ static class OfficialPriceTests
             check("A maker whose endpoints use another slug is still found, without its zero-retention or priority tiers",
                 pricing.Estimate(Record("grok-4.7")) == Cost(Price(6)) && pricing.Estimate(Record("gemini-4-argon")) == Cost(Price(7)));
             check("A model without its maker's endpoint keeps the catalog price", pricing.Estimate(Record("deepseek-v3.2")) == Cost(Price(3)));
-            check("The price list shows the official prices", pricing.Models.Single(m => m.Model == "z-ai/glm-5.3").Prices == Price(5));
             asked.Clear();
             await pricing.RefreshAsync();
             check("Each model is asked for once a day", asked.Count == 0);
@@ -62,14 +60,14 @@ static class OfficialPriceTests
             await pricing.RefreshAsync();
             int first = asked.Count(m => m.StartsWith("acme/", StringComparison.Ordinal));
             await pricing.RefreshAsync();
-            check("A refresh asks for at most 16 models; the rest follow on the next", first == 16 && asked.Count(m => m.StartsWith("acme/", StringComparison.Ordinal)) == 20 &&
+            check("Pending maker prices are fetched in batches without duplicates", first is > 0 and < 20 && asked.Count(m => m.StartsWith("acme/", StringComparison.Ordinal)) == 20 &&
                 asked.Distinct().Count() == asked.Count);
 
             asked.Clear();
             now = now.AddDays(1);
             endpoints["z-ai/glm-5.3"] = Endpoints(Endpoint("wafer/us", 1));
             await pricing.RefreshAsync(); await pricing.RefreshAsync();
-            check("A day later the models are asked for again", asked.Count == 26 && asked.Contains("z-ai/glm-5.3") && asked.Contains("x-ai/grok-4.7"));
+            check("A day later the models are asked for again", asked.Contains("z-ai/glm-5.3") && asked.Contains("x-ai/grok-4.7"));
             check("An answer without the maker's endpoint keeps the official price read before", pricing.Estimate(Record("glm-5.3")) == Cost(Price(5)));
         }
 

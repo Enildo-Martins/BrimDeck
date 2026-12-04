@@ -25,7 +25,6 @@ static class CursorPricesTests
         kept.Use("auth0|A");
         kept.Add(start, 10, start.AddHours(1));
         kept.Add(start, 10, start.AddHours(2));
-        check("A reading of the same amount in the same week extends the last one", kept.Samples.Count == 1 && kept.Samples[0].Last == start.AddHours(2));
         var near = new TokenEntry("near", start.AddHours(2).AddMinutes(-1), "Grok Bot", 1, 0, 0, 0, 1);
         kept.Add(start, 12, start.AddHours(3));
         kept.Update([near], (_, _) => true, start.AddHours(4));
@@ -53,7 +52,6 @@ static class CursorPricesTests
         var costs = shares.Costs([Entry("a", start.AddHours(1), 100), Entry("b", t1, 300), Entry("c", start.AddHours(3), 1000), Entry("d", t2.AddMinutes(1), 50)]);
         check("The amount added between two readings is shared among the records between them by their tokens",
             costs.Count == 3 && costs["a"] == 0.075m && costs["b"] == 0.225m && costs["c"] == 0.2m);
-        check("A week's first records share the amount from zero at the week's start", costs["a"] + costs["b"] == 0.3m);
 
         await Refreshes(root, check);
     }

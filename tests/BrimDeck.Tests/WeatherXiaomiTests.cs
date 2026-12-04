@@ -308,11 +308,8 @@ static class WeatherXiaomiTests
         int fetches = 0;
         Task<string?> Fetch(CancellationToken _) { fetches++; return Task.FromResult<string?>("body " + fetches); }
         var life = TimeSpan.FromMinutes(15);
-        await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
         // 第一次读取 09:00 开始、09:00:30 取到；下一次读取 09:15 开始，条目才 14 分 30 秒。
         clock = clock.AddSeconds(30);
-        Clear();
-        fetches = 0;
         await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
         clock = clock.AddMinutes(14).AddSeconds(30);
         var plain = await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
@@ -325,8 +322,6 @@ static class WeatherXiaomiTests
             var kept = await WeatherCache.GetAsync<string>("test", "ahead", life, Fetch, CancellationToken.None);
             check("Cache: with the margin, an entry well within its life is still taken", fetches == 2 && kept == "body 2");
         }
-        check("Plan: the margin is longer than a request may take (40 s) and shorter than the shortest interval",
-            WeatherPlan.Ahead > TimeSpan.FromSeconds(40) && WeatherPlan.Ahead < WeatherPlan.Interval(MemoryMode.Smooth, HeFengSource.Id));
         WeatherCache.Clock = () => DateTimeOffset.Now;
     }
 

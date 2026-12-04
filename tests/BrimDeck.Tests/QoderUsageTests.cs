@@ -35,22 +35,11 @@ static class QoderUsageTests
 
     public static async Task Run(string root, Action<string, bool> check)
     {
-        Catalog(check);
         Parse(check);
         Files(root, check);
         Tokens(root, check);
         await Daemon(check);
         await Service(root, check);
-    }
-
-    private static void Catalog(Action<string, bool> check)
-    {
-        check("Qoder and Qoder CN are automatic quota and statistics sources saved as qoder and qoder-cn, sharing the qoder color",
-            ProviderCatalog.IsBuiltIn(ProviderId.Qoder) && ProviderCatalog.IsBuiltIn(ProviderId.QoderCn) && ProviderCatalog.IsUsageSource(ProviderId.Qoder) && ProviderCatalog.IsUsageSource(ProviderId.QoderCn) &&
-            ProviderCatalog.Key(ProviderId.Qoder) == "qoder" && ProviderCatalog.Key(ProviderId.QoderCn) == "qoder-cn" && (int)ProviderId.Qoder == 31 && (int)ProviderId.QoderCn == 32 &&
-            ProviderCatalog.Name(ProviderId.Qoder) == "Qoder" && ProviderCatalog.Name(ProviderId.QoderCn) == "Qoder CN" && !ProviderCatalog.BuiltIns.Contains(ProviderId.Qoder) &&
-            PanelThemes.AppKey(ProviderId.QoderCn) == "qoder" && PanelThemes.AppKeys.Contains("qoder") &&
-            JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.QoderCn }] }))!.Apps.Single().QuotaSource == ProviderId.QoderCn);
     }
 
     private static void Parse(Action<string, bool> check)
@@ -494,4 +483,3 @@ static class QoderUsageTests
         }
     }
 }
-

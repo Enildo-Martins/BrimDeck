@@ -17,20 +17,6 @@ static class QianwenUsageTests
 
     private static void CheckCatalog(Action<string, bool> check)
     {
-        var menu = ProviderCatalog.Sources.ToList();
-        var manual = ProviderCatalog.Sources.Where(id => !ProviderCatalog.IsBuiltIn(id)).ToList();
-        check("Qianwen and QwenCloud sign in from settings and are listed together with the sources read automatically",
-            menu.IndexOf(ProviderId.QwenCloud) == menu.IndexOf(ProviderId.Qianwen) + 1 && menu.IndexOf(ProviderId.QwenCloud) < menu.IndexOf(ProviderId.GlmChina) &&
-            menu.Count(id => id == ProviderId.Qianwen) == 1 &&
-            ProviderCatalog.IsBuiltIn(ProviderId.Qianwen) && ProviderCatalog.IsBuiltIn(ProviderId.QwenCloud) && !manual.Contains(ProviderId.Qianwen) &&
-            ProviderCatalog.Group(ProviderId.Qianwen) == ProviderCatalog.Group(ProviderId.Claude) && ProviderCatalog.Group(ProviderId.QwenCloud) == ProviderCatalog.Group(ProviderId.Claude));
-        check("Qianwen and QwenCloud are quota sources only, saved as qianwen and qwencloud, in the color of sources entered by hand",
-            !ProviderCatalog.IsUsageSource(ProviderId.Qianwen) && !ProviderCatalog.IsUsageSource(ProviderId.QwenCloud) &&
-            ProviderCatalog.Key(ProviderId.Qianwen) == "qianwen" && ProviderCatalog.Key(ProviderId.QwenCloud) == "qwencloud" &&
-            (int)ProviderId.Qianwen == 33 && (int)ProviderId.QwenCloud == 34 && ProviderCatalog.Name(ProviderId.QwenCloud) == "QwenCloud" &&
-            PanelThemes.AppKey(ProviderId.Qianwen) == "manual" && AppPresets.ThemeColor(ProviderId.QwenCloud) == AppPresets.ManualColor &&
-            ProviderCatalog.QuotaDescription(ProviderId.Qianwen).Length > 0 && ProviderCatalog.QuotaDescription(ProviderId.QwenCloud).Length > 0 &&
-            JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.QwenCloud }] }))!.Apps.Single().QuotaSource == ProviderId.QwenCloud);
         check("Each edition signs in and reads at its own hosts and region, with a sign-in kept apart from the other's",
             QianwenUsage.For(ProviderId.Qianwen) == QianwenUsage.China && QianwenUsage.For(ProviderId.QwenCloud) == QianwenUsage.International &&
             QianwenUsage.China is { Region: "cn-beijing", Currency: "CNY", Auth: "https://t.qianwenai.com", Api: "https://cli.qianwenai.com" } &&

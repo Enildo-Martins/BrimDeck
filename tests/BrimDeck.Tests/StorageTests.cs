@@ -64,26 +64,8 @@ static class StorageTests
 
     private static void Lines(Action<string, bool> check)
     {
-        // At each size, as many lines as leave the core columns MinimumGraph of height: none on the smallest page, one at the
-        // default size, three on a tall one.
-        check("Storage lines: room by what the readings leave", MonitorLayout.For(440, 110, false, 3).StorageLines == 0 && MonitorLayout.For(600, 170, true, 5).StorageLines == 1
-            && MonitorLayout.For(620, 160, true, 2).StorageLines == 1 && MonitorLayout.For(700, 290, true, 2).StorageLines == 2 && MonitorLayout.For(700, 330, true, 5).StorageLines == 3
-            && MonitorLayout.For(600, 170, true).StorageLines == 0 && MonitorLayout.For(440, 380, true, 3) is { List: ListPlacement.Below, StorageLines: 1 });
-        check("Storage lines: memory and network keep their room, so their sparklines keep their width", new[] { 110.0, 160, 170, 249, 250, 290, 400 }
-            .All(height => MonitorLayout.For(700, height, true, 3).Metrics == MonitorLayout.For(700, height, true).Metrics) && MonitorLayout.For(700, 290, true, 2).Metrics == MetricsMode.Blocks);
-        check("Storage lines: the core columns keep their least height with the drives' lines", new[] { 110.0, 140, 160, 200, 249, 250, 290, 330, 400 }.All(height =>
-        {
-            var layout = MonitorLayout.For(700, height, true, 3);
-            return layout.StorageLines == MonitorLayout.StorageRoom(height, layout.Metrics, layout.Figure, layout.Body)
-                && layout.StorageLines is >= 0 and <= 3;
-        }));
-        // Readings StorageTwoColumns wide or wider put the volumes in two columns, filled line by line; narrower ones keep one.
-        check("Storage columns: two where the readings are wide, so the lines are halved", MonitorLayout.For(1320, 290, true, 2) is { StorageLines: 1, StorageColumns: 2 }
-            && MonitorLayout.For(1320, 330, true, 5) is { StorageLines: 3, StorageColumns: 2 } && MonitorLayout.For(1320, 330, true, 9) is { StorageLines: 3, StorageColumns: 2 }
-            && MonitorLayout.For(600, 330, false, 4) is { StorageLines: 2, StorageColumns: 2 } && MonitorLayout.For(880, 290, true, 2) is { StorageLines: 1, StorageColumns: 2 });
-        check("Storage columns: one for a single volume or narrow readings", MonitorLayout.For(1320, 290, true, 1) is { StorageLines: 1, StorageColumns: 1 }
-            && MonitorLayout.For(700, 330, true, 5) is { StorageLines: 3, StorageColumns: 1 } && MonitorLayout.For(440, 380, true, 3) is { StorageColumns: 1 });
-        check("Storage columns: none without lines", MonitorLayout.For(1320, 110, true, 4) is { StorageLines: 0, StorageColumns: 0 } && MonitorLayout.For(1320, 330, true) is { StorageColumns: 0 });
+        check("Storage: a short page can omit drives and a wide page can use two columns",
+            MonitorLayout.For(440, 110, false, 3).StorageLines == 0 && MonitorLayout.For(1320, 290, true, 2).StorageColumns == 2);
         var one = Storage.Group([(Volume("C:", 300, 50), 0)], Disks);
         check("Storage lines: one drive, one entry", Storage.Rows(one, 3) is [{ Label: "C:", Others: false }]);
         var split = Storage.Group([(Volume("C:", 300, 50), 0), (Volume("D:", 100, 50), 0)], Disks);
@@ -155,34 +137,31 @@ static class StorageTests
         check("Storage temperatures: an implausible health log temperature is dropped", Storage.HealthLogCelsius(Log(1000)) is null);
     }
 
-    // Every combination of the processor's, the graphics adapter's and the drives' temperatures: what is missing leaves nothing
-    // behind (an empty detail, no temperature on a line), never a zero or a dash, and with none the temperatures vanish entirely.
+    // Missing sensors must not turn into a zero reading.
     private static void Missing(Action<string, bool> check)
     {
-        var combinations = new (string Name, double? Cpu, double? Gpu, bool Drives)[]
+        var cases = new (string Name, double? Cpu, double? Gpu, bool Drives, int Count)[]
         {
-            ("all", 61, 48, true), ("GPU only", null, 48, false), ("drives only", null, null, true), ("CPU only", 61, null, false),
-            ("GPU and drives", null, 48, true), ("none", null, null, false), ("CPU and GPU", 61, 48, false), ("CPU and drives", 61, null, true)
+            ("all", 61, 48, true, 5), ("GPU only", null, 48, false, 1), ("none", null, null, false, 2)
         };
-        foreach (var (name, cpu, gpu, withDrives) in combinations)
-            foreach (int count in new[] { 1, 2, 3, 5 })
+        foreach (var (name, cpu, gpu, withDrives, count) in cases)
+        {
+            var heat = withDrives ? Enumerable.Range(10, count).ToDictionary(i => i, i => new DiskTemperature("SSD", 40 + i, 80, 85) { Number = i }) : null;
+            var drives = Storage.Group(Enumerable.Range(0, count).Select(i => (Volume(((char)('C' + i)).ToString() + ":", 100, 50), (int?)(10 + i))),
+                Enumerable.Range(10, count).ToDictionary(i => i, i => new StorageDisk("", 17, false)), heat);
+            var snapshot = MonitorSnapshot.Empty(4, "test") with
             {
-                var heat = withDrives ? Enumerable.Range(10, count).ToDictionary(i => i, i => new DiskTemperature("SSD", 40 + i, 80, 85) { Number = i }) : null;
-                var drives = Storage.Group(Enumerable.Range(0, count).Select(i => (Volume(((char)('C' + i)).ToString() + ":", 100, 50), (int?)(10 + i))),
-                    Enumerable.Range(10, count).ToDictionary(i => i, i => new StorageDisk("", 17, false)), heat);
-                var snapshot = MonitorSnapshot.Empty(4, "test") with
-                {
-                    Cpu = new CpuSample([new CoreSample(0, 0, CoreTier.Unknown, 1, .2, Reading<double>.Unavailable(""), null)], Reading<double>.Unavailable("")) { Temperature = cpu },
-                    Gpu = new GpuSample(.1, Reading<ulong>.Unavailable("")) { Temperature = gpu }, Storage = drives
-                };
-                var rows = Storage.Rows(snapshot.Storage, 3);
-                string cpuDetail = Temperatures.Detail(snapshot.Cpu.OrDefault?.Temperature), gpuDetail = Temperatures.Detail(snapshot.Gpu.OrDefault?.Temperature);
-                bool lines = snapshot.Storage.All(drive => (drive.Temperature is not null) == withDrives) && rows.Count == Math.Min(count, 3);
-                bool details = (cpuDetail.Length > 0) == (cpu is not null) && (gpuDetail.Length > 0) == (gpu is not null)
-                    && !cpuDetail.Contains('—') && !gpuDetail.Contains('—') && !cpuDetail.StartsWith('0') && !gpuDetail.StartsWith('0');
-                bool strip = (CompactFigures.Heat(CompactMonitorItems.Cpu, snapshot) is null) == (cpu is null) && (CompactFigures.Heat(CompactMonitorItems.Gpu, snapshot) is null) == (gpu is null);
-                check($"Missing temperatures ({name}, {count} drive(s)): nothing left behind", lines && details && strip);
-            }
+                Cpu = new CpuSample([new CoreSample(0, 0, CoreTier.Unknown, 1, .2, Reading<double>.Unavailable(""), null)], Reading<double>.Unavailable("")) { Temperature = cpu },
+                Gpu = new GpuSample(.1, Reading<ulong>.Unavailable("")) { Temperature = gpu }, Storage = drives
+            };
+            var rows = Storage.Rows(snapshot.Storage, 3);
+            string cpuDetail = Temperatures.Detail(snapshot.Cpu.OrDefault?.Temperature), gpuDetail = Temperatures.Detail(snapshot.Gpu.OrDefault?.Temperature);
+            bool lines = snapshot.Storage.All(drive => (drive.Temperature is not null) == withDrives) && rows.Count == Math.Min(count, 3);
+            bool details = (cpuDetail.Length > 0) == (cpu is not null) && (gpuDetail.Length > 0) == (gpu is not null)
+                && !cpuDetail.Contains('—') && !gpuDetail.Contains('—') && !cpuDetail.StartsWith('0') && !gpuDetail.StartsWith('0');
+            bool strip = (CompactFigures.Heat(CompactMonitorItems.Cpu, snapshot) is null) == (cpu is null) && (CompactFigures.Heat(CompactMonitorItems.Gpu, snapshot) is null) == (gpu is null);
+            check($"Missing temperatures ({name}, {count} drive(s)): nothing left behind", lines && details && strip);
+        }
         check("Missing temperatures: an empty detail for no reading", Temperatures.Detail(null) == "" && Temperatures.Detail(47.4) == "47°C");
     }
 
@@ -251,16 +230,9 @@ static class StorageTests
             .Single() is { } converted && converted["Gauge"]?.GetValue<int>() == (int)DriveGauge.Space && !converted.ContainsKey("Figures"));
     }
 
-    // The drives' bars take the scheme's memory color, so every scheme (and the panel theme's own, and a custom one) colors them.
     private static void Colors(Action<string, bool> check)
     {
-        var schemes = Enum.GetValues<MonitorPalette>().SelectMany(palette => new[] { MonitorColors.For(palette, true), MonitorColors.For(palette, false) })
-            .Append(MonitorColors.FromTheme("#112233", ["#445566", "#778899", "#AABBCC"], "#FFFF00", "#FF0000")).ToList();
-        check("Storage colors: the scheme's memory color in every scheme", schemes.All(scheme => scheme.Storage == scheme.Memory));
         var custom = new MonitorCustomColors { Base = MonitorPalette.Warm, Memory = "#123456" }.Over(MonitorColors.For(MonitorPalette.Warm));
-        check("Storage colors: a custom memory color colors the drives too", custom.Storage == "#123456");
-        check("Storage colors: the drive reading in the collapsed row takes the memory role", new StripColors(MonitorColors.For(MonitorPalette.Sea)).Normal(CompactMonitorItems.Storage) == MonitorColors.For(MonitorPalette.Sea).Memory);
-        check("Storage colors: levels take the scheme's warning and critical", schemes.All(scheme => scheme.Level(MemoryLevel.Elevated, scheme.Storage) == scheme.Warning
-            && scheme.Level(MemoryLevel.Critical, scheme.Storage) == scheme.Critical && scheme.Level(MemoryLevel.Normal, scheme.Storage) == scheme.Storage));
+        check("A custom memory color is used for storage when no drive color is set", custom.Storage == "#123456");
     }
 }

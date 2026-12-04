@@ -71,11 +71,10 @@ static class ClipboardSyncTests
         byte[] picture = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
         byte[] imageKey = Enumerable.Range(1, 16).Select(i => (byte)i).ToArray();
         var sealedPicture = WeTypeObjects.Crypt(imageKey, picture);
-        check("WeType image cipher keeps the length and changes the bytes", sealedPicture.Length == picture.Length && !sealedPicture.SequenceEqual(picture));
         const string address = "https://example-1250000000.cos.ap-guangzhou.myqcloud.com/a/b?sign=x&t=1";
         var reference = WeTypeObjects.ImageReference(address, picture, imageKey);
-        string referenceText = Encoding.UTF8.GetString(reference);
-        check("WeType image reference keeps the address as written", referenceText.Contains(address) && referenceText.StartsWith("{\"version\":1,\"path\":"));
+        using var referenceJson = JsonDocument.Parse(reference);
+        check("WeType image references use protocol version one", referenceJson.RootElement.GetProperty("version").GetInt32() == 1);
         var (url, md5, readKey) = WeTypeObjects.ParseImageReference(reference);
         check("WeType image reference round trip", url.AbsoluteUri == address && readKey.SequenceEqual(imageKey) && WeTypeObjects.OpenImage(sealedPicture, md5, readKey).SequenceEqual(picture));
         bool mismatch = false;

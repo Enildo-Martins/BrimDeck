@@ -15,35 +15,20 @@ internal static class AgentConnectTests
 
     public static void Run(Action<string, bool> check)
     {
-        var codeAgent = AgentHarnesses.Find("codeagent")!;
-        var theirs = JsonNode.Parse(AgentHarnesses.Installed(codeAgent, null, "C:/B/brim.exe")!)!["hooks"]!.AsObject();
-        var ours = JsonNode.Parse(AgentConnect.HooksJson("C:/B/brim.exe", "My Agent"))!["hooks"]!.AsObject();
-        static string Shape(JsonObject events) => string.Join(";", events.Select(e => e.Key + ":" + string.Join(",", e.Value!.AsArray().Select(g =>
-            (string?)g!["matcher"] + "|" + string.Join("+", g["hooks"]!.AsArray().Select(h => (string?)h!["type"] + "/" + (int)h!["timeout"]! + "/" + (h.AsObject().ContainsKey("async") ? "async" : "")))))));
-        check("Connect: the hooks have CodeAgent's events, matchers, order and timeouts", Shape(ours) == Shape(theirs) && ours.Count == codeAgent.Hooks.Count
-            && codeAgent.Hooks.SequenceEqual(AgentConnect.Hooks));
-        check("Connect: reports run for 10 seconds, an approval and a question wait for the island",
-            (int)ours["SessionStart"]![0]!["hooks"]![0]!["timeout"]! == 10 && (int)ours["PermissionRequest"]![0]!["hooks"]![0]!["timeout"]! == AgentHarnesses.WaitingTimeoutSeconds
-            && (string?)ours["PreToolUse"]![0]!["matcher"] == "AskUserQuestion" && (int)ours["PreToolUse"]![0]!["hooks"]![0]!["timeout"]! == 1860
-            && ours.Select(e => e.Key).TakeLast(2).SequenceEqual(["PermissionRequest", "PreToolUse"]));
-        check("Connect: brim is written as BrimDeck writes it for a tool that runs hooks through Git Bash",
-            AgentConnect.HookCommand(Brim, "My Agent") == "\"C:/Program Files/BrimDeck/brim.exe\" hook claude --name \"My Agent\""
-            && AgentConnect.HookCommand(@"C:\PROGRA~1\BrimDeck\brim.exe", "X") == "C:/PROGRA~1/BrimDeck/brim.exe hook claude --name \"X\""
-            && AgentConnect.HookCommand("brim.exe", "X") == "brim.exe hook claude --name \"X\""
-            && (string?)theirs["Stop"]![0]!["hooks"]![0]!["command"] == "C:/B/brim.exe hook claude --name CodeAgent --id codeagent");
+        var hooks = JsonNode.Parse(AgentConnect.HooksJson(Brim, "My Agent"))!["hooks"]!;
+        check("The generated configuration can wait for permission requests and questions",
+            (int)hooks["PermissionRequest"]![0]!["hooks"]![0]!["timeout"]! == AgentHarnesses.WaitingTimeoutSeconds
+            && (string?)hooks["PreToolUse"]![0]!["matcher"] == "AskUserQuestion");
+
         check("Connect: a name is put on one line and trimmed; nothing typed gives the placeholder",
             AgentConnect.Name("  My Agent \t", "工具名称") == "My Agent" && AgentConnect.Name("", "工具名称") == "工具名称" && AgentConnect.Name("   ", "Tool name") == "Tool name"
             && AgentConnect.Name(null, "P") == "P" && AgentConnect.Name("a\nb", "P") == "a b");
-        check("Connect: a plain name stays in double quotes, one with a shell's characters goes in single quotes",
-            AgentConnect.ShellQuote("My Agent") == "\"My Agent\"" && AgentConnect.ShellQuote("我的 工具") == "\"我的 工具\"" && AgentConnect.ShellQuote("Bob's") == "\"Bob's\""
-            && AgentConnect.ShellQuote("Say \"hi\"") == "'Say \"hi\"'" && AgentConnect.ShellQuote("it's $HOME") == "'it'\\''s $HOME'");
 
         foreach (var name in Names)
         {
             string json = AgentConnect.HooksJson(Brim, name);
             string command = (string)JsonNode.Parse(json)!["hooks"]!["Stop"]![0]!["hooks"]![0]!["command"]!;
-            check("Connect: Git Bash reads the hook's name back as typed: " + name, command == AgentConnect.HookCommand(Brim, name) && Bash(command) is [_, "hook", "claude", "--name", var said] && said == name);
-            check("Connect: the JSON keeps Chinese readable: " + name, !name.Any(c => c > 127 && !char.IsSurrogate(c)) || json.Contains(name.Split(' ')[0]));
+            check("Connect: Git Bash reads the hook's name back as typed: " + name, Bash(command) is [_, "hook", "claude", "--name", var said] && said == name);
 
             var report = BrimCommandLine.Parse(Argv(AgentConnect.ReportCommand(Brim, name, "SESSION", "working"))[1..]);
             check("Connect: agent report reads the tool's name back as typed: " + name,

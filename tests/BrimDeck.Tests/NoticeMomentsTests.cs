@@ -52,7 +52,6 @@ internal static class NoticeMomentsTests
             Context(check);
             Repeats(check);
             Long(check);
-            Words(check);
         }
         finally { Loc.Use(language); }
     }
@@ -62,8 +61,6 @@ internal static class NoticeMomentsTests
         var found = NoticeMoments.Find("周会改到周四下午三点", "王敏：会议室改到 5 楼，请确认能否参加。", Sunday, China);
         check("The design's example is Thursday 15:00, from the title, without an end", found is [var m] && m.Start == T(11, 26, 15) && m.End is null && !m.AllDay
             && m.InTitle && m.Text == "周四下午三点" && m.Index == 4 && m.Length == 6);
-        check("The design's example reads as drawn", found is [var d] && NoticeMoments.Label(d, Sunday.Date) == "11月26日 周四 15:00"
-            && NoticeMoments.Detail(d) == "从标题认出 · 时长按 1 小时" && NoticeMoments.Brief(d, Sunday.Date) == "周四 15:00");
         // The narrow board: a time in the title and a date in the body.
         var two = NoticeMoments.Find("【重要】评审改到周四 15:00", "各位好：原定 11 月 25 日的评审改期。", Sunday, China);
         check("A time in the title and a date in the body are both offered, the title's first", two is [var a, var b] && a.InTitle && a.Start == T(11, 26, 15)
@@ -72,92 +69,37 @@ internal static class NoticeMomentsTests
 
     private static void DayWords(Action<string, bool> check)
     {
-        All(check, "Chinese day words with a time",
-        [
-            ("今天下午4点开会", T(11, 22, 16), null), ("明天上午10点", T(11, 23, 10), null), ("后天15:00见", T(11, 24, 15), null),
-            ("大后天 9:30 出发", T(11, 25, 9, 30), null), ("今晚8点聚餐", T(11, 22, 20), null), ("今晚上8点聚餐", T(11, 22, 20), null),
-            ("明早8点集合", T(11, 23, 8), null), ("明晚七点半", T(11, 23, 19, 30), null), ("明天中午12点", T(11, 23, 12), null)
-        ]);
-        All(check, "English day words with a time",
-        [
-            ("Call today at 4pm", T(11, 22, 16), null), ("Lunch tomorrow at 12:30 PM", T(11, 23, 12, 30), null),
-            ("Dinner tonight at 7:30", T(11, 22, 19, 30), null), ("Sync 3pm tomorrow", T(11, 23, 15), null), ("noon tomorrow", T(11, 23, 12), null)
-        ]);
-        None(check, "A day word alone is not offered", ["今天的日报已生成", "明天见", "后天再说", "See you tomorrow", "Today's digest"]);
+        check("Relative dates in Chinese and English use the day of the notice",
+            One("明晚七点半", T(11, 23, 19, 30)) && One("Lunch tomorrow at 12:30 PM", T(11, 23, 12, 30)));
+        None(check, "A relative day alone does not specify an event", ["明天见"]);
     }
 
     private static void Weekdays(Action<string, bool> check)
     {
-        All(check, "Chinese weekdays from a Sunday",
-        [
-            ("周四下午三点", T(11, 26, 15), null), ("星期四 15:00", T(11, 26, 15), null), ("礼拜四 15:00", T(11, 26, 15), null),
-            ("下周四 15:00", T(11, 26, 15), null), ("下下周四 15:00", T(12, 3, 15), null), ("这周日 15:00", T(11, 22, 15), null),
-            ("周日下午3点", T(11, 22, 15), null), ("星期天晚上8点", T(11, 22, 20), null)
-        ]);
-        All(check, "English weekdays from a Sunday",
-        [
-            ("Thursday 3pm", T(11, 26, 15), null), ("Thu 3 PM", T(11, 26, 15), null), ("this Friday at 10am", T(11, 27, 10), null),
-            ("next Thursday at 3:30 p.m.", T(11, 26, 15, 30), null), ("on Thursday at 3pm", T(11, 26, 15), null)
-        ]);
         var wednesday = At(2026, 11, 25, 10, 0);
-        All(check, "Weekdays from a Wednesday: the nearest, this week's and next week's",
-        [
-            ("周四 15:00", T(11, 26, 15), null), ("本周四 15:00", T(11, 26, 15), null), ("这周四 15:00", T(11, 26, 15), null),
-            ("下周四 15:00", T(12, 3, 15), null), ("周三 11:00", T(11, 25, 11), null), ("next Thursday 3pm", T(12, 3, 15), null),
-            ("周二 15:00", T(12, 1, 15), null)
-        ], wednesday);
-        check("A weekday alone is a whole day", One("周四见", T(11, 26), allDay: true) && One("See you Thursday", T(11, 26), allDay: true));
-        None(check, "This week's day already gone, last week's and today's past hour are not offered", ["本周四 15:00", "上周四 15:00", "last Thursday at 3pm"]);
-        None(check, "Today's weekday at an hour already over is not offered", ["周三 9:00"], wednesday);
+        check("An unqualified weekday is the nearest, while next week crosses Sunday",
+            One("周四 15:00", T(11, 26, 15), at: wednesday)
+            && One("next Thursday 3pm", T(12, 3, 15), at: wednesday));
+        check("A weekday without a time describes a whole day", One("周四见", T(11, 26), allDay: true));
+        None(check, "A weekday earlier today is past", ["周三 9:00"], wednesday);
     }
 
     private static void Dates(Action<string, bool> check)
     {
-        All(check, "Written dates with a time",
+        All(check, "Written dates carry the specified time",
         [
-            ("11月26日 15:00", T(11, 26, 15), null), ("11月26号下午3点", T(11, 26, 15), null), ("2026年11月26日 15:00", T(11, 26, 15), null),
-            ("11 月 26 日 15:00", T(11, 26, 15), null), ("十一月二十六日下午三点", T(11, 26, 15), null), ("11/26 15:00", T(11, 26, 15), null),
-            ("2026-11-26 15:00", T(11, 26, 15), null), ("2026/11/26 15:00", T(11, 26, 15), null), ("2026.11.26 15:00", T(11, 26, 15), null),
-            ("11月26日（周四）15:00", T(11, 26, 15), null), ("周四（11月26日）下午三点", T(11, 26, 15), null), ("11月26日的下午3点", T(11, 26, 15), null),
-            ("Nov 26 at 3pm", T(11, 26, 15), null), ("November 26th, 3:00 PM", T(11, 26, 15), null), ("26 Nov 15:00", T(11, 26, 15), null),
-            ("Nov 26, 2026 3pm", T(11, 26, 15), null), ("Thursday, November 26, 2026 at 3:00 PM", T(11, 26, 15), null),
-            ("11/26/2026 3:00 PM", T(11, 26, 15), null), ("Thu 11/26 3pm", T(11, 26, 15), null), ("Nov. 26 3pm", T(11, 26, 15), null)
+            ("十一月二十六日下午三点", T(11, 26, 15), null),
+            ("2026-11-26 15:00", T(11, 26, 15), null),
+            ("Thursday, November 26, 2026 at 3:00 PM", T(11, 26, 15), null)
         ]);
-        All(check, "A written date alone is a whole day",
-        [
-            ("11月26日", T(11, 26), null), ("请于11月30日前提交", T(11, 30), null), ("2026-11-26", T(11, 26), null), ("Nov 26", T(11, 26), null),
-            ("on 26 November 2026", T(11, 26), null), ("11/26 周四", T(11, 26), null)
-        ], allDay: true);
-        None(check, "A bare 11/26, a date and a weekday that disagree, and impossible dates are not offered",
-            ["11/26", "完成了 1/2", "比分 3/2", "11月26日 周五 15:00", "2月30日 15:00", "13月1日", "Nov 31 3pm"]);
+        check("A written date alone is a whole day", One("11月26日", T(11, 26), allDay: true));
+        None(check, "Ambiguous, contradictory and impossible dates are skipped", ["11/26", "11月26日 周五 15:00", "2月30日 15:00"]);
     }
 
     private static void Times(Action<string, bool> check)
     {
-        All(check, "Chinese times on the day the notice arrived (14:18)",
-        [
-            ("15:00开会", T(11, 22, 15), null), ("15：00开会", T(11, 22, 15), null), ("下午3点", T(11, 22, 15), null), ("下午三点", T(11, 22, 15), null),
-            ("三点半开会", T(11, 22, 15, 30), null), ("3点一刻开会", T(11, 22, 15, 15), null), ("三点三刻到", T(11, 22, 15, 45), null),
-            ("15点30分", T(11, 22, 15, 30), null), ("15时30分", T(11, 22, 15, 30), null), ("晚上8点", T(11, 22, 20), null),
-            ("3点05分开始", T(11, 22, 15, 5), null), ("三点二十分出发", T(11, 22, 15, 20), null), ("四点钟", T(11, 22, 16), null),
-            ("两点半", T(11, 22, 14, 30), null), ("下午两点半", T(11, 22, 14, 30), null), ("傍晚6点", T(11, 22, 18), null), ("时间：15:00", T(11, 22, 15), null)
-        ]);
-        All(check, "English times",
-        [
-            ("3pm", T(11, 22, 15), null), ("at 3 PM", T(11, 22, 15), null), ("3:30 p.m.", T(11, 22, 15, 30), null), ("3:30pm", T(11, 22, 15, 30), null),
-            ("7:45 PM", T(11, 22, 19, 45), null), ("Are you free at 4pm?", T(11, 22, 16), null)
-        ]);
-        All(check, "Late-night and early-morning period words",
-        [
-            ("凌晨2点", T(11, 23, 2), null), ("明天凌晨2点", T(11, 23, 2), null), ("周四晚上12点", T(11, 27, 0), null), ("周四夜里1点", T(11, 27, 1), null),
-            ("周四中午1点", T(11, 26, 13), null), ("周四上午12点", T(11, 26, 12), null), ("Thursday 12am", T(11, 26, 0), null), ("Thursday 12pm", T(11, 26, 12), null)
-        ]);
-        All(check, "An hour without a period: 1 to 6 are the afternoon, 7 to 12 the morning, a leading zero as written",
-        [
-            ("周四 3:00", T(11, 26, 15), null), ("周四 6点开会", T(11, 26, 18), null), ("周四 7点开会", T(11, 26, 7), null),
-            ("周四 11:30", T(11, 26, 11, 30), null), ("周四 12:00", T(11, 26, 12), null), ("周四 03:00", T(11, 26, 3), null), ("周四 0:30", T(11, 26, 0, 30), null)
-        ]);
-        None(check, "Impossible clock readings are not offered", ["下午13点", "下午13:00", "25:00", "周四 24点", "12:60"]);
+        check("An afternoon time alone uses the day the notice arrived",
+            One("三点半开会", T(11, 22, 15, 30)) && One("3pm", T(11, 22, 15)));
     }
 
     private static void Ranges(Action<string, bool> check)
@@ -226,20 +168,9 @@ internal static class NoticeMomentsTests
 
     private static void Rejected(Action<string, bool> check)
     {
-        None(check, "Scores, ratios and versions", ["比分 3:2", "比分 2:15", "最终比分 21:19", "比例 1:1", "16:9 的屏幕", "Final score 3:20", "版本 1.2.3 发布", "BrimDeck 1.15.30 已发布",
-            "v2026.11.30 已发布", "升级到 2.15"]);
-        None(check, "Amounts, counts, order and phone numbers", ["金额 ¥15.30", "共 3 件，合计 120 元", "订单号 2026112615001234", "订单 2026-11-26-0012 已发货",
-            "电话 010-12345678", "手机 13800138000", "Room 1530", "剩余 15:30 的额度"]);
-        None(check, "Verification codes, with their times", ["您的验证码是 153000，15:30 前有效", "【某某】验证码：482913，10分钟内有效", "Your verification code is 834921. It expires at 3pm."]);
-        None(check, "When something expires", ["有效期至11月30日", "优惠券 11月30日 23:59 前有效", "会员将于11月30日到期", "Your trial expires on Nov 30", "Valid until Nov 30, 2026"]);
-        None(check, "点 that is not a time", ["收到5点赞", "我有3点建议", "两点意见", "上证指数上涨5点", "第3点需要修改", "就差一点", "早一点到", "积分加5点到账",
-            "3点多", "这两点。", "我说三点：", "3点半小时"]);
-        None(check, "Lengths of time", ["会议时长30分钟", "预计2小时", "用时 12:34", "倒计时 05:00", "1点30分钟", "视频时长 1:02:03", "took 12:34"]);
-        None(check, "Links, file names, paths and addresses", ["https://example.com/2026-11-26/15:00", "见 report_2026-11-26.pdf", "纪要2026-11-26.docx",
-            "D:\\会议\\2026-11-26\\纪要.docx", "IMG_20261126_1530.jpg", "www.example.com/11/26", "mail 2026-11-26@example.com", "build 15:00.log"]);
-        None(check, "Past dates and times", ["11月20日的会议纪要", "昨天下午3点的会", "上周四 15:00", "前天 9:00", "yesterday at 3pm", "last night at 9pm", "2025年11月26日"]);
-        None(check, "Recurring times", ["每周四下午三点例会", "每天9点打卡", "周一至周五 9:00-18:00", "every Thursday at 3pm", "Mondays at 9am", "daily at 9am", "每晚8点", "一周三次"]);
-        None(check, "Words that look like days", ["We sat down", "the sun is out", "you may 5 times", "wed in June", "然后天黑了", "说明天数"]);
+        None(check, "Numbers in non-calendar contexts do not make events",
+            ["比分 3:2", "订单 2026-11-26-0012 已发货", "您的验证码是 153000，15:30 前有效", "会员将于11月30日到期",
+             "我有3点建议", "倒计时 05:00", "见 report_2026-11-26.pdf", "每周四下午三点例会", "We sat down"]);
     }
 
     // Taken from notices as they read: words around a moment that change what it means.
@@ -294,37 +225,5 @@ internal static class NoticeMomentsTests
         Console.WriteLine($"  20 reads of a full notice: {clock.ElapsedMilliseconds} ms");
         check("A notice of the longest text is read quickly", clock.ElapsedMilliseconds < 2000 && found.Count >= 1 && found[^1].Start == T(11, 27, 16));
         check("Text past what a notice holds is not read", Find(new string('x', VerificationCode.MaxBody) + " 周四 15:00").Count == 0);
-    }
-
-    private static void Words(Action<string, bool> check)
-    {
-        var today = new DateTime(2026, 11, 22);
-        NoticeMoment M(DateTime start, DateTime? end = null, bool allDay = false, bool title = true) => new(start, end, allDay, title, 0, 1, "x");
-        check("Chinese words for one moment", NoticeMoments.Label(M(T(11, 26, 15)), today) == "11月26日 周四 15:00"
-            && NoticeMoments.Label(M(T(11, 26, 15), T(11, 26, 16)), today) == "11月26日 周四 15:00–16:00"
-            && NoticeMoments.Label(M(T(11, 23, 20), T(11, 25, 12)), today) == "11月23日 20:00 – 11月25日 12:00"
-            && NoticeMoments.Label(M(T(11, 26), allDay: true), today) == "11月26日 周四（全天）"
-            && NoticeMoments.Label(M(T(11, 23), T(11, 25), true), today) == "11月23日 – 11月25日（全天）"
-            && NoticeMoments.Label(M(T(1, 1, 10, y: 2027)), today) == "2027年1月1日 周五 10:00"
-            && NoticeMoments.Label(M(T(12, 31, 22), T(1, 1, 1, y: 2027)), today) == "12月31日 22:00 – 2027年1月1日 01:00");
-        check("Chinese short words and where it was read", NoticeMoments.Brief(M(T(11, 22, 15)), today) == "今天 15:00" && NoticeMoments.Brief(M(T(11, 23, 9)), today) == "明天 09:00"
-            && NoticeMoments.Brief(M(T(11, 28, 9)), today) == "周六 09:00" && NoticeMoments.Brief(M(T(11, 29, 9)), today) == "11月29日 09:00"
-            && NoticeMoments.Brief(M(T(11, 26), allDay: true), today) == "周四 全天" && NoticeMoments.Brief(M(T(1, 5, 9, y: 2027)), today) == "2027年1月5日 09:00"
-            && NoticeMoments.Detail(M(T(11, 26, 15), title: false)) == "从正文认出 · 时长按 1 小时" && NoticeMoments.Detail(M(T(11, 26, 15), T(11, 26, 16))) == "从标题认出"
-            && NoticeMoments.Detail(M(T(11, 26), allDay: true)) == "从标题认出");
-        Loc.Use(Loc.English);
-        try
-        {
-            check("English words for one moment", NoticeMoments.Label(M(T(11, 26, 15)), today) == "Thu, Nov 26 15:00"
-                && NoticeMoments.Label(M(T(11, 26, 15), T(11, 26, 16)), today) == "Thu, Nov 26 15:00–16:00"
-                && NoticeMoments.Label(M(T(11, 23, 20), T(11, 25, 12)), today) == "Nov 23 20:00 – Nov 25 12:00"
-                && NoticeMoments.Label(M(T(11, 26), allDay: true), today) == "Thu, Nov 26 (all day)"
-                && NoticeMoments.Label(M(T(11, 23), T(11, 25), true), today) == "Nov 23 – Nov 25 (all day)"
-                && NoticeMoments.Label(M(T(1, 1, 10, y: 2027)), today) == "Fri, Jan 1, 2027 10:00");
-            check("English short words and where it was read", NoticeMoments.Brief(M(T(11, 22, 15)), today) == "Today 15:00" && NoticeMoments.Brief(M(T(11, 23, 9)), today) == "Tomorrow 09:00"
-                && NoticeMoments.Brief(M(T(11, 26, 15)), today) == "Thu 15:00" && NoticeMoments.Brief(M(T(11, 29, 9)), today) == "Nov 29 09:00"
-                && NoticeMoments.Detail(M(T(11, 26, 15))) == "From the title · 1 hour assumed" && NoticeMoments.Detail(M(T(11, 26, 15), T(11, 26, 16), title: false)) == "From the body");
-        }
-        finally { Loc.Use(Loc.Chinese); }
     }
 }

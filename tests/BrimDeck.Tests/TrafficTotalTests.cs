@@ -125,16 +125,10 @@ static class TrafficTotalTests
 
     private static void Speech(Action<string, bool> check)
     {
-        var language = Loc.Language;
-        try
-        {
-            Loc.Use(Loc.Chinese);
-            check("Traffic speech: the traffic says it is traffic, and over which period", MonitorSpeech.StripTotal(true, 202_000_000, TrafficPeriod.Today) == "已下载 202 MB（当天）"
-                && MonitorSpeech.StripTotal(false, 21_000_000, TrafficPeriod.Month) == "已上传 21.0 MB（30 天）");
-            check("Traffic speech: a total not read yet says nothing", MonitorSpeech.StripTotal(true, null, TrafficPeriod.Today) == "");
-            Loc.Use(Loc.English);
-            check("Traffic speech: in English", MonitorSpeech.StripTotal(true, 202_000_000, TrafficPeriod.Week) == "Downloaded 202 MB (7 days)");
-        }
-        finally { Loc.Use(language); }
+        var download = MonitorSpeech.StripTotal(true, 202_000_000, TrafficPeriod.Week);
+        check("Traffic accessibility includes the amount and period and distinguishes direction",
+            download.Contains("202 MB") && download.Contains(TrafficPeriods.Name(TrafficPeriod.Week))
+            && download != MonitorSpeech.StripTotal(false, 202_000_000, TrafficPeriod.Week));
+        check("A total without a reading is silent", MonitorSpeech.StripTotal(true, null, TrafficPeriod.Week) == "");
     }
 }

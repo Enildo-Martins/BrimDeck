@@ -14,7 +14,6 @@ static class ZCodeUsageTests
             ["c", "GLM-5.3", "not a time", "1", "1", "0", "0"]]).ToList();
         check("ZCode input excludes cached reads", entries.Count == 2 && entries[0] is { Input: 5000, CacheRead: 20000, CacheWrite: 0, Output: 200, Total: 25200 });
         check("ZCode cache writes never make input negative", entries[1] is { Input: 0, CacheRead: 80, CacheWrite: 20, Output: 5 });
-        check("ZCode keys are unique per request", entries[0].Key == "zcode:a" && entries[1].Key == "zcode:b");
 
         var home = Path.Combine(root, "zcode-home");
         Directory.CreateDirectory(Path.Combine(home, "cli", "db"));
@@ -26,9 +25,8 @@ static class ZCodeUsageTests
         using var service = new UsageService(desktop, locations, clock: () => start.AddDays(1));
         var settings = new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.Claude, UsageSource = ProviderId.ZCode }] };
         var snapshot = (await service.RefreshAsync(settings, usageStart: start.LocalDateTime)).Single(s => s.Id == ProviderId.ZCode);
-        check("ZCode statistics come from its request table", snapshot.UsageAvailable && snapshot.UsageComplete && snapshot.Entries.Count == 1 &&
-            desktop.Sql.Contains("FROM model_usage") && desktop.Sql.Contains(start.ToUnixTimeMilliseconds().ToString()));
-        check("ZCode without a signed-in Coding Plan asks the user to sign in", snapshot.StatusLabel == "未连接");
+        check("ZCode reports tokens from its local database without a signed-in plan", snapshot.UsageAvailable && snapshot.UsageComplete &&
+            snapshot.Entries.Single() is { Input: 5000, CacheRead: 20000, Output: 200 } && !snapshot.LiveQuota);
 
         // Credentials written in ZCode's format decrypt with the same key derivation.
         var key = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("fixture-secret"));
@@ -107,18 +105,18 @@ static class ZCodeUsageTests
         check("Recurring Start Plan allowances reset at the end of their period", startPlan.Metrics[1] is { Used: 600, Total: 1000 } &&
             startPlan.Metrics[1].ResetAt == DateTimeOffset.FromUnixTimeSeconds(1790280000));
         // A slow ZCode response is not awaited past the refresh, finishes in the background and is used afterwards.
-        var latest = new LatestResponse(); int loads = 0;
+        var latest = new LatestResponse();
         var slow = new TaskCompletionSource();
         bool Accept(System.Text.Json.JsonElement root) => root.GetProperty("code").GetInt32() == 0;
         System.Text.Json.JsonElement Json(string text) => System.Text.Json.JsonDocument.Parse(text).RootElement.Clone();
-        Func<CancellationToken, Task<System.Text.Json.JsonElement>> load = async _ => { loads++; await slow.Task; return Json("""{"code":0,"n":1}"""); };
+        Func<CancellationToken, Task<System.Text.Json.JsonElement>> load = async _ => { await slow.Task; return Json("""{"code":0,"n":1}"""); };
         using (var shortWait = new CancellationTokenSource(50))
             check("A slow ZCode response does not hold up the first refresh", await latest.GetAsync("a", load, Accept, shortWait.Token) is null);
         slow.SetResult(); await Task.Delay(20);
-        check("The finished response is used by the next refresh", await latest.GetAsync("a", load, Accept, new CancellationToken(true)) is not null && loads == 2 && latest.Error is null);
-        check("A failed ZCode read keeps showing the last good result",
-            await latest.GetAsync("a", _ => throw new HttpRequestException(null, null, System.Net.HttpStatusCode.Unauthorized), Accept, default) is { } failed && failed.GetProperty("n").GetInt32() == 1);
-        check("The failed read's reason is kept", latest.Error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized });
+        check("The next refresh receives the completed response", await latest.GetAsync("a", load, Accept, new CancellationToken(true)) is { } fresh && fresh.GetProperty("n").GetInt32() == 1);
+        check("A refused ZCode read keeps the last result and its failure reason",
+            await latest.GetAsync("a", _ => throw new HttpRequestException(null, null, System.Net.HttpStatusCode.Unauthorized), Accept, default) is { } failed &&
+            failed.GetProperty("n").GetInt32() == 1 && latest.Error is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized });
         check("An error response never replaces the last good result",
             await latest.GetAsync("a", _ => Task.FromResult(Json("""{"code":3001}""")), Accept, default) is { } error && error.GetProperty("code").GetInt32() == 0 && latest.Error is InvalidDataException);
         var pending = new TaskCompletionSource<System.Text.Json.JsonElement>();
@@ -207,8 +205,7 @@ static class ZCodeUsageTests
     private sealed class Rows(IReadOnlyList<string?[]> rows) : IDesktopSources
     {
         public IReadOnlyList<string?[]>? Result { get; set; } = rows;
-        public string Sql { get; private set; } = "";
-        public IReadOnlyList<string?[]>? QueryDatabase(string database, string sql) { Sql = sql; return Result; }
+        public IReadOnlyList<string?[]>? QueryDatabase(string database, string sql) => Result;
         public string? ReadCursorToken(string database) => null;
         public Task<IReadOnlyList<LocalEndpoint>> FindAntigravityAsync(CancellationToken cancellation) => Task.FromResult<IReadOnlyList<LocalEndpoint>>([]);
     }

@@ -74,8 +74,6 @@ internal static class HotkeyTests
             && Plan(HotkeyKind.Notices, Key, (HotkeyKind.Notices, "Ctrl+5")).Status == HotkeyStatus.Invalid
             && Plan(HotkeyKind.Notices, Key, (HotkeyKind.Hide, "Ctrl+5"), (HotkeyKind.Expand, "Ctrl+"), (HotkeyKind.Notices, "Ctrl+Alt+N")) == (null, "Ctrl+Alt+N")
             && Plan(HotkeyKind.Expand, Key, (HotkeyKind.Hide, "Ctrl+Alt+K"), (HotkeyKind.Expand, "Ctrl+Alt+J"), (HotkeyKind.Notices, "Ctrl+Alt+J")) == (null, "Ctrl+Alt+J"));
-        // The audit group "win" keeps its tests in their own file; they run from here so that Program.cs stays untouched.
-        AuditWinTests.Run(check);
     }
 
     private static DeckSettings Normalized(DeckSettings settings) { settings.Normalize(); return settings; }

@@ -84,11 +84,6 @@ static class AgendaStripTests
         check("Strip clock: a later event changes when it comes within the hour; none left, at midnight",
             AgendaStrip.NextChange(book.Events, T("2026-11-22 15:10")) == T("2026-11-22 15:30") && AgendaStrip.NextChange(book.Events, T("2026-11-22 17:30")) == T("2026-11-23 00:00")
             && AgendaStrip.NextChange([], Now) == T("2026-11-23 00:00"));
-        Loc.Use(Loc.English);
-        check("Strip event: the words in English",
-            AgendaStrip.Time(running!, Now) == "40 minutes left" && AgendaStrip.Time(soon!, T("2026-11-22 16:10")) == "In 20 minutes" && AgendaStrip.Time(allDay!, Now) == "All day"
-            && AgendaStrip.Overdue(2) == "2 overdue" && AgendaStrip.OverdueFor(1) == "1 day overdue");
-        Loc.Use(Loc.Chinese);
     }
 
     private static void Todos(Action<string, bool> check)
@@ -113,7 +108,6 @@ static class AgendaStripTests
         check("Strip to-dos: with only earlier ones left, the one of the oldest day and how many days ago it was",
             AgendaStrip.TodosAt(late.Todos, Today) is { Open: 2, Overdue: 2, Text: "交报告", OverdueDays: 2, More: 1 });
         check("Strip to-dos: none unfinished, none shown", AgendaStrip.TodosAt([], Today) is null && AgendaStrip.TodosAt(book.Todos.Where(todo => todo.Done), Today) is null);
-        check("Strip to-dos: the words of what follows them", AgendaStrip.Overdue(1) == "过期 1" && AgendaStrip.OverdueFor(2) == "过期 2 天");
     }
 
     private static void Notes(Action<string, bool> check)

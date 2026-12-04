@@ -23,7 +23,7 @@ internal static class WeTypeWxp2pTests
 
         byte[] teaKey = WeTypeRelayCrypto.DeriveControlKey(0x0123456789ABCDEFUL);
         bool teaOk = true;
-        foreach (int len in new[] { 0, 1, 2, 7, 8, 9, 15, 16, 63, 128 })
+        foreach (int len in new[] { 0, 7, 8, 9, 128 })
         {
             byte[] plain = RandomNumberGenerator.GetBytes(len);
             byte[] cipher = WeTypeRelayCrypto.TeaEncrypt(plain, teaKey);

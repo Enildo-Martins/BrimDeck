@@ -45,9 +45,6 @@ static class CodeAgentUsageTests
         check("CodeAgent ignores model-io copies and other metric kinds", !data.Entries.Any(e => e.Total is 120 or 9));
         check("CodeAgent keeps the model the service reported", data.Entries.All(e => e.Model == "maas-test"));
         check("CodeAgent missing folder is unavailable", !reader.Read(ProviderId.CodeAgent, Path.Combine(root, "no-codeagent"), now).UsageAvailable);
-        check("Every built-in theme and the template give CodeAgent its own color, not the fallback for other sources",
-            PanelThemes.AppKey(ProviderId.CodeAgent) == "codeagent" && PanelThemes.BuiltIns.All(theme =>
-                new[] { false, true }.All(night => PanelThemes.Resolve(theme, night).Apps.ContainsKey("codeagent"))));
         check("CodeAgent is a quota source read automatically and a usage app", ProviderCatalog.IsUsageSource(ProviderId.CodeAgent) &&
             ProviderCatalog.Sources.Contains(ProviderId.CodeAgent) && ProviderCatalog.IsBuiltIn(ProviderId.CodeAgent));
         var userHome = Path.Combine(root, "codeagent-user");

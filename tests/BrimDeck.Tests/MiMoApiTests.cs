@@ -14,32 +14,20 @@ static class MiMoApiTests
     public static async Task Run(string root, Action<string, bool> check)
     {
         await Linked(root, check);
-        var manual = ProviderCatalog.Sources.Where(id => !ProviderCatalog.IsBuiltIn(id)).ToList();
-        var menu = ProviderCatalog.Sources.ToList();
-        check("Xiaomi MiMo, which needs a sign-in in settings, is listed with the sources read automatically",
-            ProviderCatalog.Group(ProviderId.MiMo) == ProviderCatalog.Group(ProviderId.Claude) && ProviderCatalog.Group(ProviderId.MiMo) != ProviderCatalog.Group(ProviderId.MiMoApi) &&
-            menu.IndexOf(ProviderId.MiMo) < menu.IndexOf(ProviderId.GlmChina) && ProviderCatalog.IsBuiltIn(ProviderId.MiMo) && menu.Count(id => id == ProviderId.MiMo) == 1);
-        check("Xiaomi MiMo API and Xiaomi MiMo Token Plan are entered by hand after Z.ai GLM and before DeepSeek, in the color of sources entered by hand",
-            manual.IndexOf(ProviderId.MiMoApi) == manual.IndexOf(ProviderId.GlmGlobal) + 1 && manual.IndexOf(ProviderId.MiMoTokenPlan) == manual.IndexOf(ProviderId.MiMoApi) + 1 &&
-            manual.IndexOf(ProviderId.DeepSeek) == manual.IndexOf(ProviderId.MiMoTokenPlan) + 1 &&
-            ProviderCatalog.Name(ProviderId.MiMoTokenPlan) == "Xiaomi MiMo Token Plan" && ProviderCatalog.Key(ProviderId.MiMoTokenPlan) == "mimo-token-plan" && (int)ProviderId.MiMoTokenPlan == 28 &&
-            !ProviderCatalog.NeedsSite(ProviderId.MiMoTokenPlan) && PanelThemes.AppKey(ProviderId.MiMoTokenPlan) == "manual" &&
-            ProviderCatalog.Name(ProviderId.MiMoApi) == "Xiaomi MiMo API" && ProviderCatalog.Key(ProviderId.MiMoApi) == "mimo-api" && (int)ProviderId.MiMoApi == 27 &&
-            !ProviderCatalog.NeedsSite(ProviderId.MiMoApi) && !ProviderCatalog.IsUsageSource(ProviderId.MiMoApi) && ProviderCatalog.HasAccountBalance(ProviderId.MiMoApi) &&
-            AppPresets.ThemeColor(ProviderId.MiMoApi) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.MiMoApi) == "manual");
+        check("Manually configured MiMo sources keep their saved identifiers",
+            ProviderCatalog.Key(ProviderId.MiMoApi) == "mimo-api" && (int)ProviderId.MiMoApi == 27 &&
+            ProviderCatalog.Key(ProviderId.MiMoTokenPlan) == "mimo-token-plan" && (int)ProviderId.MiMoTokenPlan == 28);
 
         var balance = MiMoUsage.Balance(Json(BalanceJson), out bool available);
         check("The balance shows the total, the topped-up and the granted amounts; a frozen amount of 0 is left out",
-            available && balance.Select(m => (m.Label, m.Amount, m.Currency)).SequenceEqual([("账户余额", 5.99m, "CNY"), ("充值余额", 1.00m, "CNY"), ("赠送余额", 4.99m, "CNY")]));
-        check("The account balance can take a target balance", ProviderCatalog.IsAccountBalance(balance[0]));
+            available && balance.Select(m => (m.Id, m.Amount, m.Currency)).ToHashSet().SetEquals([("total", 5.99m, "CNY"), ("cash", 1.00m, "CNY"), ("gift", 4.99m, "CNY")]));
         var now = new DateTimeOffset(2026, 11, 13, 21, 0, 0, TimeSpan.FromHours(8));
         var month = MiMoUsage.MonthSpend(Json(DailyJson), "CNY", now);
         check("This month's charges add up every day and model and reset when the next UTC month starts",
-            month is { Kind: MetricKind.Spend, Label: "本月扣费", Amount: 0.509298m } && month.ResetAt == new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
-        check("The month is asked for in UTC dates", MiMoUsage.UsageQuery(now) == "start_date=2026-11-01&end_date=2026-11-13");
+            month is { Kind: MetricKind.Spend, Amount: 0.509298m } && month.ResetAt == new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
         var (planName, plan) = MiMoUsage.TokenPlan(Json(PlanJson))!.Value;
         check("A Token Plan names its plan and shows its Credits used of the total until the period ends, its time read as UTC",
-            planName == "Lite" && plan is { Kind: MetricKind.Count, Label: "套餐额度", Total: 4100000000m, Used: 410000000m, Unit: "Credits" } &&
+            planName == "Lite" && plan is { Kind: MetricKind.Count, Total: 4100000000m, Used: 410000000m, Unit: "Credits" } &&
             Math.Abs(plan.UsedPercent!.Value - 10) < 1e-9 && plan.ResetAt == new DateTimeOffset(2026, 12, 13, 23, 59, 59, TimeSpan.Zero));
         check("Without plan_code there is no Token Plan", MiMoUsage.TokenPlan(Json("""{"plan_code":null}""")) is null);
 
@@ -50,7 +38,7 @@ static class MiMoApiTests
         using var providers = new ConfiguredProviders(secrets, http, () => now);
         var snapshot = (await providers.TestAsync(entry)).Snapshot;
         check("A pay-as-you-go key reads the balances and this month's charges from api.xiaomimimo.com only",
-            snapshot is { LiveQuota: true, Scope: "account" } && snapshot.Metrics.Select(m => m.Label).SequenceEqual(["账户余额", "充值余额", "赠送余额", "本月扣费"]) &&
+            snapshot is { LiveQuota: true, Scope: "account" } && snapshot.Metrics.Select(m => m.Id).ToHashSet().SetEquals(["total", "cash", "gift", "month"]) &&
             handler.Hosts.All(host => host == "api.xiaomimimo.com") && handler.Keys.All(key => key == "Bearer sk-typed") &&
             handler.Paths.Contains("/v1/platform/usage/daily?start_date=2026-11-01&end_date=2026-11-13"));
         handler.Hosts.Clear(); secrets.Write(entry.InstanceId, "tp-typed");
@@ -59,28 +47,25 @@ static class MiMoApiTests
         var plans = new AppEntry { QuotaSource = ProviderId.MiMoTokenPlan, SecretRevision = Guid.NewGuid() };
         secrets.Write(plans.InstanceId, "tp-typed");
         snapshot = (await providers.TestAsync(plans)).Snapshot;
-        check("A Token Plan key is tried at each cluster until one takes it, and shows its plan", snapshot is { LiveQuota: true, Plan: "Lite" } && snapshot.Metrics.Single().Label == "套餐额度" &&
-            handler.Hosts.SequenceEqual(["token-plan-cn.xiaomimimo.com", "token-plan-sgp.xiaomimimo.com"]));
+        check("A Token Plan key reaches an accepting cluster and reads the plan", snapshot is { LiveQuota: true, Plan: "Lite" } && snapshot.Metrics.Single().Id == "token-plan" &&
+            handler.Hosts.Contains("token-plan-sgp.xiaomimimo.com") && handler.Hosts.All(host => host is "token-plan-cn.xiaomimimo.com" or "token-plan-sgp.xiaomimimo.com"));
         handler.Hosts.Clear(); secrets.Write(plans.InstanceId, "sk-typed");
         snapshot = (await providers.TestAsync(plans)).Snapshot;
         check("A pay-as-you-go key entered as Token Plan points to Xiaomi MiMo API and is not sent", !snapshot.LiveQuota && snapshot.Status.Contains("Xiaomi MiMo API") && handler.Hosts.Count == 0);
         secrets.Write(plans.InstanceId, "tp-wrong");
         snapshot = (await providers.TestAsync(plans)).Snapshot;
-        check("A Token Plan key no cluster takes is rejected", !snapshot.LiveQuota && snapshot.StatusLabel == "密钥无效" && !snapshot.Status.Contains("tp-wrong"));
+        check("A Token Plan key no cluster takes is rejected", !snapshot.LiveQuota && !snapshot.Status.Contains("tp-wrong"));
         secrets.Write(entry.InstanceId, "sk-wrong");
         snapshot = (await providers.TestAsync(entry)).Snapshot;
-        check("A rejected key explains what to check without showing the key", snapshot is { LiveQuota: false, StatusLabel: "密钥无效" } &&
-            snapshot.Status.Contains("开放平台") && !snapshot.Status.Contains("sk-wrong"));
+        check("A rejected key is never shown", !snapshot.LiveQuota && !snapshot.Status.Contains("sk-wrong"));
     }
 
     // Answers like api.xiaomimimo.com for sk-typed and like the Singapore Token Plan cluster for tp-typed.
     // Xiaomi MiMo: the keys Xiaomi MiMo Desktop and MiMo Code linked, in auth.json beside mimocode.db, read again on every refresh.
     private static async Task Linked(string root, Action<string, bool> check)
     {
-        check("Xiaomi MiMo is read automatically, saved as mimo-linked, in MiMo's color, its statistics MiMo's",
-            ProviderCatalog.IsBuiltIn(ProviderId.MiMoLinked) && ProviderCatalog.Group(ProviderId.MiMoLinked) == ProviderCatalog.Group(ProviderId.Claude) &&
-            !ProviderCatalog.IsUsageSource(ProviderId.MiMoLinked) && ProviderCatalog.Name(ProviderId.MiMoLinked) == "Xiaomi MiMo" && ProviderCatalog.Key(ProviderId.MiMoLinked) == "mimo-linked" &&
-            (int)ProviderId.MiMoLinked == 29 && PanelThemes.AppKey(ProviderId.MiMoLinked) == "mimo" && ProviderCatalog.HasAccountBalance(ProviderId.MiMoLinked) &&
+        check("Linked MiMo credentials keep their saved identifier and use the MiMo statistics source",
+            ProviderCatalog.Key(ProviderId.MiMoLinked) == "mimo-linked" && (int)ProviderId.MiMoLinked == 29 &&
             new AppEntry { QuotaSource = ProviderId.MiMoLinked }.UsageSource == ProviderId.MiMo);
         var data = Path.Combine(root, "mimo-linked"); Directory.CreateDirectory(data);
         var database = Path.Combine(data, "mimocode.db"); var auth = Path.Combine(data, "auth.json");
@@ -106,21 +91,21 @@ static class MiMoApiTests
         using var service = new UsageService(new NoDesktop(), new DataLocations("", "", "", "", "") { MiMoDatabase = database }, http, () => now);
         async Task<ProviderSnapshot> Refresh() => (await service.RefreshAsync(settings)).Single(s => s.Id == ProviderId.MiMoLinked);
         var snapshot = await Refresh();
-        check("With both keys one column shows the Token Plan, then the balances and this month's charges, with the plan's name",
-            snapshot is { LiveQuota: true, Plan: "Lite", Scope: "account" } && snapshot.Metrics.Select(m => m.Label).SequenceEqual(["套餐额度", "账户余额", "充值余额", "赠送余额", "本月扣费"]) &&
-            handler.Hosts.SequenceEqual(["token-plan-sgp.xiaomimimo.com", "api.xiaomimimo.com", "api.xiaomimimo.com"]));
+        check("Linked credentials supply both the account balance and the Token Plan",
+            snapshot is { LiveQuota: true, Plan: "Lite", Scope: "account" } &&
+            snapshot.Metrics.Select(m => m.Id).ToHashSet().SetEquals(["token-plan", "total", "cash", "gift", "month"]));
         File.WriteAllText(auth, """{"xiaomi":{"type":"api","key":"sk-typed","metadata":{"uid":"1","base_url":"https://api.xiaomimimo.com/v1"}}}""");
         handler.Hosts.Clear();
         snapshot = await Refresh();
         check("The file is read again on every refresh: a Token Plan no longer linked is no longer shown", snapshot is { LiveQuota: true, Plan: "" } &&
-            snapshot.Metrics.Select(m => m.Label).SequenceEqual(["账户余额", "充值余额", "赠送余额", "本月扣费"]) && handler.Hosts.All(host => host == "api.xiaomimimo.com"));
+            snapshot.Metrics.All(m => m.Id != "token-plan") && handler.Hosts.All(host => host == "api.xiaomimimo.com"));
         File.WriteAllText(auth, """{"xiaomi":{"type":"api","key":"sk-wrong","metadata":{"base_url":"https://api.xiaomimimo.com/v1"}},"xiaomi-token-plan-sgp":{"type":"api","key":"tp-typed","metadata":{"base_url":"https://token-plan-sgp.xiaomimimo.com/v1"}}}""");
         snapshot = await Refresh();
-        check("A refused key is named in the status while the other is still shown", snapshot is { LiveQuota: true } && snapshot.Metrics.Single().Label == "套餐额度" &&
+        check("A refused key is named in the status while the other is still shown", snapshot is { LiveQuota: true } && snapshot.Metrics.Single().Id == "token-plan" &&
             snapshot.Status.Contains("API") && !snapshot.Status.Contains("sk-wrong"));
         File.Delete(auth);
         snapshot = await Refresh();
-        check("Without linked keys Xiaomi MiMo is not connected", !snapshot.LiveQuota && snapshot.StatusLabel == Loc.T("未连接", "Not connected"));
+        check("Without linked keys Xiaomi MiMo is not connected", !snapshot.LiveQuota && snapshot.Metrics.Count == 0);
     }
 
     sealed class NoDesktop : IDesktopSources

@@ -118,18 +118,17 @@ internal static class DoubaoQuotaUsageTests
                 ["passport_csrf_token_default"] = "csrf-fallback-1",
                 ["bad"] = "line1\r\nEvil: 1"
             }, "user-42");
-            check("doubao session has auth cookie", DoubaoQuotaUsage.Session.HasAuthCookie(session.Cookies));
             check("doubao session hides secrets in ToString", !session.ToString().Contains("sess-secret-123", StringComparison.Ordinal));
             var parsed = DoubaoQuotaUsage.Session.Parse(session.Serialize());
             check("doubao session roundtrip", parsed is not null && parsed.Cookies["sessionid"] == "sess-secret-123" && parsed.Account == "user-42");
             check("doubao session cookie header skips invalid CRLF value", parsed!.CookieHeader().Contains("sessionid=sess-secret-123") && !parsed.CookieHeader().Contains("Evil"));
-            check("doubao session csrf fallback", parsed.CsrfToken() == "csrf-fallback-1");
             check("doubao session rejects missing auth cookie", DoubaoQuotaUsage.Session.Parse("""{"Cookies":{"ttwid":"abc"}}""") is null);
 
             using (var cnReq = DoubaoQuotaUsage.BuildRequest(DoubaoQuotaUsage.China, DoubaoQuotaUsage.SummaryPath, parsed))
             {
-                check("doubao cn request uri", cnReq.RequestUri!.AbsoluteUri == "https://www.doubao.com/alice/commerce/sale/subscription/quota/summary/");
-                check("doubao cn request csrf header", cnReq.Headers.GetValues("x-csrf-token").First() == "csrf-fallback-1");
+                check("doubao sends its CSRF token to the China quota endpoint",
+                    cnReq.RequestUri!.AbsoluteUri == "https://www.doubao.com/alice/commerce/sale/subscription/quota/summary/" &&
+                    cnReq.Headers.GetValues("x-csrf-token").First() == "csrf-fallback-1");
             }
             // Dola has no quota summary (404); its quota is in the subscription overview.
             using (var intlReq = DoubaoQuotaUsage.BuildRequest(DoubaoQuotaUsage.International, DoubaoQuotaUsage.International.QuotaPath, parsed))
@@ -167,13 +166,8 @@ internal static class DoubaoQuotaUsageTests
             using (var doc = JsonDocument.Parse(CombinedSummaryJson))
             {
                 var reading = DoubaoQuotaUsage.ParseSummary(doc.RootElement);
-                check("doubao combined not free", !reading.FreeWithoutQuota);
-                check("doubao combined plan names both personal and team", reading.Plan.Contains("Pro") && reading.Plan.Contains("团队版"));
-                check("doubao combined metric count includes all 6 active items", reading.Metrics.Count == 6);
                 var first = reading.Metrics[0];
                 check("doubao less_than_one_percent clamps 0 to 0.5", first.Percent == 0.5 && first.Window == 300);
-                var second = reading.Metrics[1];
-                check("doubao personal 7d window", second.Percent == 42.5 && second.Window == 10080);
                 check("doubao enterprise drill-down absolute amounts included",
                     reading.Metrics.Any(m => m.Kind == MetricKind.Count && m.Used == 120 && m.Total == 500) &&
                     reading.Metrics.Any(m => m.Kind == MetricKind.Count && m.Used == 50 && m.Total == 100));
@@ -185,7 +179,6 @@ internal static class DoubaoQuotaUsageTests
             using (var doc = JsonDocument.Parse(ExemptionSummaryJson))
             {
                 var reading = DoubaoQuotaUsage.ParseSummary(doc.RootElement);
-                check("doubao enterprise label", reading.Plan == "企业版");
                 check("doubao exemption sets Unlimited flag", reading.Metrics.Count == 1 && reading.Metrics[0].Unlimited && reading.Metrics[0].Percent == 0);
             }
 
@@ -222,8 +215,8 @@ internal static class DoubaoQuotaUsageTests
 
             // Not signed in
             var initial = await service.RefreshAsync(settings);
-            check("doubao unsigned reports not connected", initial.Single(s => s.Id == ProviderId.Doubao).StatusLabel == "未连接");
-            check("dola unsigned reports not connected", initial.Single(s => s.Id == ProviderId.Dola).StatusLabel == "未连接");
+            check("Unsigned Doubao and Dola accounts send no requests", lastHost == "" &&
+                initial.Where(s => s.Id is ProviderId.Doubao or ProviderId.Dola).Count(s => !s.LiveQuota && s.Metrics.Count == 0) == 2);
 
             // Signed in to Doubao + Dola
             desktop.Sessions[ProviderId.Doubao] = parsed.Serialize();

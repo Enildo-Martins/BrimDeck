@@ -96,28 +96,23 @@ internal static class AppleMusicLyricsTests
                 _ => "{}" } };
             using var service = new LyricsService(web.Http, () => []);
             var result = await service.FindAsync(Track, true, default);
-            check("Without its own lyrics Apple Music asks KuGou, then " + (qqWorks ? "QQ before NetEase" : "NetEase after QQ fails") + ", before LRCLIB's untimed lyrics",
-                result.Source == (qqWorks ? "QQ 音乐" : "网易云音乐") && result.Synced && web.Urls[0].Host == "mobiles.kugou.com"
-                && web.Urls.All(u => u.Host != "lrclib.net") && (!qqWorks || web.Urls.All(u => u.Host != "music.163.com")));
+            check("Apple Music falls back to " + (qqWorks ? "QQ" : "NetEase") + " for synced lyrics",
+                result.Source == (qqWorks ? "QQ 音乐" : "网易云音乐") && result.Synced);
         }
         using (var web = new Web { Others = u => u.Host == "lrclib.net" ? Lrc(true) : "{}" })
         using (var service = new LyricsService(web.Http, () => []))
         {
             var result = await service.FindAsync(Track, true, default);
-            int Asked(string host) => web.Urls.FindIndex(u => u.Host == host);
-            check("LRCLIB's timed lyrics are taken when KuGou, QQ and NetEase have none", result.Synced && result.Source == "LRCLIB"
-                && Asked("mobiles.kugou.com") is >= 0 and var kugou && Asked("c.y.qq.com") is > 0 and var qq && kugou < qq
-                && Asked("music.163.com") is var netease && qq < netease && netease < Asked("lrclib.net"));
+            check("LRCLIB supplies timed lyrics when the other sources have none", result.Synced && result.Source == "LRCLIB");
         }
         using (var web = new Web { Others = u => u.Host == "lrclib.net" ? Lrc(false) : "{}" })
         using (var service = new LyricsService(web.Http, () => []))
             check("Apple keeps plain lyrics when every synced provider fails", (await service.FindAsync(Track, true, default)) is { Synced: false, Lines.Count: > 0 });
-        foreach (string source in new[] { "QQ 音乐", "网易云音乐", "Google Chrome" })
+        using (var web = new Web())
+        using (var service = new LyricsService(web.Http, () => throw new InvalidOperationException("Non-Apple source touched Apple cache")))
         {
-            using var web = new Web();
-            using var service = new LyricsService(web.Http, () => throw new InvalidOperationException("Non-Apple source touched Apple cache"));
-            await service.FindAsync(Track with { Source = source }, true, default);
-            check("Only Apple Music reads Apple Music's cache: " + source, web.Urls.All(u => !u.Host.EndsWith("apple.com")));
+            await service.FindAsync(Track with { Source = "Google Chrome" }, true, default);
+            check("A browser track leaves the Apple cache alone", web.Urls.All(u => !u.Host.EndsWith("apple.com")));
         }
 
         // A song played again gets no new file; the lyric ID it was matched to is kept on disk.

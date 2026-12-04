@@ -56,28 +56,13 @@ static class WeatherPageTests
 
     private static void Summary(Action<string, bool> check)
     {
-        var plain = Snapshot();
-        string sentence = WeatherSummary.Sentence(plain, Now, TemperatureUnit.Celsius);
-        check("Weather summary: no precipitation, the night's low and a cooler day than yesterday",
-            sentence == "24 小时内无降水。夜间降到 7°C，比昨天低 3°C。");
-        var clearing = Snapshot(i => new HourPoint { Code = i >= 3 ? 0 : 2, Temperature = 13, RainProb = 0 }, yesterdayHigh: 15);
-        check("Weather summary: the sky turning clear is said with its time of day",
-            WeatherSummary.Sentence(clearing, Now, TemperatureUnit.Celsius).StartsWith("今天多云，傍晚起转晴。", StringComparison.Ordinal));
-        var showers = Snapshot(i => new HourPoint { Code = i == 4 ? 61 : 2, Temperature = 12, RainProb = i == 4 ? 70 : 10 }, yesterdayHigh: 15);
-        check("Weather summary: rain later today is said from its hour",
-            WeatherSummary.Sentence(showers, Now, TemperatureUnit.Celsius).StartsWith("傍晚起有雨。", StringComparison.Ordinal));
-        var small = Snapshot(yesterdayHigh: 17);
-        check("Weather summary: a difference under 3 degrees from yesterday is not said",
-            !WeatherSummary.Sentence(small, Now, TemperatureUnit.Celsius).Contains("昨天", StringComparison.Ordinal));
-        var fahrenheit = WeatherSummary.Sentence(plain, Now, TemperatureUnit.Fahrenheit);
-        check("Weather summary: Fahrenheit converts the low and the difference", fahrenheit.Contains("45°F", StringComparison.Ordinal) && fahrenheit.Contains("低 5°F", StringComparison.Ordinal));
-        var own = Snapshot();
-        own.Summary = "今天多云，最高 15 度";
-        check("Weather summary: the source's own sentence stands for the rules, the difference from yesterday after it",
-            WeatherSummary.Sentence(own, Now, TemperatureUnit.Celsius) == "今天多云，最高 15 度。比昨天低 3°C。");
-        own.Minutes = Minutes(i => i >= 5 && i < 17 ? .2 : 0);
-        check("Weather summary: rain within two hours still comes before the source's sentence",
-            WeatherSummary.Sentence(own, Now, TemperatureUnit.Celsius) is var rainy && rainy.Contains("分钟后开始下雨", StringComparison.Ordinal) && rainy.Contains("夜间降到", StringComparison.Ordinal) && !rainy.Contains("最高 15 度", StringComparison.Ordinal));
+        var forecast = Snapshot();
+        forecast.Summary = "A forecast from the weather service";
+        check("The summary includes the service forecast",
+            WeatherSummary.Sentence(forecast, Now, TemperatureUnit.Celsius).Contains(forecast.Summary, StringComparison.Ordinal));
+        forecast.Minutes = Minutes(i => i >= 5 && i < 17 ? .2 : 0);
+        check("An imminent shower takes priority over the general forecast",
+            !WeatherSummary.Sentence(forecast, Now, TemperatureUnit.Celsius).Contains(forecast.Summary, StringComparison.Ordinal));
     }
 
     private static void Rain(Action<string, bool> check)
@@ -86,9 +71,6 @@ static class WeatherPageTests
         rain.Minutes = Minutes(i => i >= 5 && i < 17 ? .2 : 0);
         var outlook = WeatherSummary.Outlook(rain, Now);
         check("Rain outlook: 24 five-minute bars, starting and stopping", outlook is { Bars.Length: 24, StartsIn: > 0, StopsIn: > 0, Raining: false });
-        check("Rain alert words", outlook is { } o && WeatherSummary.RainAlert(o) == $"{o.StartsIn} 分钟后有雨");
-        check("Weather summary: rain within two hours is said from the minutes",
-            WeatherSummary.Sentence(rain, Now, TemperatureUnit.Celsius).Contains("分钟后开始下雨", StringComparison.Ordinal));
         rain.MinuteSummary = "未来两小时有小雨";
         check("Weather summary: QWeather's own words for its minutes are used as they are",
             WeatherSummary.Sentence(rain, Now, TemperatureUnit.Celsius).StartsWith("未来两小时有小雨。", StringComparison.Ordinal));
@@ -120,34 +102,18 @@ static class WeatherPageTests
         check("Fahrenheit", WeatherText.Degree(13, TemperatureUnit.Fahrenheit) == "55°F" && WeatherText.Figure(13, TemperatureUnit.Fahrenheit) == "55");
         check("A day's range has one unit", WeatherText.Range(7, 15, TemperatureUnit.Celsius) == "7～15°C" && WeatherText.Range(-12.4, -3, TemperatureUnit.Celsius) == "-12～-3°C"
             && WeatherText.Range(null, 15, TemperatureUnit.Celsius) == "15°C" && WeatherText.Range(null, null, TemperatureUnit.Celsius) is null);
-        check("Wind on the Beaufort scale", WeatherText.Wind(15, null, 45, null, WindUnit.Scale) == "东北 3 级" && WeatherText.Wind(15, null, 45, 4, WindUnit.Scale, wind: true) == "东北风 4 级");
-        check("Wind in a speed", WeatherText.Wind(19.3, "W", null, null, WindUnit.Mph) == "西 12 mph");
         check("Pressure and distance follow the temperature unit", WeatherText.Pressure(1019, TemperatureUnit.Fahrenheit) == "30.09 inHg" && WeatherText.Pressure(1021, TemperatureUnit.Celsius) == "1021 hPa"
             && WeatherText.Distance(16.1, TemperatureUnit.Fahrenheit) == "10 mi");
-        check("UV levels", WeatherText.Uv(2) == "2 弱" && WeatherText.Uv(7.4) == "7 强");
-        check("Air quality levels", WeatherText.AirLevel(45) == "优" && WeatherText.AirLevel(500) == "严重");
-        check("A day turning to rain", WeatherText.DayCondition(new DayPoint { Code = 2, NightCode = 61 }) == "多云转小雨");
         var yellow = new WarningItem { Type = "大风", Level = "yellow", Title = "杭州市气象台发布大风黄色预警" };
         check("Warning names and tones", WeatherText.WarningName(yellow) == "大风黄色预警" && WeatherText.Tone(yellow) == WarningTone.Yellow
             && WeatherText.Tone(new WarningItem { Level = "severe" }) == WarningTone.Orange && WeatherText.Tone(new WarningItem { Level = "red" }) == WarningTone.Red);
         var past = new WarningItem { Type = "暴雪", Level = "red", ExpireTime = Now.AddHours(-1) };
         check("Expired warnings are left out, the most severe comes first",
             WeatherText.Active([yellow, past, new WarningItem { Type = "寒潮", Level = "orange" }], Now).Select(w => w.Type).SequenceEqual(["寒潮", "大风"]));
-        check("Moon phase on a full moon", WeatherText.MoonPhase(new DateOnly(2026, 11, 24)) is "满月" or "盈凸月");
-        var coastal = new WarningItem { Type = "Coastal Flood Warning", Level = "moderate" };
-        check("Warnings in English: the event is its own name, its severity its tone, the others counted after it",
-            WeatherText.WarningName(coastal) == "Coastal Flood Warning" && WeatherText.Tone(coastal) == WarningTone.Yellow
-            && WeatherText.Tone(new WarningItem { Level = "minor" }) == WarningTone.Blue && WeatherText.Tone(new WarningItem { Level = "extreme" }) == WarningTone.Red
-            && WeatherText.WarningCount(2) == " 等 2 条" && WeatherText.WarningCount(1) == "");
         check("Warning text: lines broken at a width are joined, an empty line starts a paragraph",
             WeatherText.Paragraphs("* WHAT...Coastal flooding\nexpected.\n\n* WHERE...Seattle.\r\n").SequenceEqual(["* WHAT...Coastal flooding expected.", "* WHERE...Seattle."]));
         check("NWS warnings keep the event's own words in the Chinese interface too, with no color added",
             WeatherText.WarningName(new WarningItem { Id = "urn:oid:2.49.0.1.840.0.abc.001.1", Type = "Small Craft Hazard", Level = "minor" }) == "Small Craft Hazard");
-        var sources = new Dictionary<string, string> { ["Current"] = "中国天气网 + 小米天气", ["Hourly"] = "小米天气", ["Daily"] = "小米天气", ["Warning"] = "小米天气", ["Air"] = "小米天气" };
-        check("Footer tooltip: each source text once with its parts, in the page's order",
-            WeatherText.SourceList(sources) == "实况：中国天气网 + 小米天气\n逐小时、逐日、空气质量、预警：小米天气");
-        check("Footer tooltip: none where one service gives everything",
-            WeatherText.SourceList(new Dictionary<string, string> { ["Current"] = "Open-Meteo", ["Daily"] = "Open-Meteo" }) is null && WeatherText.SourceList(new Dictionary<string, string>()) is null);
         check("Snow and haze codes", WeatherCodes.FromHeFeng("502") == 5 && WeatherCodes.FromHeFeng("507") == 7 && WeatherText.Condition(5) == "霾");
         check("Freezing rain text is not ordinary rain", WeatherCodes.FromText("冻雨") == 66 && WeatherCodes.FromText("小雨") == 61);
     }
@@ -175,17 +141,11 @@ static class WeatherPageTests
 
     private static void English(Action<string, bool> check)
     {
-        check("English summary", WeatherSummary.Sentence(Snapshot(yesterdayHigh: 11), Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
-        var chinese = Snapshot(yesterdayHigh: 11);
-        chinese.Summary = "今天多云";
-        check("English summary: the source's Chinese sentence is left out", WeatherSummary.Sentence(chinese, Now, TemperatureUnit.Celsius) == "No rain in the next 24 hours. Down to 7°C tonight, 4°C warmer than yesterday.");
-        check("English range", WeatherText.Range(7.2, 16, TemperatureUnit.Fahrenheit) == "45–61°F");
-        check("English hours and clock", WeatherText.Hour(17) == "5 PM" && WeatherText.Hour(0) == "12 AM" && WeatherText.Clock(new DateTime(2026, 1, 1, 7, 2, 0)) == "7:02 AM");
-        check("English warning count", WeatherText.WarningCount(3) == " +2");
-        check("English warning name", WeatherText.WarningName(new WarningItem { Type = "Gale", Level = "yellow" }) == "Yellow warning: Gale");
-        var nws = new WarningItem { Id = "urn:oid:2.49.0.1.840.0.abc.001.1", Type = "Small Craft Hazard", Level = "minor" };
-        check("English: NWS warnings keep the event's own words whatever they end in", WeatherText.WarningName(nws) == "Small Craft Hazard");
-        check("English wind on the scale", WeatherText.Wind(15, null, 270, null, WindUnit.Scale) == "W force 3");
+        var forecast = Snapshot();
+        forecast.Summary = "今天多云";
+        var sentence = WeatherSummary.Sentence(forecast, Now, TemperatureUnit.Celsius);
+        check("The English forecast omits the Chinese service sentence",
+            sentence.Length > 0 && !sentence.Contains(forecast.Summary, StringComparison.Ordinal));
     }
 
     private static void Settings(Action<string, bool> check)

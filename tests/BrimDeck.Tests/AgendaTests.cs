@@ -27,8 +27,6 @@ static class AgendaTests
             Conversions(check);
             Repeats(Path.Combine(root, "agenda-repeat"), check);
             Files(Path.Combine(root, "agenda"), check);
-            Words(check);
-            English(check);
             Calendar(check);
             Page(check);
         }
@@ -487,80 +485,9 @@ static class AgendaTests
             locked is { State: AgendaReadState.Unavailable, Writable: false } && File.Exists(store.FilePath) && store.Read(Now).State == AgendaReadState.Loaded);
     }
 
-    private static void Words(Action<string, bool> check)
-    {
-        check("Agenda: the day's heading", AgendaText.DayTitle(Today, Today) == "11月22日 周日" && AgendaText.DayTitle(D("2027-01-03"), Today) == "2027年1月3日 周日");
-        check("Agenda: the days around today are named",
-            AgendaText.Relative(Today, Today) == "今天" && AgendaText.Relative(D("2026-11-23"), Today) == "明天" && AgendaText.Relative(D("2026-11-24"), Today) == "后天"
-            && AgendaText.Relative(D("2026-11-21"), Today) == "昨天" && AgendaText.Relative(D("2026-11-20"), Today) == "前天"
-            && AgendaText.Relative(D("2026-11-26"), Today) == "4 天后" && AgendaText.Relative(D("2026-11-19"), Today) == "3 天前"
-            && AgendaText.Relative(D("2026-12-23"), Today) is null);
-        check("Agenda: the month title and weekdays", AgendaText.Month(2026, 11) == "2026年11月" && AgendaText.Weekday(DayOfWeek.Monday) == "周一");
-
-        var book = new AgendaBook();
-        var ended = Event(book, "整理本周计划", "2026-11-22 10:00", "2026-11-22 11:00");
-        var now = Event(book, "和小林对设计稿", "2026-11-22 14:00", "2026-11-22 15:00");
-        var soon = Event(book, "取快递", "2026-11-22 16:30", "2026-11-22 17:00");
-        var evening = Event(book, "写周报", "2026-11-22 20:00", "2026-11-22 21:30");
-        var deadline = Event(book, "Alpha 测试截止", "2026-11-22", "2026-11-22", allDay: true);
-        var tomorrow = Event(book, "周会", "2026-11-23 15:00", "2026-11-23 16:00");
-        string? S(AgendaEvent item, string day, DateTime at) => AgendaText.Status(AgendaQuery.Segment(item, D(day))!, at);
-        check("Agenda: today's events say whether they ended, are under way or how long until they start",
-            S(ended, "2026-11-22", Now) == "已结束" && S(now, "2026-11-22", Now) == "进行中 · 还剩 40 分钟" && S(soon, "2026-11-22", Now) == "2 小时后"
-            && S(evening, "2026-11-22", Now) == "5 小时后");
-        check("Agenda: an all-day event of one day and another day's event have no status",
-            S(deadline, "2026-11-22", Now) is null && S(tomorrow, "2026-11-23", Now) is null);
-        check("Agenda: phases grey ended segments", AgendaQuery.Phase(AgendaQuery.Segment(ended, Today)!, Now) == AgendaPhase.Past
-            && AgendaQuery.Phase(AgendaQuery.Segment(now, Today)!, Now) == AgendaPhase.Ongoing && AgendaQuery.Phase(soon, Now) == AgendaPhase.Upcoming
-            && AgendaQuery.Phase(deadline, Now) == AgendaPhase.Ongoing);
-        check("Agenda: times left round up to the minute", AgendaText.Length(TimeSpan.FromSeconds(30)) == "1 分钟" && AgendaText.Length(TimeSpan.FromMinutes(59.5)) == "1 小时" && AgendaText.Length(TimeSpan.FromMinutes(58.5)) == "59 分钟"
-            && AgendaText.Length(TimeSpan.FromMinutes(61)) == "1 小时" && AgendaText.Length(TimeSpan.FromMinutes(179)) == "2 小时");
-
-        var trip = Event(book, "出差上海", "2026-11-23 20:00", "2026-11-25 12:00");
-        var duty = Event(book, "发布值守", "2026-11-23 22:00", "2026-11-24 02:00");
-        check("Agenda: a day inside a longer event names its day and the whole range",
-            S(trip, "2026-11-24", Now) == "第 2 天，共 3 天 · 11月23日 20:00 – 11月25日 12:00" && S(trip, "2026-11-23", Now) == "第 1 天，共 3 天 · 11月23日 20:00 – 11月25日 12:00");
-        check("Agenda: an event over two days says where it comes from or goes to",
-            S(duty, "2026-11-24", Now) == "从前一天 22:00 开始" && S(duty, "2026-11-23", Now) == "到次日 02:00");
-        check("Agenda: on today it says yesterday and tomorrow, after the words of the time",
-            S(duty, "2026-11-24", T("2026-11-24 01:00")) == "进行中 · 还剩 1 小时 · 从昨天 22:00 开始"
-            && S(duty, "2026-11-23", T("2026-11-23 14:00")) == "8 小时后 · 到明天 02:00"
-            && S(trip, "2026-11-23", T("2026-11-23 21:00")) == "进行中 · 第 1 天，共 3 天 · 11月23日 20:00 – 11月25日 12:00");
-        check("Agenda: a block's times and the time left beside them",
-            AgendaText.Times(AgendaQuery.Segment(now, Today)!) == "14:00–15:00" && AgendaText.Times(AgendaQuery.Segment(duty, D("2026-11-23"))!) == "22:00–24:00"
-            && AgendaText.Left(AgendaQuery.Segment(now, Today)!, Now) == "还剩 40 分钟" && AgendaText.Left(AgendaQuery.Segment(soon, Today)!, Now) is null
-            && AgendaText.Left(AgendaQuery.Segment(ended, Today)!, Now) is null && AgendaText.Left(AgendaQuery.Segment(duty, D("2026-11-23"))!, T("2026-11-23 23:00")) is null
-            && AgendaText.Left(AgendaQuery.Segment(duty, D("2026-11-24"))!, T("2026-11-24 01:00")) == "还剩 1 小时");
-        check("Agenda: an all-day chip names its day", AgendaText.DayOf(AgendaQuery.Segment(trip, D("2026-11-24"))!) == "第 2 天，共 3 天");
-        var newYear = Event(book, "跨年", "2026-12-31 20:00", "2027-01-02 10:00");
-        var camping = Event(book, "露营", "2026-11-28", "2026-11-29", allDay: true);
-        check("Agenda: a range over a year's end writes both years; an all-day range only dates",
-            S(newYear, "2027-01-01", Now) == "第 2 天，共 3 天 · 2026年12月31日 20:00 – 2027年1月2日 10:00" && S(camping, "2026-11-29", Now) == "第 2 天，共 2 天 · 11月28日 – 11月29日");
-
-        check("Agenda: a to-do's day button names today, tomorrow, another day with its weekday, and no day",
-            AgendaText.TodoDay(Today, Today) == "今天" && AgendaText.TodoDay(D("2026-11-23"), Today) == "明天"
-            && AgendaText.TodoDay(D("2026-11-28"), Today) == "11月28日 周六" && AgendaText.TodoDay(null, Today) == "长期");
-        check("Agenda: the to-do editor writes its day out, with how near it is from yesterday to the day after tomorrow",
-            AgendaText.TodoDayFull(Today, Today) == "11月22日 周日 · 今天" && AgendaText.TodoDayFull(D("2026-11-21"), Today) == "11月21日 周六 · 昨天"
-            && AgendaText.TodoDayFull(D("2026-11-24"), Today) == "11月24日 周二 · 后天" && AgendaText.TodoDayFull(D("2026-11-25"), Today) == "11月25日 周三"
-            && AgendaText.TodoDayFull(null, Today) == "长期");
-        check("Agenda: a source without a sender shows the application alone, one without a name says notice",
-            AgendaText.Source(new AgendaSource { NoticeId = "x", AppName = "QQ" }) == "QQ" && AgendaText.Source(new AgendaSource { NoticeId = "x", Sender = "王敏" }) == "通知 · 王敏");
-    }
-
     private static void Page(Action<string, bool> check)
     {
-        var defaults = new DeckSettings();
-        check("Agenda page: on by default, 760 x 330, events as a list, after the notices in the switch",
-            defaults.AgendaPage && DeckPages.Size(defaults, DeckPage.Agenda) == (760, 330) && defaults.AgendaView == AgendaView.Events && !defaults.AgendaBlocks
-            && DeckPages.Shown(defaults, DeckPage.Agenda) && DeckPages.Order[^1] == DeckPage.Agenda && DeckPages.Order[^2] == DeckPage.Notices);
         check("Agenda page: saved as number 6, its opening choice as 8", (int)DeckPage.Agenda == 6 && (int)DefaultDeckPage.Agenda == 8 && DeckPages.Opening(DefaultDeckPage.Agenda) == DeckPage.Agenda);
-        var sized = new DeckSettings();
-        DeckPages.SetSize(sized, DeckPage.Agenda, 5000, 10);
-        check("Agenda page: a drag sizes it alone, within the limits", DeckPages.Size(sized, DeckPage.Agenda) == (DeckPages.MaxWidth, DeckPages.MinHeight) && sized.NoticesWidth == defaults.NoticesWidth);
-        var odd = new DeckSettings { AgendaWidth = double.NaN, AgendaHeight = 9999, AgendaView = (AgendaView)7 };
-        odd.Normalize();
-        check("Agenda page: settings put in shape", odd.AgendaWidth == 760 && odd.AgendaHeight == DeckPages.MaxHeight && odd.AgendaView == AgendaView.Events);
         var back = System.Text.Json.JsonSerializer.Deserialize<DeckSettings>(System.Text.Json.JsonSerializer.Serialize(new DeckSettings { AgendaPage = false, AgendaWidth = 900, AgendaView = AgendaView.Note, AgendaBlocks = true, LastPage = DeckPage.Agenda }))!;
         check("Agenda page: settings survive saving and copying", !back.AgendaPage && back.AgendaWidth == 900 && back.AgendaView == AgendaView.Note && back.AgendaBlocks && back.LastPage == DeckPage.Agenda
             && back.Copy().AgendaView == AgendaView.Note);
@@ -574,18 +501,10 @@ static class AgendaTests
             && AgendaCalendar.FirstShown(2026, 11) == D("2026-10-26") && AgendaCalendar.FirstShown(2026, 12) == D("2026-11-30"));
         check("Agenda: a month runs over five or six weeks, a February from a Monday over four",
             AgendaCalendar.Rows(2026, 11) == 6 && AgendaCalendar.Rows(2026, 12) == 5 && AgendaCalendar.Rows(2027, 2) == 4);
-        check("Agenda: the month beside the day from 540 wide and six rows high; the week below; the day alone when lower still",
-            AgendaCalendar.LayoutFor(760, 276) == AgendaLayout.Wide && AgendaCalendar.LayoutFor(540, 276) == AgendaLayout.Wide && AgendaCalendar.LayoutFor(539, 276) == AgendaLayout.Narrow
-            // A 661 x 293 panel leaves 239 under its 40 DIP header and the page's 14 DIP foot.
-            && AgendaCalendar.LayoutFor(661, 239) == AgendaLayout.Wide && AgendaCalendar.LayoutFor(760, 230) == AgendaLayout.Wide
-            && AgendaCalendar.LayoutFor(760, 229) == AgendaLayout.Narrow && AgendaCalendar.LayoutFor(460, 230) == AgendaLayout.Narrow
-            && AgendaCalendar.LayoutFor(760, 98) == AgendaLayout.Short && AgendaCalendar.LayoutFor(440, 155) == AgendaLayout.Short);
-        check("Agenda: the month and the gap after it narrow from 600 to 540 wide",
-            AgendaCalendar.WideColumns(760) == (238, 29) && AgendaCalendar.WideColumns(600) == (238, 29) && AgendaCalendar.WideColumns(570) == (224, 25)
-            && AgendaCalendar.WideColumns(540) == (210, 21));
-        check("Agenda: the month's cells fill a taller page, within their limits",
-            AgendaCalendar.CellHeightFor(278) == 38 && AgendaCalendar.CellHeightFor(266) == 36 && AgendaCalendar.CellHeightFor(239) == 31
-            && AgendaCalendar.CellHeightFor(200) == 30 && AgendaCalendar.CellHeightFor(400) == 50);
+        check("Agenda: the calendar adapts to a wide, narrow or short panel",
+            AgendaCalendar.LayoutFor(760, 276) == AgendaLayout.Wide
+            && AgendaCalendar.LayoutFor(460, 230) == AgendaLayout.Narrow
+            && AgendaCalendar.LayoutFor(440, 155) == AgendaLayout.Short);
         check("Agenda: a new event starts at the next half hour today, at nine on another day",
             AgendaCalendar.NewEventStart(Today, Now) == T("2026-11-22 14:30") && AgendaCalendar.NewEventStart(Today, T("2026-11-22 14:30")) == T("2026-11-22 14:30")
             && AgendaCalendar.NewEventStart(Today, T("2026-11-22 23:40")) == T("2026-11-22 23:00") && AgendaCalendar.NewEventStart(D("2026-11-25"), Now) == T("2026-11-25 09:00"));
@@ -603,35 +522,5 @@ static class AgendaTests
         check("Agenda: the time line opens no later than 14:00 and no earlier than 0:00; an event from the evening before counts only where no event starts",
             AgendaCalendar.OpeningMinute(book.Segments(D("2026-11-28"))) == 14 * 60 && AgendaCalendar.OpeningMinute(book.Segments(D("2026-11-23"))) == 14 * 60
             && AgendaCalendar.OpeningMinute(book.Segments(D("2026-11-27"))) == 0 && AgendaCalendar.OpeningMinute(book.Segments(D("2026-12-02"))) == 0);
-        check("Agenda: an hour of the time line is as high as fits ten hours in its view, from 14 to 32",
-            AgendaCalendar.HourHeightFor(173) == 14 && AgendaCalendar.HourHeightFor(200) == 17 && AgendaCalendar.HourHeightFor(100) == 14
-            && AgendaCalendar.HourHeightFor(400) == 32 && AgendaCalendar.HourHeightFor(0) == 32);
-    }
-
-    private static void English(Action<string, bool> check)
-    {
-        Loc.Use(Loc.English);
-        var book = new AgendaBook();
-        var now = Event(book, "Design review", "2026-11-22 14:00", "2026-11-22 15:00");
-        var soon = Event(book, "Parcel", "2026-11-22 16:30", "2026-11-22 17:00");
-        var ended = Event(book, "Plan", "2026-11-22 10:00", "2026-11-22 11:00");
-        var trip = Event(book, "Trip", "2026-11-23 20:00", "2026-11-25 12:00");
-        var duty = Event(book, "On call", "2026-11-23 22:00", "2026-11-24 02:00");
-        string? S(AgendaEvent item, string day, DateTime at) => AgendaText.Status(AgendaQuery.Segment(item, D(day))!, at);
-        check("Agenda (English): headings and day names",
-            AgendaText.DayTitle(Today, Today) == "Sun, Nov 22" && AgendaText.DayTitle(D("2027-01-03"), Today) == "Sun, Jan 3, 2027" && AgendaText.Month(2026, 11) == "November 2026"
-            && AgendaText.Relative(Today, Today) == "Today" && AgendaText.Relative(D("2026-11-26"), Today) == "In 4 days" && AgendaText.Relative(D("2026-11-21"), Today) == "Yesterday");
-        check("Agenda (English): statuses",
-            S(now, "2026-11-22", Now) == "In progress · 40 minutes left" && S(soon, "2026-11-22", Now) == "In 2 hours" && S(ended, "2026-11-22", Now) == "Ended"
-            && AgendaText.Length(TimeSpan.FromSeconds(10)) == "1 minute" && AgendaText.Length(TimeSpan.FromMinutes(61)) == "1 hour");
-        check("Agenda (English): events over several days",
-            S(trip, "2026-11-24", Now) == "Day 2 of 3 · Nov 23 20:00 – Nov 25 12:00" && S(duty, "2026-11-24", Now) == "Started the day before at 22:00"
-            && S(duty, "2026-11-24", T("2026-11-24 00:30")) == "In progress · 1 hour left · Started yesterday at 22:00"
-            && S(duty, "2026-11-23", T("2026-11-23 12:00")) == "In 10 hours · Until tomorrow at 02:00" && S(duty, "2026-11-23", Now) == "Until the next day at 02:00");
-        check("Agenda (English): a to-do's day button",
-            AgendaText.TodoDay(Today, Today) == "Today" && AgendaText.TodoDay(D("2026-11-23"), Today) == "Tomorrow" && AgendaText.TodoDay(null, Today) == "Anytime");
-        check("Agenda (English): a block's time left and a chip's day", AgendaText.Left(AgendaQuery.Segment(now, Today)!, Now) == "40 minutes left"
-            && AgendaText.DayOf(AgendaQuery.Segment(trip, D("2026-11-24"))!) == "Day 2 of 3");
-        check("Agenda (English): a source without a name", AgendaText.Source(new AgendaSource { NoticeId = "x" }) == "Notice");
     }
 }

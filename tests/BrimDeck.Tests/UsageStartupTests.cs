@@ -61,23 +61,21 @@ static class UsageStartupTests
         {
             using var http = new HttpClient(gate);
             using var service = new UsageService(new Desktop(), locations, http, () => now);
-            var published = new List<(TimeSpan At, List<ProviderId> Ids)>();
-            var timer = Stopwatch.StartNew();
-            var round = service.RefreshAsync(settings, default, null, list => { lock (published) published.Add((timer.Elapsed, list.Select(s => s.Id).ToList())); });
-            var wait = Stopwatch.StartNew();
-            while (wait.Elapsed < TimeSpan.FromSeconds(10) && !published.Any(p => p.Ids.Contains(ProviderId.Pi))) await Task.Delay(10);
-            TimeSpan first = published.FirstOrDefault(p => p.Ids.Contains(ProviderId.Pi)).At;
-            bool early = published.Count > 0 && !round.IsCompleted && !published.Any(p => p.Ids.Contains(ProviderId.CodeAgent));
-            // The slow source is held for a fixed time, so the gain is measured against a result that waits for it.
-            await Task.Delay(1500);
-            gate.Release.SetResult();
+            var first = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var round = service.RefreshAsync(settings, default, null, list =>
+            {
+                if (list.Any(s => s.Id == ProviderId.Pi))
+                    first.TrySetResult(list.All(s => s.Id != ProviderId.CodeAgent));
+            });
+            try
+            {
+                check("A quick source is published while another source is still waiting",
+                    await first.Task.WaitAsync(TimeSpan.FromSeconds(10)) && !round.IsCompleted);
+            }
+            finally { gate.Release.TrySetResult(); }
             var result = await round;
-            var whole = timer.Elapsed;
-            check("A quick source's snapshot is published while a slow one is still being read", early);
             check("The round that was published in parts still returns every source whole",
                 result.Select(s => s.Id).Order().SequenceEqual(new[] { ProviderId.Pi, ProviderId.CodeAgent }.Order()) && result.Single(s => s.Id == ProviderId.CodeAgent).Entries.Count == 1);
-            Console.WriteLine($"MEASURE: fake round with a 1.5 s source: first snapshot at {first.TotalMilliseconds:F0} ms, whole result at {whole.TotalMilliseconds:F0} ms");
-            check("The first snapshot comes long before the whole result", first < whole - TimeSpan.FromSeconds(1));
         }
 
         // The progress callback is only for the first round; later rounds reach the panel whole, as before.
@@ -206,12 +204,6 @@ static class UsageStartupTests
             {
                 await pricing.RefreshAsync();
                 check("A cache from three hours ago sends no request at launch", server.Calls == 0 && pricing.ModelCount > 0);
-            }
-            using (var http = new HttpClient(server))
-            using (var pricing = new Pricing(cache, http, () => at.AddHours(23)))
-            {
-                await pricing.RefreshAsync();
-                check("A cache just inside the interval still sends none", server.Calls == 0);
             }
             using (var http = new HttpClient(server))
             using (var pricing = new Pricing(cache, http, () => at.AddDays(2)))

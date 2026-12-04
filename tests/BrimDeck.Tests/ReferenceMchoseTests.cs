@@ -23,6 +23,7 @@ static class ReferenceMchoseTests
 
     public static void Run(Action<string, bool> check)
     {
+        ReceiverCollections(check);
         RealtekIds(check);
         Frames4D(check);
         A5V2(check);
@@ -218,5 +219,70 @@ static class ReferenceMchoseTests
         check("MCHOSE G3 V2: its battery answer still the raw level (vigil-watt)",
             Dongles.GmouseBattery(Bytes("aa 30 a5 0b 0a 01 01 01 2e 00 00 00")) == new BatteryRead(46)
             && Dongles.GmouseBattery(Bytes("aa 30 a5 0b 0a 01 01 01 2f 00 00 00")) == new BatteryRead(47));
+    }
+
+    private static void ReceiverCollections(Action<string, bool> check)
+    {
+        check("MCHOSE: the headsets' and speakers' kinds, and the keys made before them keep their prefix",
+            Dongles.MchoseKind(0x6011, "") == DeviceKind.Headphones && Dongles.MchoseKind(0x6009, "") == DeviceKind.Headphones && Dongles.MchoseKind(0x60C4, "") == DeviceKind.Speaker
+            && Dongles.MchoseKind(0x6011, "", legacy: true) is null && Dongles.MchoseKind(0x600A, "", legacy: true) == DeviceKind.Headphones
+            && Dongles.MchoseReads(0x6011, "", 0xFF00, 1, 0, 64).SequenceEqual([Dongles.MchoseRead.Audio, Dongles.MchoseRead.Status]));
+        check("MCHOSE G7 on its cable (A8A4:2255): the Gmouse query only to a collection named so, as EWEADN's mice share the id",
+            Dongles.Find(0xA8A4, 0x2255, 0xFF01, "MCHOSE G7", 0, 1, 0x0010, 65, 65) == Dongles.Protocol.Gmouse
+            && Dongles.Find(0xA8A4, 0x2255, 0xFF01, " mchose g7 pro ", 0, 1, 0x0010, 65, 65) == Dongles.Protocol.Gmouse
+            && Dongles.Find(0xA8A4, 0x2255, 0xFF01, "MCHOSE G7 MAX", 0, 1, 0x0010, 65, 65) is null && Dongles.Find(0xA8A4, 0x2255, 0xFF01, "X23", 0, 1, 0x0010, 65, 65) is null);
+        check("MCHOSE A5 Pro and AX5: the 0x83 exchange on interface 2's 0xFFFF collection, a receiver and its cable twinned",
+            Dongles.Find(0x2023, 0xF024, 0xFFFF, "", 65, 2, 0x0001, 0, 0) == Dongles.Protocol.F83 && Dongles.Find(0x2023, 0xF024, 0xFFFF, "", 65, 1, 0x0001, 0, 0) is null
+            && Dongles.Find(0x2023, 0xF017, 0xFFFF, "", 65, 2) == Dongles.Protocol.F83 && Dongles.Find(0x2023, 0xF022, 0xFFFF, "", 65, 2) == Dongles.Protocol.F83
+            && Dongles.Twins.Contains(("2023:F024", "2023:F026")));
+        // As Windows lists the collection on a V9 PRO (receiver 0013): input report 0x55, no output report id, 64 bytes each way.
+        var v9 = BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF90, 1, outputIds: [], name: "MCHOSE V9 PRO") with { InputIds = new HashSet<byte> { 0x55 } };
+        check("MCHOSE V9 Pro: the status read on C-Media's 291D:385D, only its 0xFF90 usage 1 collection and only where the product names it",
+            BrandFamilies.Find(v9) is { Family.Brand: "MCHOSE V9 Pro" } found && found.Ways.Select(way => way.Name).SequenceEqual(["mchose.v9pro"])
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF90, 1, outputIds: [0x55], name: "MCHOSE V9 PRO")) is { Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0x90FF, 1, outputIds: [0x55], name: "V9 PRO")) is { Family.Brand: "MCHOSE V9 Pro" }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF90, 1, outputIds: [0x55], name: "MCHOSE S9 PRO")) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF00, 1, outputIds: [0x55], name: "MCHOSE V9 PRO")) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF82, 1, outputIds: [0x55], name: "MCHOSE V9 PRO")) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF90, 2, outputIds: [0x55], name: "MCHOSE V9 PRO")) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0x000C, 1, outputIds: [0x55], name: "MCHOSE V9 PRO")) is null
+            && MchoseV9Pro.Request().Length == 64 && MchoseV9Pro.Request().Take(3).SequenceEqual(new byte[] { 0x55, 0x65, 0x01 }));
+        var input55 = new HashSet<byte> { 0x55 };
+        check("MCHOSE V9 Pro: sent where 0x55 is listed as input alone, never where no report or another output report is; the G9 PRO only where 0x55 is output",
+            BrandFamilies.Find(v9 with { InputIds = new HashSet<byte>() }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(v9 with { OutputIds = new HashSet<byte> { 0x41 } }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(v9 with { Name = "MCHOSE G9 PRO" }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x291D, 0x385D, 0xFF90, 1, outputIds: [0x55], name: "MCHOSE G9 PRO")) is { Ways.Count: 1 });
+        // The same 55 65 frame on other headsets: also sent where Windows lists report 0x55 as input alone, as on the V9 PRO.
+        check("Report 0x55 listed as input alone: ATK, FIFINE, XIBERIA, AULA A9, ZhuAudio's C-Media pairs and MCHOSE 3837 send their 55 65 read; never with another output report or without 0x55 as input",
+            BrandFamilies.Find(BrandFamilyTests.Shape(0x373B, 0x1262, 0xFF90, 1, outputIds: []) with { InputIds = input55 }) is { Family.Brand: "ATK Headset", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x3142, 0x00C3, 0xFF90, 1, outputIds: []) with { InputIds = input55 }) is { Family.Brand: "FIFINE", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x36F9, 0xF008, 0xFF90, 1, outputIds: []) with { InputIds = input55 }) is { Family.Brand: "XIBERIA", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x38A6, 0x001D, 0xFF90, 1, outputIds: [], name: "AULA-A9") with { InputIds = input55 }) is { Family.Brand: "AULA headset", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x20F8, 0xA962, 0xFF90, 1, outputIds: []) with { InputIds = input55 }) is { Family.Brand: "ZhuAudio C-Media", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x20F8, 0xA962, 0xFF90, 1, outputIds: [])) is null
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x36F9, 0xF008, 0xFF90, 1, outputIds: [0x41]) with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x36F9, 0xF008, 0xFF90, 1, outputIds: [])) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x3142, 0x00C3, 0xFF90, 1, outputIds: []) with { InputIds = new HashSet<byte> { 0x41 } }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x373B, 0x1262, 0xFF90, 1, outputIds: [0x41]) with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x373B, 0x1262, 0xFF90, 1, outputIds: [])) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x38A6, 0x001D, 0xFF90, 1, outputIds: [0x41], name: "AULA-A9") with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x38A6, 0x001D, 0xFF90, 1, outputIds: [], name: "AULA-A9")) is { Ways.Count: 0 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x20F8, 0xA962, 0xFF90, 1, outputIds: [0x41]) with { InputIds = input55 }) is null
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).SequenceEqual([Dongles.MchoseRead.Audio, Dongles.MchoseRead.Status])
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), new HashSet<byte>()).Count == 0
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte> { 0x41 }, new HashSet<byte>(), input55).Count == 0);
+        check("MCHOSE 3837: report 0x55 listed as input alone opens the status read to headsets only, never to a mouse or a keyboard",
+            Dongles.MchoseReads(0x4011, "MCHOSE K99 Keyboard", 0xFF70, 0x71, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).Count == 0
+            && Dongles.MchoseReads(0x100B, "MCHOSE A7 V2 Ultra Mouse", 0xFF01, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).Count == 0
+            && Dongles.MchoseReads(0x100B, "2.4G Receiver", 0xFF01, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).SequenceEqual([Dongles.MchoseRead.Audio]));
+        check("V9 Pro: battery and sleeping headset reports are distinguished",
+            MchoseV9Pro.Battery(Bytes("55 65 14 02"), true) == new BatteryRead(20)
+            && MchoseV9Pro.Battery(Bytes("55 65 50 1A"), true) == new BatteryRead(null, Asleep: true)
+            && MchoseV9Pro.Battery(Bytes("55 65 00 02"), true) == new BatteryRead(null, Asleep: true));
+        check("MCHOSE V9 Pro: the request read back, a state no source documents, a level out of range and another command are none",
+            MchoseV9Pro.Battery(MchoseV9Pro.Request(), true) is null && MchoseV9Pro.Battery(Bytes("55 65 50 01"), true) is null && MchoseV9Pro.Battery(Bytes("55 65 50 0A"), true) is null
+            && MchoseV9Pro.Battery(Bytes("55 65 65 02"), true) is null && MchoseV9Pro.Battery(Bytes("55 11 14 02"), true) is null && MchoseV9Pro.Battery(Bytes("55 65 14"), true) is null);
+
     }
 }

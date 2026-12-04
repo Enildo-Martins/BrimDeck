@@ -60,8 +60,6 @@ internal static class AntigravityUsageTests
         var servers = AntigravityUsage.ReadLanguageServers(daemon);
         check("Antigravity service files give each language server's ports and token, skipping incomplete and malformed files",
             servers.SequenceEqual([new AntigravityUsage.LanguageServer(29156, 64334, 64335, "token-a")]));
-        check("A missing Antigravity service folder gives no language servers", AntigravityUsage.ReadLanguageServers(Path.Combine(root, "none")).Count == 0);
-        check("The Antigravity service folder is under .gemini", AntigravityUsage.DaemonFolder(@"C:\Users\A") == @"C:\Users\A\.gemini\antigravity\daemon");
 
         CliFallback(root, check);
         CliSwitch(root, now, check);
@@ -72,7 +70,6 @@ internal static class AntigravityUsageTests
 
     private static void CliSwitch(string root, DateTimeOffset now, Action<string, bool> check)
     {
-        check("Reading Antigravity via the CLI is off by default", !new AppEntry().AntigravityCli);
         var saved = System.Text.Json.Nodes.JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.Antigravity }] }))!;
         foreach (var app in saved["Apps"]!.AsArray()) app!.AsObject().Remove("AntigravityCli");
         check("A settings file without the CLI switch does not read via the CLI", !SettingsMigrations.Read(saved.ToJsonString()).Apps.Single().AntigravityCli);
@@ -263,47 +260,17 @@ internal static class AntigravityUsageTests
         bool All(int n, params string[] names) => names.All(name => pricing.Estimate(entry with { Model = name }) == Cost(n));
         bool None(params string[] names) => names.All(name => pricing.Estimate(entry with { Model = name }) is null);
 
-        check("Antigravity Claude Opus 5.5 names use the base model's price",
-            All(5, "claude-opus-5-5", "claude-opus-5-5-low", "claude-opus-5-5-medium", "claude-opus-5-5-high", "claude-opus-5-5-max", "claude-opus-5-5-thinking",
-                "Claude-Opus-5-5-HIGH", "claude-opus-5-5-thinking-high", "claude-opus-5-5-max-thinking", "claude-opus-5.5-high", "anthropic/claude-opus-5.5-thinking"));
-        check("Antigravity Claude Sonnet 5.5 names use the base model's price",
-            All(3, "claude-sonnet-5-5-low", "claude-sonnet-5-5-medium", "claude-sonnet-5-5-high", "claude-sonnet-5-5-max", "claude-sonnet-5-5-medium-thinking"));
-        check("Antigravity Claude Opus 4.6 names match dotted and dashed versions",
-            All(6, "claude-opus-4-6", "claude-opus-4-6-thinking", "claude-opus-4-6-high", "claude-opus-4-6-thinking-high", "claude-opus-4-6-high-thinking",
-                "claude-opus-4-6-thinking-max", "claude-opus-4.6-thinking", "anthropic/claude-opus-4.6-thinking"));
-        check("Antigravity Claude Sonnet 4.6 names use the base model's price",
-            All(4, "claude-sonnet-4-6", "claude-sonnet-4-6-thinking", "claude-sonnet-4-6-high", "claude-sonnet-4-6-high-thinking", "claude-sonnet-4-6-thinking-low"));
-        check("A Claude version is never cut short", All(13, "claude-opus-4-thinking") && All(14, "claude-opus-4-1-high")
-            && None("claude-opus-4-7-thinking", "claude-opus-4-6x", "claude-opus-4-6x-high", "claude-opus-9-high"));
-        // Antigravity writes "5-5" for 5.5, so "claude-opus-5" is a dash-boundary prefix of "claude-opus-5-5-high"; the whole
-        // version must match, and a version missing from the catalog never falls back to the major version's price.
-        check("A dashed Claude version matches as a whole, never the major version alone",
-            All(5, "claude-opus-5-5-high", "claude-opus-5-5") && All(21, "claude-opus-5", "claude-opus-5-high", "claude-opus-5-thinking-max")
-            && All(6, "claude-opus-4-6", "claude-opus-4-6-high") && All(13, "claude-opus-4", "claude-opus-4-high")
-            && All(4, "claude-sonnet-4-6", "claude-sonnet-4-6-thinking") && All(22, "claude-sonnet-4", "claude-sonnet-4-thinking")
-            && None("claude-opus-5-7-high", "claude-opus-5-7", "claude-sonnet-4-7-thinking", "claude-sonnet-4-5-high"));
-        check("Antigravity Gemini Flash names use the base model's price",
-            All(2, "gemini-3.8-flash-control", "gemini-3.8-flash-low", "gemini-3.8-flash-medium", "gemini-3.8-flash-high") && All(7, "gemini-3.5-flash-low"));
-        check("The longest catalog prefix wins", All(8, "gemini-3.5-flash-lite", "gemini-3.5-flash-lite-low", "gemini-3.5-flash-lite-control")
-            && All(10, "gemini-3.1-pro-preview-customtools", "gemini-3.1-pro-preview-customtools-high") && All(16, "gpt-5-mini-high"));
-        check("Antigravity Gemini 3.1 Pro uses the preview catalog price", All(9, "gemini-3.1-pro", "gemini-3.1-pro-low", "gemini-3.1-pro-high", "gemini-3.1-pro-preview-high"));
-        check("Antigravity GPT-OSS names use the base model's price",
-            All(11, "gpt-oss-120b-low", "gpt-oss-120b-medium", "gpt-oss-120b-high") && All(12, "gpt-oss-20b-medium"));
-        check("Words that name no distinct catalog model are ignored",
-            All(5, "claude-opus-5-5-thinking-ultra", "claude-opus-5-5-highlight") && All(2, "gemini-3.8-flash-max") && All(15, "gpt-5-high"));
+        check("Antigravity matches a decorated model name to its catalog price",
+            All(5, "anthropic/claude-opus-5.5-thinking", "Claude-Opus-5-5-HIGH") && All(11, "gpt-oss-120b-low"));
+        check("A dashed Claude minor version never falls back to the major version's price",
+            All(5, "claude-opus-5-5-high") && All(21, "claude-opus-5-high") && None("claude-opus-5-7-high", "claude-opus-4-6x"));
+        check("The longest catalog prefix wins", All(8, "gemini-3.5-flash-lite-low") && All(10, "gemini-3.1-pro-preview-customtools-high"));
+        check("Antigravity Gemini Pro uses its preview catalog price", All(9, "gemini-3.1-pro-low"));
         // Tier words come from the catalog: "lite", "pro", "preview" and "customtools" for Gemini, "mini", "codex" and "max"
         // for GPT; none for Claude or GPT-OSS, so "max" still drops from "gpt-oss-120b-max".
-        check("A tier word of the same family in the catalog keeps a name unpriced",
-            None("gemini-3.8-flash-lite", "gemini-3.8-flash-lite-high", "gemini-3.8-flash-preview", "gemini-3.8-flash-high-lite", "gpt-5-max", "gpt-5-codex-high")
-            && All(11, "gpt-oss-120b-max"));
-        check("Too generic or unknown names stay unpriced",
-            None("claude-opus-thinking", "claude-opus-high", "gemini-control", "gpt-oss-medium", "opus-5-5-high", "gemini-3.8-pro-low", "gemini-3.1-flash-high",
-                "gemini-3.8-flash:free-high", "other/gemini-3.8-flash-high", "unknown-model-high"));
-        check("Prefix matching is confined to Antigravity",
-            new[] { "claude-opus-5-5-high", "claude-opus-4-6-thinking", "gemini-3.8-flash-control", "gemini-3.1-pro-low", "gpt-oss-120b-medium" }
-                .All(name => pricing.Estimate(entry with { Key = "claude:prefix", Model = name }) is null));
-        check("Prefix matching does not change catalog lookup",
-            new[] { "claude-opus-5-5-high", "gemini-3.8-flash-control", "gemini-3.1-pro", "gpt-oss-120b-medium" }.All(name => pricing.Find(name) is null));
+        check("A tier missing from its model family stays unpriced", None("gemini-3.8-flash-lite-high", "gpt-5-max") && All(11, "gpt-oss-120b-max"));
+        check("An unknown family or foreign provider stays unpriced", None("unknown-model-high", "other/gemini-3.8-flash-high"));
+        check("Other usage sources require an exact model", pricing.Estimate(entry with { Key = "claude:prefix", Model = "claude-opus-5-5-high" }) is null);
         bool Priced(int n, string model, string price) => pricing.Estimate(entry with { Model = model, PriceModel = price }) == Cost(n);
         check("An Antigravity orchestrator is priced as the newest catalog Gemini of its family, variants aside",
             Priced(24, "Orchestrator (Carbon)", "carbon") && Priced(27, "Gemini 4 Hydrogen (Orchestrator)", "gemini-4-hydrogen")

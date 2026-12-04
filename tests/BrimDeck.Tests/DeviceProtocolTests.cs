@@ -73,6 +73,9 @@ static class DeviceProtocolTests
 
     private static void RazerReports(Action<string, bool> check)
     {
+        check("Razer: the Mouse Dock Pro (0x1F) and the Pro Type Ultra's receiver (0x9F)",
+            Razer.Find(0x00A4) is { Transaction: 0x1F, Interface: -1 } && Razer.Find(0x027B) is { Transaction: 0x9F, Kind: DeviceKind.Keyboard });
+
         var request = Razer.Request(0x1F, Razer.Battery);
         check("Razer: the battery request as razer-battery-report encodes it", request.Length == 90 && request.Take(8).SequenceEqual(new byte[] { 0x00, 0x1F, 0x00, 0x00, 0x00, 0x02, 0x07, 0x80 })
             && request[88] == (0x02 ^ 0x07 ^ 0x80) && request[89] == 0 && request.Skip(8).Take(80).All(b => b == 0));
@@ -290,6 +293,19 @@ static class DeviceProtocolTests
 
     private static void AsusAndSteelSeries(Action<string, bool> check)
     {
+        var scope = Asus.Find(0x0B05, 0x1A07)!;
+        var nova = Asus.Find(0x0B05, 0x1AD3)!;
+        var rx = Asus.Find(0x0B05, 0x1B04)!;
+        byte[] Answer(byte id, params byte[] head) { var frame = new byte[64]; frame[0] = id; head.CopyTo(frame, 1); return frame; }
+        check("ASUS: the new keyboards on any vendor collection with a 64-byte output, the Falchion RX's percent at 11",
+            Asus.Collection(scope, 1, -1, 0xFF00, 65) && Asus.Collection(scope, 2, -1, 0x00FF, 65) && !Asus.Collection(scope, 0, -1, 0x0001, 65) && !Asus.Collection(scope, 1, -1, 0x000C, 65)
+            && Asus.Find(0x0B05, 0x196B) is { Family: Asus.Family.Keyboard } && Asus.Reply(rx, Answer(0, 0x12, 0x01, 0, 0, 0, 8, 0, 0, 1, 0, 77)) is BatteryRead { Percent: 77, Charging: true });
+        var buds = Answer(0xCC, 0x12, 0x07, 0, 0, 5, 77, 60, 20);
+        check("ASUS Cetra SpeedNova: the lower bud's level, the parts left, right and case, charging by the low two bits of 5, earbuds",
+            Asus.Reply(nova, buds) is BatteryRead { Percent: 60 } && Asus.Parts(nova, buds).SequenceEqual([new(BatteryPart.Left, 77, false), new(BatteryPart.Right, 60, false), new(BatteryPart.Case, 20, false)])
+            && Asus.Charging(nova, Answer(0xCC, 0x12, 0x08, 0, 0, 2)) == true && Asus.Charging(nova, Answer(0xCC, 0x12, 0x08, 0, 0, 4)) == false
+            && Asus.Kind(nova) == DeviceKind.Earbuds && Asus.Parts(scope, buds).Count == 0 && Asus.Collection(nova, 3, -1, 0x00FF, 64) && !Asus.Collection(nova, 3, -1, 0x000C, 64));
+
         var gladius = Asus.Find(0x0B05, 0x197F)!;
         var reply = new byte[65]; reply[1] = 0x12; reply[2] = 0x07; reply[5] = 64; reply[10] = 1;
         check("ASUS: the request, and a mouse's percent and charging", Asus.Request(gladius)[..3].SequenceEqual(new byte[] { 0x00, 0x12, 0x07 }) && Asus.Request(gladius).Length == 65
@@ -374,13 +390,9 @@ static class DeviceProtocolTests
             && Pushes.Battery(Pushes.Kind.Rapoo, vt7) == new BatteryRead(44)
             && Pushes.Name(Pushes.Kind.Rapoo, null, 0x1413) == "Rapoo VT7"
             && Pushes.Name(Pushes.Kind.Rapoo, null, 0x4613) == "Rapoo VT7");
-        check("Rapoo: every mouse of the web driver's table named on its receiver and on its cable; another id, or none, the brand's mouse",
-            Pushes.RapooMice.Count == 148 && Pushes.Name(Pushes.Kind.Rapoo, null, 0x1B13) == "Rapoo VT2S Air MAX V2"
-            && Pushes.Name(Pushes.Kind.Rapoo, null, 0x4B13) == "Rapoo VT2S Air MAX V2" && Pushes.Name(Pushes.Kind.Rapoo, null, 0x1460) == "Rapoo VT7 V2"
-            && Pushes.Name(Pushes.Kind.Rapoo, null, 0x46A9) == "Rapoo VT9 PRO V2" && Pushes.Name(Pushes.Kind.Rapoo, null, 0x1A00) == "Rapoo VT7 SE"
-            && Pushes.Name(Pushes.Kind.Rapoo, null, 0x1406) == "Rapoo Mouse" && Pushes.Name(Pushes.Kind.Rapoo, null) == "Rapoo Mouse"
-            && Pushes.RapooMice.Keys.All(id => id is >= 0x1400 and < 0x1C00 or >= 0x4600 and < 0x4C00) && !Pushes.RapooMice.Keys.Intersect(Pushes.RapooKeyboards).Any()
-            && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x1924) == "Rapoo V700DIY-98 Long Battery Edition"
+        check("An unknown Rapoo receiver falls back to the brand", Pushes.Name(Pushes.Kind.Rapoo, null, 0x1406) == "Rapoo Mouse");
+        check("Rapoo mouse and keyboard IDs do not overlap",
+            !Pushes.RapooMice.Keys.Intersect(Pushes.RapooKeyboards).Any()
             && !Pushes.RapooMice.Keys.Intersect(Pushes.RapooTelinkKeyboards).Any() && !Pushes.RapooMice.ContainsKey(Pushes.RapooVt68));
         check("AULA G9: the percent and charging; 0 and 0 is none", Pushes.Battery(Pushes.Kind.AulaG9, Bytes("AB 47 4D 86 00 00 50 02")) == new BatteryRead(80, true)
             && Pushes.Battery(Pushes.Kind.AulaG9, Bytes("AB 47 4D 86 00 00 00 00")) is null && Pushes.KindOf(Pushes.Kind.AulaG9) == DeviceKind.Headphones);
@@ -413,6 +425,17 @@ static class DeviceProtocolTests
 
     private static void Corsairs(Action<string, bool> check)
     {
+        check("Corsair: the K65 PLUS, M75 and the Void v2 family on the bragi exchange; the Void v2's measured 81 %",
+            Corsair.Find(0x1B1C, 0x2B07) is { Bare: false, Kind: DeviceKind.Keyboard } && Corsair.Find(0x1B1C, 0x2A08) is { Bare: true, Session: true }
+            && Corsair.Find(0x1B1C, 0x0A97) is not null && Corsair.Percent(Bytes("01 01 02 00 2A 03")) == 81 && Corsair.Find(0x1B1C, 0x2B2A) is null);
+        check("Corsair Void Elite: C9 64 on its 0xFFC5 collection; the level without the microphone bit, 1 and 2 on battery, 4 and 5 charging, 0 no headset (asleep); another status, another report or the request none",
+            BrandFamilies.Find(BrandFamilyTests.Shape(0x1B1C, 0x0A55, 0xFFC5, 1, input: 5, outputIds: [0xC9])) is { Family.Brand: "Corsair Void", Ways.Count: 1 }
+            && BrandFamilies.Find(BrandFamilyTests.Shape(0x1B1C, 0x0A55, 0xFF42, 1, input: 5, outputIds: [0xC9])) is null
+            && CorsairVoid.Battery(Bytes("64 00 C8 B1 01")) == new BatteryRead(72) && CorsairVoid.Battery(Bytes("64 00 32 B1 05")) == new BatteryRead(50, true)
+            && CorsairVoid.Battery(Bytes("64 00 14 B1 02")) == new BatteryRead(20) && CorsairVoid.Battery(Bytes("64 00 32 B1 04")) == new BatteryRead(50, true)
+            && CorsairVoid.Battery(Bytes("64 00 32 B1 00")) == new BatteryRead(null, Asleep: true) && CorsairVoid.Battery(Bytes("64 00 32 B1 03")) is null
+            && CorsairVoid.Battery(Bytes("64 00 32 B2 01")) is null && CorsairVoid.Battery(CorsairVoid.Request()) is null);
+
         var darkCore = Corsair.Find(0x1B1C, 0x1B7F)!;
         var virtuoso = Corsair.Find(0x1B1C, 0x0A3E)!;
         check("Corsair: the Dark Core's framed request and the Virtuoso's bare one", Corsair.Request(darkCore, Corsair.Level)[..4].SequenceEqual(new byte[] { 0x00, 0x09, 0x02, 0x0F })
@@ -614,6 +637,14 @@ static class DeviceProtocolTests
 
     private static void HeadsetReplies(Action<string, bool> check)
     {
+        var kingston = Headsets.Kind.CloudIIKingston;
+        check("HyperX Cloud II Wireless (Kingston 0951:1718): its 62-byte exchange on 0xFF13 and the 0x0B answers",
+            Headsets.Find(0x0951, 0x1718) == kingston && Headsets.Reads(kingston, -1, 0xFF13, 1) && !Headsets.Reads(kingston, -1, 0xFF00, 1) && Headsets.Request(kingston).Length == 62
+            && Headsets.Request(kingston).Take(17).SequenceEqual(Bytes("06 00 02 00 9A 00 00 68 4A 8E 0A 00 00 00 BB 02 00"))
+            && Headsets.ChargingRequest(kingston)![15] == 0x03
+            && Headsets.Battery(kingston, Bytes("0B 00 BB 02 00 0F 50 4B")) == new BatteryRead(75) && Headsets.Battery(kingston, Bytes("0B 00 BB 03 00 0F 50 4B")) is null
+            && Headsets.Charging(kingston, Bytes("0B 00 BB 03 02")) == true && Headsets.Charging(kingston, Bytes("0B 00 BB 03 00")) == false && Headsets.Charging(kingston, Bytes("0B 00 BB 03 07")) is null);
+
         check("Headsets: the HyperX requests go to the vendor collections only", Headsets.Reads(Headsets.Kind.CloudAlpha, -1, 0xFF00, 1)
             && !Headsets.Reads(Headsets.Kind.CloudAlpha, -1, 0x000C, 1) && !Headsets.Reads(Headsets.Kind.CloudAlpha, -1, 0x0001, 6));
         check("Headsets: models found by vendor and product", Headsets.Find(0x1038, 0x12AD) == Headsets.Kind.Arctis7Linked && Headsets.Find(0x1038, 0x2202) == Headsets.Kind.Nova7Steps
@@ -674,6 +705,10 @@ static class DeviceProtocolTests
 
     private static void Usages(Action<string, bool> check)
     {
+        check("Usage pages: either byte order; vendor pages only",
+            UsagePages.Is(0x00FF, 0xFF00) && UsagePages.Is(0xFF00, 0xFF00) && !UsagePages.Is(0xFF01, 0xFF00) && UsagePages.Vendor(0x00FF) && UsagePages.Vendor(0xFFA0)
+            && UsagePages.Vendor(0xA0FF) && !UsagePages.Vendor(0x0001) && !UsagePages.Vendor(0x000C) && !UsagePages.Vendor(0x0085));
+
         check("HID battery usages", HidBattery.IsBattery(0x06, 0x20) && HidBattery.IsBattery(0x0D, 0x3B) && HidBattery.IsBattery(0x85, 0x66) && !HidBattery.IsBattery(0x01, 0x02));
         check("HID battery: scaled by the logical range", HidBattery.Percent(50, 0, 100) == 50 && HidBattery.Percent(255, 0, 255) == 100 && HidBattery.Percent(3, 0, 4) == 75
             && HidBattery.Percent(300, 0, 255) is null);

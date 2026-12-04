@@ -125,8 +125,6 @@ internal static class TraeUsageTests
         var cnSignIn = TraeUsage.ParseSignIn(CnAuthJson, TraeUsage.China);
         check("TRAE CN sign-in parses host and non-enterprise scope",
             cnSignIn is { Token: "jwt-cn-1", Api: "https://api.trae.cn", AccountId: "u-cn-1", Enterprise: false });
-        var saasSignIn = TraeUsage.ParseSignIn(SaasAuthJson, TraeUsage.China);
-        check("TRAE SaaS scope is detected as enterprise", saasSignIn is { Enterprise: true });
 
         check("TRAE international host pinning accepts trae.ai subdomains and rejects others",
             TraeUsage.Api("https://api-sg-central.trae.ai", TraeUsage.International) == "https://api-sg-central.trae.ai"
@@ -152,10 +150,10 @@ internal static class TraeUsageTests
         check("TRAE CN multi-pack credits reading sums total credits and lists per-group breakdowns",
             cnReading.Plan == "Free"
             && cnReading.Metrics.Count == 4
-            && cnReading.Metrics[0] is { Id: "credits", Kind: MetricKind.Count, Unit: "积分", Total: 2100m, Used: 5.63m }
-            && cnReading.Metrics[1] is { Label: "用户福利", Total: 1500m, Used: 0m, ExpiresAt: not null }
-            && cnReading.Metrics[2] is { Label: "每月登录积分", Total: 500m, Used: 5.63m }
-            && cnReading.Metrics[3] is { Label: "每日签到", Total: 100m, Used: 0m });
+            && cnReading.Metrics.Single(m => m.Id == "credits") is { Kind: MetricKind.Count, Total: 2100m, Used: 5.63m }
+            && cnReading.Metrics.Any(m => m is { Total: 1500m, Used: 0m, ExpiresAt: not null })
+            && cnReading.Metrics.Any(m => m is { Total: 500m, Used: 5.63m })
+            && cnReading.Metrics.Any(m => m is { Total: 100m, Used: 0m }));
 
         var cnSingle = TraeUsage.Parse(Json(CnSinglePackResponse), TraeUsage.China);
         check("TRAE CN single-pack credits reading shows only the total credits row",

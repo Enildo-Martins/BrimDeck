@@ -3,12 +3,14 @@ using BrimDeck.Core.Notices;
 // The push notification log as the Windows source's trigger: which entries wake it, how a batch is read one notification at a
 // time, when the whole list is read, which trigger is chosen and how often the list is read under each. The loop tests drive
 // the real WindowsNoticeLoop with a fake Windows (FakeHost) and count the list readings it really starts.
-internal static class NoticeEventLogTests
+internal static partial class NoticeEventLogTests
 {
     private const string App = "Vendor.Chat";
 
     internal static void Run(Action<string, bool> check)
     {
+        DeliveryRaces(check);
+        NoticeWindowsIntakeTests.Run(check);
         Filter(check);
         Query(check);
         Parsing(check);
@@ -529,7 +531,6 @@ internal static class NoticeEventLogTests
         int scheduled = 0;
         Parallel.For(0, 1000, _ => { if (parallel.Arrive()) Interlocked.Increment(ref scheduled); });
         check("Event log: concurrent entries schedule one wake", scheduled == 1);
-        check("Event log: coalescing waits briefly", WindowsNoticeTriggers.Coalesce >= TimeSpan.FromMilliseconds(50) && WindowsNoticeTriggers.Coalesce <= TimeSpan.FromMilliseconds(150));
     }
 
     private static void Choice(Action<string, bool> check)
@@ -634,6 +635,7 @@ internal static class NoticeEventLogTests
         private int _wakes;
         public WindowsNoticeAccess Access = WindowsNoticeAccess.Allowed;
         public Func<uint, WindowsNoticeNotificationRead>? Lookup;
+        public Action? OnPublish;
         public bool Listening, LogOpen;
         public int ListenerOpens, LogOpens, Lookups, ListReads, Pumped, PumpedRemoved, Shown;
         public readonly List<WindowsNoticeLoopState> States = [];
@@ -691,6 +693,7 @@ internal static class NoticeEventLogTests
 
         public void Publish(WindowsNoticeList.Changes changes)
         {
+            OnPublish?.Invoke();
             Arrived.AddRange(changes.Arrived);
             Missed.AddRange(changes.Missed);
             Removed.AddRange(changes.Removed);

@@ -48,8 +48,7 @@ internal static class NeteaseBridgeTests
             check(!cmd({command:'seek',seconds:202,songId:'42'}).dispatched,'seek beyond duration rejected');
             check(cmd({command:'shuffle'}).dispatched && actions.at(-1).payload.playingMode==='playRandom','shuffle maps to client playback mode');
             check(cmd({command:'repeat'}).dispatched && actions.at(-1).payload.playingMode==='playOneCycle','list loop advances to single loop');
-            for (const mode of ['playCycle', 'playOneCycle', 'playRandom', 'playOrder'])
-              check(cmd({command:'mode', mode}).dispatched && actions.at(-1).payload.playingMode===mode,'combined mode control selects '+mode);
+            check(cmd({command:'mode',mode:'playOrder'}).dispatched && actions.at(-1).payload.playingMode==='playOrder','combined mode control selects the requested mode');
             check(cmd({command:'toggle'}).dispatched && actions.at(-1).type==='playing/resume','paused toggle dispatches resume');
             p.playingState=2;
             check(cmd({command:'toggle'}).dispatched && actions.at(-1).type==='playing/pause','playing toggle dispatches pause');

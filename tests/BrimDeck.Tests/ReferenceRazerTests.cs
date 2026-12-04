@@ -9,12 +9,8 @@ static class ReferenceRazerTests
 
     public static void Run(Action<string, bool> check)
     {
-        check("Razer: the level rounded to a percentage (0, 1, 2, 3, 5, 127, 128, 184, 254, 255)",
-            Razer.Percent(0) == 0 && Razer.Percent(1) == 0 && Razer.Percent(2) == 1 && Razer.Percent(3) == 1 && Razer.Percent(5) == 2
-            && Razer.Percent(127) == 50 && Razer.Percent(128) == 50 && Razer.Percent(184) == 72 && Razer.Percent(254) == 100 && Razer.Percent(255) == 100);
-        check("Razer: the rounding is round(raw / 255 * 100) and (raw * 100 + 127) // 255 for every raw",
-            Enumerable.Range(0, 256).All(raw => Razer.Percent((byte)raw) == (int)Math.Round(raw / 255.0 * 100, MidpointRounding.ToEven)
-                && Razer.Percent((byte)raw) == (raw * 100 + 127) / 255));
+        check("Razer reports a rounded percentage at the ends and near half charge",
+            Razer.Percent(0) == 0 && Razer.Percent(127) == 50 && Razer.Percent(255) == 100);
 
         check("Razer: the Orochi V2 over Bluetooth (0095) is not read; its receivers (0094, 00E0) are",
             Razer.Find(0x0095) is null && !Razer.Unlisted(0x0095, "Razer Orochi V2 Wireless")

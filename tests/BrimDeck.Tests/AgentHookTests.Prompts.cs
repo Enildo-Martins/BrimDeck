@@ -5,8 +5,7 @@ using BrimDeck.Core.Agents;
 using BrimDeck.Core.Notices;
 using BrimDeck.Protocol;
 
-// The coding agents' hooks, continued: which tools hold their own prompt back while a hook waits and what the island then
-// does, the mark of a tool call, and what a session's transcript tells that no hook does.
+// Approval choices, questions and completion events from session transcripts.
 internal static partial class AgentHookTests
 {
     private static void Asks(Action<string, bool> check)

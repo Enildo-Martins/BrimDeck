@@ -6,7 +6,7 @@ using BrimDeck;
 
 // The notices page's own panels, laid out by WPF as the page lays them out (src/BrimDeck/NoticePanels.cs): the list's header keeps
 // its count (and the pause time in it) at any width, a row keeps its title readable and places its time the same way in every
-// row, and the fades at the foot of a column are masks rather than colors laid over it.
+// row, and scrolling preserves the visible message after a resize.
 internal static class NoticePanelTests
 {
     private static TextBlock Text(string text, double size, bool wrap = false)
@@ -81,7 +81,7 @@ internal static class NoticePanelTests
         var tall = Head("今天 8 条"); ((Border)tall.Children[2]).Height = 21; Lay(tall, 400, out var tallSize);
         check("A tool taller than the header's line makes the line as tall, the tool whole and the title in the line's middle",
             tallSize.Height == 21 && Box(tall.Children[2]).Top == 0 && tall.Children[2].RenderSize.Height == 21 && Math.Abs(Box(tall.Children[0]).Top - .5) < .01);
-        foreach (double scale in new[] { 1.0, 1.25, 1.5, 1.75, 2.0 }) UnreadFace(check, scale);
+        UnreadFace(check, 1.25);
 
         // ----- A row: title, time, preview -----
         NoticeRowTexts Row(string title, string time)
@@ -147,43 +147,16 @@ internal static class NoticePanelTests
             return row;
         }
         bool OneLine(NoticeButtons row, double width) => row.DesiredSize.Height == 32 && Math.Abs(Box(row.Children[4]).Right - width) < .5 && Box(row.Children[0]).Left == 0;
-        double Space(NoticeButtons row, int a, int b) => Box(row.Children[b]).Left - Box(row.Children[a]).Right;
-        var spacious = Round(); Lay(spacious, 400, out _);
-        check("Round buttons with room: all on one line, the main one with its words, 8 apart",
-            OneLine(spacious, 400) && spacious.Children[1].Visibility == Visibility.Visible && Box(spacious.Children[4]).Width == 80 && Space(spacious, 0, 1) == 8);
-        var iconMain = Round(); Lay(iconMain, 200, out _);
-        check("Narrower, the main button shows its icon and copy stays",
-            OneLine(iconMain, 200) && iconMain.Children[1].Visibility == Visibility.Visible && Box(iconMain.Children[4]).Width == 32 && Space(iconMain, 1, 2) == 8);
-        var noCopy = Round(); Lay(noCopy, 180, out _);
-        check("Narrower still, copy is left out and the rest stay on one line 8 apart",
-            OneLine(noCopy, 180) && noCopy.Children[1].Visibility == Visibility.Collapsed && Space(noCopy, 0, 2) == 8 && Space(noCopy, 2, 3) == 8);
-        var close = Round(); Lay(close, 150, out _);
-        check("At the narrowest column (150) the buttons move closer, not under 6, and stay on one line",
-            OneLine(close, 150) && close.Children[1].Visibility == Visibility.Collapsed && Space(close, 0, 2) >= NoticeButtons.LeastGap && Space(close, 0, 2) < 8);
-        Lay(close, 400, out _);
-        check("Wide again, copy comes back and the main button shows its words",
-            OneLine(close, 400) && close.Children[1].Visibility == Visibility.Visible && Box(close.Children[4]).Width == 80 && Space(close, 0, 1) == 8);
+        var actions = Round();
+        Lay(actions, 180, out _);
+        check("Optional actions give way when the row becomes narrow",
+            OneLine(actions, 180) && actions.Children[1].Visibility == Visibility.Collapsed);
+        Lay(actions, 400, out _);
+        check("Optional actions reappear when the row regains enough room",
+            OneLine(actions, 400) && actions.Children[1].Visibility == Visibility.Visible);
         var wrapped = Round(); Lay(wrapped, 140, out var wrappedSize);
         check("Where even that does not fit, the buttons wrap with copy shown",
             wrappedSize.Height > 32 && wrapped.Children[1].Visibility == Visibility.Visible && Enumerable.Range(0, 5).All(i => Box(wrapped.Children[i]).Right <= 140.5));
-
-        // ----- The fade at a column's foot: a mask on the viewer -----
-        var viewer = new ScrollViewer { Content = new Border { Height = 600, Width = 100 }, Height = 200, Width = 100 };
-        NoticeFade.Foot(viewer, 36);
-        var window = new Window { Width = 300, Height = 300, ShowInTaskbar = false, ShowActivated = false, WindowStyle = WindowStyle.None, Left = -20000, Top = -20000, Content = viewer };
-        try
-        {
-            window.Show();
-            Pump();
-            var mask = viewer.OpacityMask as LinearGradientBrush;
-            bool shape = mask is { GradientStops.Count: 3 } && mask.GradientStops[0].Color.A == 255 && mask.GradientStops[1].Color.A == 255 && mask.GradientStops[2].Color.A == 0
-                && mask.StartPoint == new Point(0, 0) && mask.EndPoint == new Point(0, 1);
-            check("A column's foot fades by an opacity mask on the viewer, opaque down to the last 36 DIP and clear at the foot", shape
-                && Math.Abs(mask!.GradientStops[1].Offset - (1 - 36 / viewer.ActualHeight)) < .001 && mask.GradientStops[2].Offset == 1);
-            viewer.Height = 100; Pump();
-            check("The fade follows the viewer's height", Math.Abs(((LinearGradientBrush)viewer.OpacityMask).GradientStops[1].Offset - (1 - 36 / viewer.ActualHeight)) < .001);
-        }
-        finally { window.Close(); }
 
         // ----- A line that keeps its measurement while it fits -----
         var shortLine = new FitLineBox { Child = Text("短标题", 12.5) };

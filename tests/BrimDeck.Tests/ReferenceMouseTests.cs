@@ -10,6 +10,8 @@ static class ReferenceMouseTests
 
     public static void Run(Action<string, bool> check)
     {
+        CompxSplit(check);
+        Compx17(check);
         Ninjutso(check);
         Rapoo(check);
         Fa6x(check);
@@ -171,5 +173,46 @@ static class ReferenceMouseTests
             && XInputBattery.Battery(0x01, 3) == new BatteryRead(null, Charging: true) && XInputBattery.Battery(0x01, 0) is { Percent: null, Charging: true }
             && XInputBattery.Battery(0xFF, 2) == new BatteryRead(null) && XInputBattery.Battery(0x04, 2) == new BatteryRead(null)
             && XInputBattery.Battery(0x02, 4) == new BatteryRead(null) && XInputBattery.Battery(0x00, 3) is null);
+    }
+
+    // A Compx frame with its checksum (all 17 bytes sum to 0x55).
+    private static byte[] CompxFrame(params byte[] head) { var frame = new byte[17]; head.CopyTo(frame, 0); frame[16] = (byte)(0x55 - frame.Take(16).Sum(b => b)); return frame; }
+
+    private static void Compx17(Action<string, bool> check)
+    {
+        int[] added = [0xF5DF, 0xF5DE, 0xF5DC, 0xF505, 0xF506, 0xF5D5, 0xF55E, 0xF523, 0xF510, 0xF50F, 0xF517, 0xF50D];
+        check("Compx: the added 3554 pairs, Hitscan's 8K receiver, ATK Zero and 12E9 and Corsair's Sabre v2 Pro take the frame on their 17-byte collection only",
+            added.All(product => Dongles.Find(0x3554, product, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed
+                && Dongles.Find(0x3554, product, 0xFF02, "", 0, 1, 0x0002, 20, 20) is null && Dongles.Find(0x3554, product, 0xFF01, "", 0, 1, 0x0002, 17, 17) is null)
+            && Dongles.Find(0x3770, 0x0300, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed
+            && Dongles.Find(0x373B, 0x11D8, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed && Dongles.Find(0x373B, 0x12E9, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed
+            && Dongles.Find(0x1B1C, 0x2B2A, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed && Dongles.Find(0x1B1C, 0x2B2A, 0xFF42, "", 0, 1, 0x0001, 64, 64) is null
+            && Dongles.Find(0x3554, 0xF57C, 0xFF02, "", 0, 1, 0x0002, 17, 17) is null);
+        check("Compx: the Teevolution Terra Pro's receiver is a keyboard", Dongles.CompxKind(0x3554, 0xF523) == DeviceKind.Keyboard && Dongles.CompxKind(0x3554, 0xF505) == DeviceKind.Mouse);
+        check("Compx: G-Wolves' receiver keeps the 0x83 exchange on its 65-byte feature collection and takes the frame only where it has none",
+            Dongles.Find(0x33E4, 0x3854, 0xFFFF, "", 65, 1, 0x0001, 64, 64) == Dongles.Protocol.F83
+            && Dongles.Find(0x33E4, 0x3854, 0xFF02, "", 0, 1, 0x0002, 17, 17) == Dongles.Protocol.CompxFramed
+            && Dongles.Find(0x33E4, 0x3817, 0xFF02, "", 0, 1, 0x0002, 17, 17) is null);
+    }
+
+    private static void CompxSplit(Action<string, bool> check)
+    {
+        check("Compx split: iRocks, DAREU A950 and the XM2we are asked on their 0xFF02 feature collection alone (either byte order), the reply collection is not",
+            Dongles.Find(0x14A5, 0xC009, 0xFF02, "", 17, 1, 0x0002, 0, 0) == Dongles.Protocol.CompxSplit && Dongles.Find(0x14A5, 0xC009, 0x02FF, "", 17, 1, 0x0002, 0, 0) == Dongles.Protocol.CompxSplit
+            && Dongles.Find(0x14A5, 0xC009, 0xFF01, "", 0, 1, 0x0000, 17, 0) is null && Dongles.Find(0x260D, 0x1074, 0xFF02, "", 17, 1, 0x0002, 0, 0) == Dongles.Protocol.CompxSplit
+            && Dongles.Find(0x3367, 0x1961, 0xFF02, "", 17, 1, 0x0002, 0, 0) == Dongles.Protocol.CompxSplit && Dongles.Find(0x3367, 0x1961, 0xFF01, "", 17, 1, 0x0000, 17, 0) is null
+            && Dongles.Find(0x3367, 0x1234, 0xFF01, "", 0) == Dongles.Protocol.Endgame && Dongles.CompxSplitReply(0xFF01, 0x0000, 17) && !Dongles.CompxSplitReply(0xFF01, 0x0001, 17));
+        var dareu = Dongles.CompxSplitFind(0x260D, 0x1074)!;
+        var irocks = Dongles.CompxSplitFind(0x14A5, 0xC009)!;
+        check("Compx split: DAREU's measured answer reads 90 % (09 04 00 00 00 02 5A .. EC); an empty acknowledgement, the request and a bad checksum are none",
+            Bytes("09 04 00 00 00 02 5A 00 00 00 00 00 00 00 00 00 EC").SequenceEqual(CompxFrame(0x09, 0x04, 0x00, 0x00, 0x00, 0x02, 0x5A))
+            && Dongles.CompxSplitBattery(dareu, CompxFrame(0x09, 0x04, 0x00, 0x00, 0x00, 0x02, 0x5A)) == new BatteryRead(90)
+            && Dongles.CompxSplitBattery(dareu, CompxFrame(0x09, 0x04, 0x01, 0x00, 0x00, 0x02, 0x5A)) is null && Dongles.CompxSplitBattery(dareu, Dongles.CompxRequest(0x04)) is null
+            && Dongles.CompxSplitBattery(dareu, Bytes("09 04 00 00 00 02 5A 00 00 00 00 00 00 00 00 00 ED")) is null
+            && Dongles.CompxSplitBattery(irocks, CompxFrame(0x08, 0x04, 0x00, 0x00, 0x00, 0x02, 55, 1)) == new BatteryRead(55, true));
+        check("Compx split: iRocks's 0x03 answer says online by 1 at 6; another report says nothing",
+            Dongles.CompxSplitOnline(CompxFrame(0x09, 0x03, 0x00, 0x00, 0x00, 0x01, 0x01)) == true && Dongles.CompxSplitOnline(CompxFrame(0x09, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00)) == false
+            && Dongles.CompxSplitOnline(CompxFrame(0x09, 0x04, 0x00, 0x00, 0x00, 0x02, 0x5A)) is null && irocks.Online && !dareu.Online
+            && Dongles.Twins.Contains(("14A5:C009", "14A5:C010")));
     }
 }

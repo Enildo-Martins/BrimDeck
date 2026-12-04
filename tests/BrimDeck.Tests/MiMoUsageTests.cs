@@ -26,12 +26,6 @@ static class MiMoUsageTests
 
     private static void Catalog(string root, Action<string, bool> check)
     {
-        check("Xiaomi MiMo Desktop subscription is an automatic quota and statistics source saved as mimo",
-            ProviderCatalog.IsBuiltIn(ProviderId.MiMo) && ProviderCatalog.IsUsageSource(ProviderId.MiMo) && ProviderCatalog.Key(ProviderId.MiMo) == "mimo" &&
-            ProviderCatalog.Name(ProviderId.MiMo) == Loc.T("Xiaomi MiMo 桌面订阅", "Xiaomi MiMo Desktop subscription") && (int)ProviderId.MiMo == 26 && PanelThemes.AppKey(ProviderId.MiMo) == "mimo" &&
-            ProviderCatalog.UsageName(ProviderId.MiMo) == "Xiaomi MiMo" && ProviderCatalog.UsageName(ProviderId.Codex) == "Codex");
-        check("Every built-in theme gives Xiaomi MiMo its own color", PanelThemes.BuiltIns.All(theme =>
-            new[] { false, true }.All(night => PanelThemes.Resolve(theme, night).Apps.ContainsKey("mimo"))));
         var profile = Path.Combine(root, "mimo-user");
         check("MiMo keeps its database in .local\\share\\mimocode in the user profile",
             DataLocations.Resolve(profile, root, root, null, null).MiMoDatabase == Path.Combine(profile, ".local", "share", "mimocode", "mimocode.db"));

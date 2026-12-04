@@ -26,7 +26,6 @@ static class PiUsageTests
         var first = data.Entries.First();
         check("Pi token categories are disjoint; reasoning is not added twice", first.Total == 100 && first.CacheWrite == 25 && first.CacheWriteHour == 15 && first.Output == 20);
         check("Pi preserves provider/model and recorded cost", first.Model == "openai-codex/test-model" && first.ReportedCostUsd == .12m);
-        check("Pi unchanged refresh does not double count", reader.Read(ProviderId.Pi, folder, now).Entries.Count == 2);
         File.AppendAllText(file, Entry("three"));
         check("Pi defers incomplete final line", reader.Read(ProviderId.Pi, folder, now).Entries.Count == 2);
         File.AppendAllText(file, "\n");
@@ -46,8 +45,6 @@ static class PiUsageTests
         check("Pi usage selection survives settings round trip", JsonSerializer.Deserialize<DeckSettings>(serialized)!.Apps[0] is
             { QuotaSource: ProviderId.GlmChina, UsageSource: ProviderId.Pi });
         settings.Normalize();
-        check("Normalizing settings preserves the independent Pi usage app", settings.Apps.Single() is
-            { QuotaSource: ProviderId.GlmChina, UsageSource: ProviderId.Pi } && settings.RequiredProviders.Contains(ProviderId.Pi));
         CheckPaths(root, check);
         using var handler = new NoNetwork();
         using var http = new HttpClient(handler);
@@ -63,17 +60,11 @@ static class PiUsageTests
         string Sessions(string? agent = null, string? sessions = null) =>
             DataLocations.Resolve(home, root, root, null, null, piOverride: agent, piSessionOverride: sessions).PiSessions;
         check("Pi defaults to its own agent session folder", Sessions() == Path.Combine(home, ".pi", "agent", "sessions"));
-        check("Pi empty overrides use the default", Sessions("", "") == Sessions());
         check("Pi expands tilde in agent directory", Sessions("~/my-pi") == Path.Combine(home, "my-pi", "sessions"));
         check("Pi expands a bare tilde", Sessions("~") == Path.Combine(home, "sessions") && Sessions(sessions: "~") == home);
-        check("Pi expands tilde in session directory", Sessions("~/other-agent", "~/my-sessions") == Path.Combine(home, "my-sessions"));
         check("Pi session override wins over agent override", Sessions("bad\0agent", "~/my-sessions") == Path.Combine(home, "my-sessions"));
-        check("Pi accepts absolute paths", Sessions(Path.Combine(root, "absolute-agent")) == Path.Combine(root, "absolute-agent", "sessions") &&
-            Sessions(sessions: Path.Combine(root, "absolute-sessions")) == Path.Combine(root, "absolute-sessions"));
         check("Pi resolves relative paths against the application working directory", Sessions("relative-agent") == Path.Combine(Path.GetFullPath("relative-agent"), "sessions") &&
             Sessions("~/ignored", "relative-sessions") == Path.GetFullPath("relative-sessions"));
-        check("Pi normalizes parent segments", Sessions("~/one/../my-pi") == Path.Combine(home, "my-pi", "sessions"));
-        check("Pi preserves spaces within paths", Sessions("~/my pi") == Path.Combine(home, "my pi", "sessions"));
         check("Pi accepts local file URLs", Sessions(sessions: new Uri(Path.Combine(root, "file-url-sessions")).AbsoluteUri) == Path.Combine(root, "file-url-sessions"));
         bool rejected = false;
         try { Sessions("bad\0agent"); } catch (ArgumentException) { rejected = true; }

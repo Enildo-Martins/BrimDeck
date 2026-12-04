@@ -106,6 +106,10 @@ static class NinjutsoTests
 
     private static void NordicExtended(Action<string, bool> check)
     {
+        check("Ninjutso Sora V2 and V2 8K: the Nordic read on their 0xFFA0 collection",
+            Dongles.Find(0x1915, 0xAE8A, 0xFFA0, "", 32) == Dongles.Protocol.Nordic && Dongles.Find(0x1915, 0xAE8C, 0xFFA0, "", 32) == Dongles.Protocol.Nordic
+            && Dongles.Find(0x1915, 0xAE8A, 0xFF02, "", 32) is null);
+
         int[] soraCables = [0xAE11, 0xAE12, 0xAE13, 0xAE14, 0xAE15, 0xAE16];
         int[] sprimeAll = [0xAC1C, 0xAD8C, 0xAC11, 0xAC12, 0xAC13];
 

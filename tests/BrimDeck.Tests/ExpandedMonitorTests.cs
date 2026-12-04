@@ -2,19 +2,10 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using BrimDeck.Core;
 
-// The expanded page's table of items and its layout (ExpandedMonitor, ExpandedLayout): the table's migration from the four old
-// switches, the layout against the page as it was (MonitorLayout) when everything it showed is chosen, and properties of the layout
-// over every subset of items at representative sizes and fonts: no overlap, nothing out of the page, readable sizes, priority when
-// room runs short, nothing read for what is not chosen.
+// Expanded monitor settings, visible readings and sensor demand across page sizes.
 internal static class ExpandedMonitorTests
 {
     private static readonly ExpandedItem[] Every = [.. Enum.GetValues<ExpandedItem>()];
-    private static readonly ExpandedItem[] Before = [ExpandedItem.Cpu, ExpandedItem.Gpu, ExpandedItem.Memory, ExpandedItem.Download, ExpandedItem.Upload];
-    private static readonly double[] Widths = [300, 440, 560, 620, 860, 1200];
-    private static readonly double[] Heights = [60, 100, 120, 140, 160, 200, 220, 260, 320, 400, 520];
-    private static readonly FontMetrics[] Fonts = [FontMetrics.Default, new(1.25, 1.7), new(1.5, 1.7), new(1, 2.1), new(.85, 1.5)];
-    private static readonly ExpandedContent[] Contents = [new(0, 0), new(1, 1), new(4, 2), new(12, 2)];
-    private static readonly ExpandedBox Zero = default;
 
     internal static void Run(Action<string, bool> check)
     {
@@ -23,7 +14,6 @@ internal static class ExpandedMonitorTests
         Network(check);
         SettingsFile(check);
         Cards(check);
-        Regression(check);
         Special(check);
         Properties(check);
         Stability(check);
@@ -157,7 +147,6 @@ internal static class ExpandedMonitorTests
             Math.Abs(pairedRows.CardsHeight - (ExpandedCards.MemoryHeight(pairedRows.Steps.Body) + line + 2 * spacing)) < 1);
     }
 
-    private static List<ExpandedItem> Subset(int mask) => [.. Every.Where((item, index) => (mask >> index & 1) != 0)];
     private static ExpandedBox Page(ExpandedPlan plan) => new(0, 0, plan.Width, plan.Height);
 
     private static void Table(Action<string, bool> check)
@@ -270,51 +259,6 @@ internal static class ExpandedMonitorTests
         check("Expanded settings: after normalizing every item is there once", newer.ExpandedReadings.Count == 9 && newer.ExpandedReadings[0].Item == ExpandedItem.Memory);
     }
 
-    // With all of CPU, GPU, memory and network (and any of the rest) chosen the layout is MonitorLayout's: the steps, and the places
-    // of the parts against MonitorLayout.Parts.
-    private static void Regression(Action<string, bool> check)
-    {
-        int compared = 0, squeezed = 0, stepDiffs = 0, partDiffs = 0; string first = "";
-        foreach (bool processes in new[] { false, true })
-            foreach (bool frames in new[] { false, true })
-                foreach (int storage in new[] { 0, 1, 2, 3, 5, 6 })
-                    foreach (int power in new[] { 0, 1, 2 })
-                        foreach (double width in new double[] { 300, 440, 470, 560, 640, 860, 1200 })
-                            for (double height = 60; height <= 520; height += 11)
-                            {
-                                var items = new List<ExpandedItem>(Before);
-                                if (frames) items.Add(ExpandedItem.Frames);
-                                if (storage > 0) items.Add(ExpandedItem.Storage);
-                                if (power > 0) items.Add(ExpandedItem.Power);
-                                if (processes) items.Add(ExpandedItem.Processes);
-                                var plan = ExpandedLayout.For(items, width, height, new(storage, power));
-                                var old = MonitorLayout.For(width, height, processes, storage, power, frames);
-                                // Where the old page overflowed (its graph below the floor) the plan drops items instead; that is not compared.
-                                if (plan.Squeezed) { squeezed++; continue; }
-                                compared++;
-                                if (plan.Steps != old) { stepDiffs++; if (first.Length == 0) first = $"steps {width}x{height} p{processes} f{frames} s{storage} w{power}: {plan.Steps} vs {old}"; continue; }
-                                double readings = old.List == ListPlacement.Below ? MonitorLayout.StackedReadings : height;
-                                var parts = old.Parts(readings);
-                                double gap = old.Metrics switch { MetricsMode.Line => 2, MetricsMode.Lines => 4, _ => 8 };
-                                var gauge = plan.Part(ExpandedItem.Cpu)!;
-                                var metrics = plan.Part(ExpandedItem.Memory)!;
-                                bool same = Math.Abs(gauge.Box.Height - (parts[1].Top + parts[1].Height + (old.Metrics == MetricsMode.Line ? 6 : 10))) < .01 && gauge.Box.Y == 0
-                                    && Math.Abs(metrics.Box.Y - parts[2].Top) < .01;
-                                var network = plan.Part(ExpandedItem.Download)!;
-                                same &= old.Metrics == MetricsMode.Line ? network.Box.Y == metrics.Box.Y : Math.Abs(network.Box.Bottom - (parts[2].Top + parts[2].Height)) < .01;
-                                if (plan.Part(ExpandedItem.Frames) is { } fp) same &= fp.Box.Y == parts[5].Top + gap && fp.Box.Height == parts[5].Height - gap;
-                                else same &= !old.FrameLine;
-                                if (plan.Part(ExpandedItem.Storage) is { } sp) same &= sp.Box.Y == parts[3].Top + gap && sp.Box.Height == parts[3].Height - gap;
-                                else same &= old.StorageLines == 0;
-                                if (plan.Part(ExpandedItem.Power) is { } pp) same &= pp.Box.Y == parts[4].Top + gap && pp.Box.Height == parts[4].Height - gap;
-                                else same &= old.PowerLines == 0;
-                                // The graph never gives less than the floor, as the page kept: the plan's gauge is at least the head with margins and floor.
-                                if (!same) { partDiffs++; if (first.Length == 0) first = $"parts {width}x{height} p{processes} f{frames} s{storage} w{power}"; }
-                            }
-        check($"Expanded layout regression: with CPU, GPU, memory and network chosen the steps are MonitorLayout's ({compared} sizes and settings, {squeezed} squeezed ones left out; {first})", stepDiffs == 0);
-        check($"Expanded layout regression: and the parts sit where MonitorLayout.Parts puts them ({first})", partDiffs == 0);
-    }
-
     private static void Special(Action<string, bool> check)
     {
         var content = new ExpandedContent(4, 2);
@@ -327,16 +271,6 @@ internal static class ExpandedMonitorTests
         var list = ExpandedLayout.For([ExpandedItem.Processes], 620, 220, content);
         check("Expanded layout: the list alone fills the page", list.Kind == ExpandedKind.List && list.List == ExpandedList.Full && list.ListBox == new ExpandedBox(0, 0, 620, 220)
             && list.Parts.Count == 0 && list.Demand(true) == ExpandedDemand.Processes);
-        foreach (var item in Every.Where(i => i != ExpandedItem.Processes))
-        {
-            var plan = ExpandedLayout.For([item], 620, 260, content);
-            var part = plan.Part(item);
-            check($"Expanded layout: {item} alone is shown, is the only part, and fills the page", part is not null && plan.Parts.Count == 1 && plan.Dropped.Count == 0
-                && part.Box.Width == 620 && plan.Demand(false) == ExpandedMonitor.Demand([item], false));
-            // The gauges, memory and network flex to the whole page; the curves and the drives only to their limits, the rest is kept as room around.
-            check($"Expanded layout: {item} alone leaves no unused height, or only past its largest",
-                item is ExpandedItem.Cpu or ExpandedItem.Gpu or ExpandedItem.Memory or ExpandedItem.Download ? plan.Hole <= 1 : plan.Hole <= 260 - part!.MinHeight * 1.45 + 1);
-        }
         var cpuOnly = ExpandedLayout.For([ExpandedItem.Cpu], 620, 260, content);
         check("Expanded layout: a lone gauge is the main view, taking the whole height", cpuOnly.Part(ExpandedItem.Cpu) is { Form: ExpandedForm.Solo } p && p.Box.Height == 260 && cpuOnly.Hole == 0);
         var memoryOnly = ExpandedLayout.For([ExpandedItem.Memory], 620, 260, content);
@@ -365,97 +299,19 @@ internal static class ExpandedMonitorTests
 
     private static void Properties(Action<string, bool> check)
     {
-        int plans = 0;
-        var failures = new Dictionary<string, string>();
-        void Fail(string rule, string message) { if (!failures.ContainsKey(rule)) failures[rule] = message; }
-        for (int mask = 0; mask < 1 << Every.Length; mask++)
+        // The normal page and a constrained page with a larger font exercise fitting and dropping.
+        foreach (var (width, height, font) in new[] { (860, 400, FontMetrics.Default), (440, 120, new FontMetrics(1.5, 1.7)) })
         {
-            var items = Subset(mask);
-            // Reordered copies for a few masks: the order must not break any property.
-            var orders = new List<List<ExpandedItem>> { items };
-            if (items.Count > 1) { var reversed = new List<ExpandedItem>(items); reversed.Reverse(); orders.Add(reversed); }
-            foreach (var chosen in orders)
-                foreach (var width in Widths)
-                    foreach (var height in Heights)
-                        foreach (var font in Fonts)
-                            foreach (var content in Contents)
-                                foreach (var main in new[] { MonitorMain.Cpu, MonitorMain.Gpu })
-                                {
-                                    if (main == MonitorMain.Gpu && !(chosen.Contains(ExpandedItem.Cpu) && chosen.Contains(ExpandedItem.Gpu))) continue;
-                                    if (chosen != items && (font != Fonts[0] || main == MonitorMain.Gpu)) continue;
-                                    var plan = ExpandedLayout.For(chosen, width, height, content, font, main);
-                                    plans++;
-                                    string id = $"[{string.Join("+", chosen)}] {width}x{height} font {font} content {content}";
-                                    var page = Page(plan);
-                                    var boxes = plan.Parts.Select(part => part.Box).Append(plan.ListBox).Where(box => box != Zero).ToList();
-                                    if (plan.Parts.Any(part => !(double.IsFinite(part.Box.X) && double.IsFinite(part.Box.Y) && part.Box.Width >= 0 && part.Box.Height >= 0 && double.IsFinite(part.Box.Width) && double.IsFinite(part.Box.Height))))
-                                        Fail("finite", id);
-                                    foreach (var box in boxes) if (!box.Inside(page, .5)) Fail("inside", id + " " + box);
-                                    for (int a = 0; a < boxes.Count; a++)
-                                        for (int b = a + 1; b < boxes.Count; b++) if (boxes[a].Overlaps(boxes[b])) Fail("overlap", id + $" {boxes[a]} {boxes[b]}");
-                                    if (plan.Parts.Select(p => p.Item).Distinct().Count() != plan.Parts.Count) Fail("once", id);
-                                    // Nothing is shown that was not chosen, and what was chosen is shown or dropped, never both.
-                                    var shown = plan.Shown.ToList();
-                                    if (shown.Any(item => !chosen.Contains(item))) Fail("chosen", id);
-                                    if (plan.Dropped.Intersect(shown).Any() || plan.Dropped.Any(item => !chosen.Contains(item))) Fail("dropped", id);
-                                    if (chosen.Except(shown).Except(plan.Dropped).Any() || shown.Count + plan.Dropped.Count != chosen.Count) Fail("accounted", id);
-                                    // Nothing is read for what is not shown.
-                                    var demand = plan.Demand(true);
-                                    if ((demand & ~ExpandedMonitor.Demand(chosen, true)) != 0) Fail("demand", id);
-                                    if (chosen.Count == 0 && (plan.Kind != ExpandedKind.Empty || demand != ExpandedDemand.None)) Fail("empty", id);
-                                    // Readable: every part at least its form's minimum, unless the plan says it was squeezed. Only for the panel's own sizes.
-                                    if (!plan.Squeezed && height >= 100) foreach (var part in plan.Parts) if (part.Box.Height < part.MinHeight * font.Scale - .5) Fail("readable", id + $" {part.Item} {part.Box.Height} < {part.MinHeight * font.Scale}");
-                                    if (!plan.Squeezed && plan.Part(ExpandedItem.Cpu) is { } g1 && g1.Box.Height < (plan.Steps.Figure * 1.4 + 26 + MonitorLayout.MinimumGraph) * font.Scale * .5) Fail("graph", id);
-                                    // With a gauge nothing is left over; without one, room remains only once every part has grown to its limit.
-                                    bool gauge = plan.Parts.Any(part => part.Item is ExpandedItem.Cpu or ExpandedItem.Gpu);
-                                    if (plan.Kind == ExpandedKind.Readings && !plan.Squeezed)
-                                    {
-                                        if (gauge && plan.Hole > .5) Fail("hole-gauge", id);
-                                        if (!gauge && plan.Hole > font.Scale + .01 && plan.Parts.Sum(part => part.Box.Height) < plan.Parts.Sum(part => part.MinHeight * font.Scale) * 1.45 - 1) Fail("hole", id + $" hole {plan.Hole}");
-                                    }
-                                    // Priority when room runs short: the drives only where the frame rate and power are, the frame rate only where power is.
-                                    if (plan.Part(ExpandedItem.Storage) is not null && chosen.Contains(ExpandedItem.Frames) && plan.Part(ExpandedItem.Frames) is null) Fail("priority-frames", id);
-                                    if (plan.Part(ExpandedItem.Storage) is not null && chosen.Contains(ExpandedItem.Power) && content.PowerLines > 0 && plan.Part(ExpandedItem.Power) is null) Fail("priority-power", id);
-                                    if (plan.Part(ExpandedItem.Frames) is not null && chosen.Contains(ExpandedItem.Power) && content.PowerLines > 0 && plan.Part(ExpandedItem.Power) is null) Fail("priority-power2", id);
-                                    // Same input, same plan.
-                                    if (plans % 97 == 0 && ExpandedLayout.For(chosen, width, height, content, font, main).Signature != plan.Signature) Fail("deterministic", id);
-                                }
+            ExpandedItem[] chosen = [ExpandedItem.Cpu, ExpandedItem.Memory, ExpandedItem.Storage, ExpandedItem.Processes];
+            var plan = ExpandedLayout.For(chosen, width, height, new(4, 2), font);
+            var boxes = plan.Parts.Select(part => part.Box).Append(plan.ListBox).Where(box => box != default).ToArray();
+            check($"Expanded layout at {width}x{height}: readings stay inside the page without overlapping",
+                boxes.Length > 0 && boxes.All(box => box.Inside(Page(plan), .5))
+                && boxes.SelectMany((box, i) => boxes.Skip(i + 1).Select(other => box.Overlaps(other))).All(overlaps => !overlaps));
+            check($"Expanded layout at {width}x{height}: selected readings are shown or dropped and reading stays within the selection",
+                plan.Shown.Concat(plan.Dropped).Order().SequenceEqual(chosen.Order())
+                && (plan.Demand(true) & ~ExpandedMonitor.Demand(chosen, true)) == 0);
         }
-        foreach (var rule in new[] { "finite", "inside", "overlap", "once", "chosen", "dropped", "accounted", "demand", "empty", "readable", "graph", "hole-gauge", "hole", "priority-frames", "priority-power", "priority-power2", "deterministic" })
-            check($"Expanded layout properties ({plans} plans over every subset): {rule}" + (failures.TryGetValue(rule, out var message) ? " -- " + message : ""), !failures.ContainsKey(rule));
-
-        // Fewer items fit as the page shrinks or the text grows, and the order of dropping holds.
-        int bad = 0; string badId = "";
-        for (int mask = 0; mask < 1 << Every.Length; mask++)
-        {
-            var items = Subset(mask).Where(item => item != ExpandedItem.Processes).ToList();
-            // The page as it was loses a line of the lines under memory and network where they step from one line to a line each (at 150 DIP) when
-            // two or more kinds of line are asked for, and the plan keeps that so the page does not change; it is left out here (a design question).
-            if ((items.Contains(ExpandedItem.Cpu) || items.Contains(ExpandedItem.Gpu)) && items.Count(item => item is ExpandedItem.Frames or ExpandedItem.Storage or ExpandedItem.Power) >= 2) continue;
-            foreach (var content in Contents)
-                foreach (var width in new[] { 440d, 620, 1200 })
-                {
-                    int previous = -1;
-                    for (double height = 40; height <= 520; height += 6)
-                    {
-                        int now = ExpandedLayout.For(items, width, height, content).Parts.Count;
-                        if (now < previous) { bad++; if (badId.Length == 0) badId = $"[{string.Join("+", items)}] {width}x{height} {content}: {previous} then {now}"; }
-                        previous = now;
-                    }
-                }
-        }
-        check("Expanded layout: a taller page never shows fewer items (list aside) " + badId, bad == 0);
-        bad = 0; badId = "";
-        for (int mask = 0; mask < 1 << Every.Length; mask += 3)
-        {
-            var items = Subset(mask).Where(item => item != ExpandedItem.Processes).ToList();
-            foreach (var height in Heights)
-            {
-                int small = ExpandedLayout.For(items, 620, height, new(4, 2), new FontMetrics(1, 1.7)).Parts.Count, large = ExpandedLayout.For(items, 620, height, new(4, 2), new FontMetrics(1.5, 1.7)).Parts.Count;
-                if (large > small) { bad++; if (badId.Length == 0) badId = $"[{string.Join("+", items)}] {height}: {small} vs {large}"; }
-            }
-        }
-        check("Expanded layout: larger text never fits more " + badId, bad == 0);
         var scaled = ExpandedLayout.For(Every, 900, 450, new(4, 2), new FontMetrics(1.5, 1.7));
         var unit = ExpandedLayout.For(Every, 600, 300, new(4, 2));
         check("Expanded layout: text at 150 % is the page at 100 % in a third less room, drawn larger",

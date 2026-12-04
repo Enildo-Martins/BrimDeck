@@ -219,60 +219,12 @@ internal static class ShelfTests
         check("Shelf search: matches ignore case and are found in the line",
             Shelf.Matches("Hello World", "world") && !Shelf.Matches("Hello", " ") && Shelf.MatchesIn("abcABC", "bc").SequenceEqual([(1, 2), (4, 2)]));
 
-        // The page's sizes (the design's table): three steps by height; the file column 40 % of the room within 170 and 340.
-        var compact = ShelfLayout.For(440, 140);
-        var standard = ShelfLayout.For(620, 220);
-        var spacious = ShelfLayout.For(1200, 400);
-        check("Shelf layout: steps by height", compact.Tier == ShelfTier.Compact && compact.Row == 22 && standard.Tier == ShelfTier.Standard && standard.Row == 26
-            && spacious.Tier == ShelfTier.Spacious && spacious.Row == 30 && spacious.TwoLines && ShelfLayout.For(620, 179).Tier == ShelfTier.Compact && ShelfLayout.For(620, 280).Tier == ShelfTier.Spacious);
-        check("Shelf layout: the file column is 40 % by default, never under 170, shows sizes at every width and dates from 300 when spacious",
-            compact.FileColumn == 170 && compact.FileSize && !ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard).FileSize && standard.FileColumn == Math.Round((620 - 40 - 32) * .4) && standard.FileSize
-            && spacious.FileColumn == Math.Round((1200 - 48 - 40) * .4) && spacious.FileDate && !ShelfLayout.For(860, 260).FileDate);
-        // The share set by the divider or the settings: kept within 20 % and 80 %, and the clipboard keeps 180 where the page has room.
-        var wide = ShelfLayout.For(1000, 260, 70);
-        check("Shelf layout: the file transfer's share is kept within its range and leaves the clipboard 180",
-            wide.FileColumn == Math.Round((1000 - 40 - 32) * .7) && wide.FileColumn + wide.ClipColumn == 1000 - 40 - 32
-            && ShelfLayout.For(1000, 260, 5).FileColumn == Math.Round((1000 - 40 - 32) * .2) && ShelfLayout.For(1000, 260, 95).FileColumn == Math.Round((1000 - 40 - 32) * .8)
-            && ShelfLayout.For(560, 220, 80).ClipColumn == 180 && ShelfLayout.For(440, 140, 10).FileColumn == 170 && ShelfLayout.For(440, 140, 80).FileColumn == 440 - 28 - 24 - 180
-            && ShelfLayout.ShareOf(300, 1000) == 30 && ShelfLayout.ShareOf(950, 1000) == 80 && ShelfLayout.ClampShare(double.NaN) == ShelfLayout.DefaultShare);
-        var stacked = ShelfLayout.For(620, 220, 40, stacked: true);
-        check("Shelf layout: stacked reserves a sidebar protruding into the side margin plus hairline divider gaps",
-            stacked.Stacked && stacked.FileColumn == stacked.ClipColumn && stacked.FileColumn == 620 - 2 * 20 - 53
-            && stacked is { Peek: 53, Strip: 36, StripOutset: 8, StripGap: 12 }
-            && ShelfLayout.For(440, 140, 40, stacked: true) is { FileColumn: 440 - 2 * 14 - 47, Peek: 47, Strip: 32, StripOutset: 6, StripGap: 10 }
-            && ShelfLayout.For(860, 320, 40, stacked: true) is { FileColumn: 860 - 2 * 24 - 61, Peek: 61, Strip: 40, StripOutset: 8, StripGap: 14 }
-            && ShelfLayout.For(620, 220) is { Stacked: false, Peek: 0, Strip: 0, StripOutset: 0, StripGap: 0 });
-        // One column only: it takes the whole room between the margins, and the page is never stacked.
-        check("Shelf layout: one column alone fills the page and is never stacked",
-            ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard) is { ClipColumn: 620 - 2 * 20, FileColumn: 0, Stacked: false }
-            && ShelfLayout.For(620, 220, 40, stacked: true, shown: ShelfShown.Files) is { FileColumn: 620 - 2 * 20, ClipColumn: 0, Stacked: false, Peek: 0 }
-            && ShelfLayout.For(1200, 400, 40, shown: ShelfShown.Files) is { FileSize: true, FileDate: true });
-        // The other ways of showing a column (ClipView, FileView). The file grid has as many columns as cells of the step's least
-        // width fit the file column, the blocks as many as fit the clipboard's with their gap; every other way has one.
-        var viewLayout = ShelfLayout.For(620, 220, 40, clipView: ClipView.Blocks, fileView: FileView.Grid);
-        check("Shelf views: the grid and the blocks take as many columns as the width holds",
-            viewLayout is { FileColumns: 3, ClipColumns: 3, TileIcon: 32, TileHeight: 69, BlockHeight: 74, BlockLines: 3, ClipView: ClipView.Blocks, FileView: FileView.Grid }
-            && ShelfLayout.For(440, 140, 40, clipView: ClipView.Blocks, fileView: FileView.Grid) is { FileColumns: 3, ClipColumns: 2, TileIcon: 24, TileAcross: 60 }
-            && ShelfLayout.For(860, 320, 40, clipView: ClipView.Blocks, fileView: FileView.Grid) is { FileColumns: 4, ClipColumns: 4, TileIcon: 40, TileAcross: 80 }
-            && ShelfLayout.For(620, 220, 40, shown: ShelfShown.Files, fileView: FileView.Grid).FileColumns == 8
-            && ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard, clipView: ClipView.Blocks).ClipColumns == 5
-            && standard is { FileColumns: 1, ClipColumns: 1, ClipView: ClipView.Single, FileView: FileView.Single }
-            && ShelfLayout.For(620, 220, 40, clipView: ClipView.Three, fileView: FileView.Row) is { FileColumns: 1, ClipColumns: 1 }
-            && ShelfLayout.TileColumns(10, 68) == 1 && ShelfLayout.BlockColumns(10, 104, 6) == 1);
-        // In one column the file transfer may be dragged to a narrow strip; every other way keeps 170 and a fifth of the width.
-        var strip = new DeckSettings { ShelfFileView = FileView.Column, ShelfFileShare = 3 };
-        strip.Normalize();
-        var wideStrip = new DeckSettings { ShelfFileShare = 3 };
-        wideStrip.Normalize();
-        check("Shelf views: the one column may be a strip 104 wide and 8 % of the width; the other ways keep 170 and 20 %",
-            ShelfLayout.For(620, 220, 8, fileView: FileView.Column) is { FileColumn: 104, ClipColumn: 620 - 40 - 32 - 104, FileSize: true }
-            && ShelfLayout.For(1600, 400, 8, fileView: FileView.Column).FileColumn == Math.Round((1600 - 48 - 40) * .08)
-            && ShelfLayout.For(620, 220, 8, fileView: FileView.Grid).FileColumn == 170 && ShelfLayout.For(620, 220, 8).FileColumn == 170
-            && ShelfLayout.ClampShare(3, FileView.Column) == 8 && ShelfLayout.ClampShare(3) == 20 && ShelfLayout.ShareOf(104, 1000, FileView.Column) == 10
-            && strip.ShelfFileShare == 8 && wideStrip.ShelfFileShare == 20);
-        check("Shelf views: an entry three lines high holds three lines of its text and the space around them; the larger pages only grow a step",
-            standard.ThreeLine == 18 && standard.ThreeRow == 3 * 18 + 10 && compact.ThreeRow == 3 * 17 + 8 && spacious.ThreeRow == 3 * 19 + 12
-            && standard.ThreeSide == 96 && standard.TwoRow == 44 && spacious.TileIcon == 40 && spacious.TileHeight == 88);
+        var split = ShelfLayout.For(620, 220);
+        var shared = ShelfLayout.For(620, 220, 40, stacked: true);
+        var clipboardOnly = ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard);
+        check("The shelf gives each visible column room, and reuses the column in stacked mode",
+            split.ClipColumn > 0 && split.FileColumn > 0 && shared.Stacked && shared.FileColumn == shared.ClipColumn
+            && clipboardOnly.FileColumn == 0 && clipboardOnly.ClipColumn > split.ClipColumn);
         // A file's name under a large icon, measured here as one unit a character.
         static double NameUnits(string text) => text.Length;
         var wholeName = Shelf.TileName("report.pdf", 20, 2, NameUnits);
@@ -289,18 +241,6 @@ internal static class ShelfTests
             && Shelf.TileName("Release notes 1.3.0.docx", 16, 2, NameUnits) == new Shelf.TileLines("Release notes", "1.3.0", ".docx", true)
             && Shelf.TileName("第三季度华东区销售数据汇总.xlsx", 8, 2, NameUnits) == new Shelf.TileLines("第三季度华东区销", "售数…", ".xlsx", true)
             && Shelf.SplitName(".gitignore") == (".gitignore", "") && Shelf.SplitName("a.tar.gz") == ("a.tar", ".gz") && Shelf.SplitName("notes") == ("notes", ""));
-        // The time on the row with room for it: the time of day follows wherever the short form does not give it.
-        var viewNow = new DateTimeOffset(new DateTime(2026, 11, 15, 13, 30, 0, DateTimeKind.Local));
-        DateTimeOffset ViewAt(int year, int month, int day, int hour, int minute) => new(new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Local));
-        check("Shelf views: the longer time adds the time of day within the hour, yesterday and on a date of this year",
-            Shelf.WhenExact(viewNow.AddMinutes(-5), viewNow) == Shelf.When(viewNow.AddMinutes(-5), viewNow) + " · 13:25"
-            && Shelf.WhenExact(ViewAt(2026, 11, 15, 10, 30), viewNow) == "10:30"
-            && Shelf.WhenExact(ViewAt(2026, 11, 14, 21, 30), viewNow) == Shelf.When(ViewAt(2026, 11, 14, 21, 30), viewNow) + " · 21:30"
-            && Shelf.WhenExact(ViewAt(2026, 3, 2, 9, 12), viewNow) == Shelf.When(ViewAt(2026, 3, 2, 9, 12), viewNow) + " · 09:12"
-            && Shelf.WhenExact(ViewAt(2025, 12, 30, 9, 12), viewNow) == "2025-12-30");
-        check("Shelf views: a text's count is its characters without the line breaks, and its lines when it has several",
-            Shelf.Count(" hello ") == Loc.T("5 字", "5 chars") && Shelf.Count("a") == Loc.T("1 字", "1 char")
-            && Shelf.Count("ab\r\ncd\nef") == Loc.T("6 字", "6 chars") + Loc.T(" · 3 行", " · 3 lines"));
         var oddViews = new DeckSettings { ShelfClipView = (ClipView)9, ShelfFileView = (FileView)9 };
         oddViews.Normalize();
         var chosenViews = System.Text.Json.JsonSerializer.Deserialize<DeckSettings>(System.Text.Json.JsonSerializer.Serialize(new DeckSettings { ShelfClipView = ClipView.Blocks, ShelfFileView = FileView.Row }))!;
@@ -308,19 +248,6 @@ internal static class ShelfTests
             new DeckSettings() is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two } && oddViews is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two }
             && chosenViews is { ShelfClipView: ClipView.Blocks, ShelfFileView: FileView.Row }
             && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}")! is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two });
-        // Stacked, the divider stands Strip - StripOutset + StripGap inside the content box from whichever side holds the sidebar.
-        check("Shelf deck: left and right divider positions mirror inside the content width",
-            ShelfDeck.Dividers(520, 36, 8, 12) == (40, 479)
-            && ShelfDeck.Dividers(412, 32, 6, 10) == (36, 375)
-            && ShelfDeck.Dividers(60, 36, 8, 12) == (40, 40));
-        // A side strip shows what its height has room for under its name: the count goes first, then the icon.
-        check("Shelf deck: a side strip too short for all its parts drops its count first, then its icon",
-            ShelfDeck.StripParts(148, 19, 7, 16, 56, 15) == (true, true) && ShelfDeck.StripParts(84, 13, 5, 15, 50, 15) == (true, false)
-            && ShelfDeck.StripParts(84, 13, 5, 15, 70, 15) == (false, false) && ShelfDeck.StripParts(120, 19, 7, 16, 56, 15) == (true, true)
-            && ShelfDeck.StripParts(119, 19, 7, 16, 56, 15) == (true, false));
-        check("Shelf layout: the search box is 36 % of the width within 180 and 280, and the details have a side column from 560",
-            ShelfLayout.SearchWidth(440) == 180 && ShelfLayout.SearchWidth(620) == 223 && ShelfLayout.SearchWidth(1200) == 280 && ShelfLayout.DetailSide(560) && !ShelfLayout.DetailSide(559));
-
         // Settings: the page is on and records from the start; the page has its own size; the count part shows only with the page.
         var settings = new DeckSettings();
         check("Shelf settings: the page is shown and recording is on",

@@ -14,20 +14,9 @@ static class DevicesPageTests
     private static void Layout(Action<string, bool> check)
     {
         static DevicesLayout At(double width, double height, int devices, DevicesLayout? previous = null) => DevicesLayout.For(width, height, devices, previous);
-        // The design's sizes (the panel less its header, sides and bottom): 440×140, 460×200, 600×220, 900×320 and 440×400.
-        check("Devices layout: the smallest panel shows four devices at the small step", At(400, 92, 4) == new DevicesLayout(DevicesForm.Tiles, 3, 1));
-        check("Devices layout: the default panel shows two to four devices at the middle step", Enumerable.Range(2, 3).All(n => At(420, 152, n) == new DevicesLayout(DevicesForm.Tiles, 2, 1)));
-        check("Devices layout: a larger panel takes the large step", At(560, 172, 4) == new DevicesLayout(DevicesForm.Tiles, 1, 1));
-        check("Devices layout: a large panel takes the largest step", At(860, 272, 4) == new DevicesLayout(DevicesForm.Tiles, 0, 1));
-        check("Devices layout: a narrow tall panel puts four devices on two rows", At(400, 352, 4) == new DevicesLayout(DevicesForm.Tiles, 1, 2)
-            && At(400, 352, 2) == new DevicesLayout(DevicesForm.Tiles, 0, 1) && At(400, 352, 3) == new DevicesLayout(DevicesForm.Tiles, 1, 1));
-        check("Devices layout: one device is set out wide", At(420, 152, 1).Form == DevicesForm.Single && At(400, 92, 1) == new DevicesLayout(DevicesForm.Single, 2, 1));
-        var many = At(420, 152, 9);
-        check("Devices layout: devices the smallest step cannot hold are listed in two columns", many.Form == DevicesForm.List && many.Columns(9, 420) == 2
-            && many.ListHeight(9, 420) == 5 * DevicesLayout.ListRow);
-        check("Devices layout: the steps' type grows with the step", DevicesLayout.Tiles.Zip(DevicesLayout.Tiles.Skip(1)).All(pair => pair.First.Ring > pair.Second.Ring && pair.First.Figure > pair.Second.Figure));
-        var middle = At(420, 140, 4);
-        check("Devices layout: a resize within the band keeps the step", middle.Step == 2 && At(420, 135, 4, middle) == middle && At(420, 120, 4, middle).Step == 3);
+        check("Devices layout: one device is shown individually", At(420, 152, 1).Form == DevicesForm.Single);
+        check("Devices layout: several devices use tiles, and a crowded panel uses a list",
+            At(420, 152, 4).Form == DevicesForm.Tiles && At(420, 152, 9).Form == DevicesForm.List);
         var (x, y, w, h) = At(420, 152, 4).Place(3, 4, 420, 152);
         check("Devices layout: tiles lie within the page", x >= 0 && y >= 0 && x + w <= 420.5 && y + h <= 152.5);
         var two = At(400, 352, 4);

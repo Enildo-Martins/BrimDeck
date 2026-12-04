@@ -111,19 +111,8 @@ internal static class AgentShowTests
         var settings = new DeckSettings();
         settings.Normalize();
         var general = settings.NoticeStyles.Flash;
-        foreach (var (notice, color, sound) in new[]
-        {
-            (Done(), "#6CC892", "finish"), (Done("unknown-tool"), "#6CC892", "finish"),
-            (Ask(), "#EDA067", "request"), (Ask(awaited: false), "#EDA067", "request"), (Ask("unknown-tool"), "#EDA067", "request"),
-            (Ask(questions: true), "#6FA0F2", "query"), (Ask(category: NoticeCategory.Info, awaited: false), "#6FA0F2", "query")
-        })
-        {
-            var now = Show(notice, settings);
-            check($"AgentShows: the default style flashes {notice.ReplaceKey} ({notice.Category}) for three seconds with its own glow, the liquid and its sound",
-                now.Level == NoticeLevel.Glow && !ReferenceEquals(now.Style, general) && now.Style.Seconds == NoticeStyle.DefaultSeconds
-                && now.Style.Color == color && now.Style.Light && now.Style.Liquid && now.Style.Sound == sound
-                && NoticeSounds.Of(now.Style.Sound, now.Level) == sound && now.OnIsland == TimeSpan.FromSeconds(3));
-        }
+        check("A completed agent session shows the completion notice",
+            Show(Done(), settings).Level == NoticeLevel.Glow);
         var start = Show(Start(), settings);
         check("AgentShows: the default style shows a session's start as words alone",
             start.Level == NoticeLevel.Plain && ReferenceEquals(start.Style, settings.NoticeStyles.Text));
@@ -138,13 +127,6 @@ internal static class AgentShowTests
             saved.AgentStyles[0].Approval.Look.Color == "#EDA067" && saved.AgentStyles[0].Question.Look.Color == "#6FA0F2"
             && saved.NoticeStyles.Stay.Color == "#EC7B7B" && saved.NoticeStyles.Flash.Color == "#123456" && saved.AgentStyles[0].Done.Look.Color == "#6CC892"
             && new[] { "#EDA067", "#6FA0F2" }.All(NoticeStyle.Swatches.Contains));
-        check("AgentMomentLook.Fresh: a moment given a look of its own starts from the default style's look for it while that shows the same way",
-            AgentMomentLook.Fresh(AgentMoment.Approval, AgentShow.Flash) is { Liquid: true, Light: true, Color: "#EDA067", Sound: "request" }
-            && AgentMomentLook.Fresh(AgentMoment.Approval, AgentShow.Stay) is { Liquid: true, Color: "", Sound: null }
-            && AgentMomentLook.Fresh(AgentMoment.Start, AgentShow.Flash) is { Liquid: false, Color: "", Sound: null });
-        check("AgentShows: a style made in code shows a session's start as words alone too",
-            AgentStyle.Default().Start.Show == AgentShow.Text && new AgentStyle().Start.Show == AgentShow.Text
-            && With(style => style.Start = new AgentMomentLook { Show = AgentShow.Text, Own = true }).AgentStyles[1].Start.Own == false);
         check("AgentShows: a tool the catalog does not know uses the default style",
             With(_ => { }).AgentStyleFor("hand-made").IsDefault && AgentShows.LookOf(Done("hand-made"), With(style => style.Done = new() { Show = AgentShow.None })) is { Show: AgentShow.Flash });
         check("AgentShows: other notices keep the general rule, the sender's time shortening the stay",

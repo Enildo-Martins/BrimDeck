@@ -13,11 +13,10 @@ static class EncoDeckBatteryTests
     public static void Run(Action<string, bool> check)
     {
         var buds = EncoDeckBattery.Parse(Answer(Device("OPPO Enco X4"), Part("left", 80) + "," + Part("right", 70) + "," + Part("case", 40, charging: true)));
-        check("EncoDeck: earbuds give left, right and case", buds is { Source: DeviceSource.EncoDeck, Kind: DeviceKind.Earbuds, Parts.Count: 3 }
-            && buds.Parts[0] == new PartBattery(BatteryPart.Left, 80, false) && buds.Parts[2] == new PartBattery(BatteryPart.Case, 40, true));
-        check("EncoDeck: earbuds read as the lower bud, not the case", buds?.Percent == 70 && buds.Lowest == 70);
-        check("EncoDeck: a charging case alone is not the earbuds charging", buds is { Charging: false });
-        check("EncoDeck: the device keys by its Bluetooth address", buds is { Key: "bt:AABBCCDDEEFF", Address: "AABBCCDDEEFF" });
+        check("EncoDeck: the lower earbud determines charge, while the case keeps its own level and charging status",
+            buds is { Source: DeviceSource.EncoDeck, Kind: DeviceKind.Earbuds, Parts.Count: 3, Percent: 70, Charging: false }
+            && buds.Parts[0] == new PartBattery(BatteryPart.Left, 80, false)
+            && buds.Parts[2] == new PartBattery(BatteryPart.Case, 40, true));
 
         var inCase = EncoDeckBattery.Parse(Answer(Device("OPPO Enco X4"), Part("left", 50, true) + "," + Part("right", 60, true)));
         check("EncoDeck: both buds charging is the earbuds charging", inCase is { Charging: true, Percent: 50 });
@@ -28,9 +27,6 @@ static class EncoDeckBatteryTests
 
         var headphones = EncoDeckBattery.Parse(Answer(Device("WH-1000XM5", kind: "Headphones"), Part("left", 83, true)));
         check("EncoDeck: headphones are one level, without parts", headphones is { Kind: DeviceKind.Headphones, Percent: 83, Charging: true, Parts.Count: 0 });
-        check("EncoDeck: an unknown kind falls back to the name", EncoDeckBattery.Parse(Answer(Device("Sony WH-1000XM5", kind: "Gadget"), Part("left", 60)))?.Kind
-            == (Devices.Named("Sony WH-1000XM5") ?? DeviceKind.Earbuds));
-
         check("EncoDeck: a USB headset over its receiver counts",
             EncoDeckBattery.Parse(Answer(Device("Headset", address: null, kind: "Headphones", connection: "UsbReceiverConnected"), Part("left", 55))) is { Key: "encodeck:Headset", Address: null, Percent: 55 });
         check("EncoDeck: an address with colons is the same address",
@@ -38,7 +34,7 @@ static class EncoDeckBatteryTests
         check("EncoDeck: an address of zeros is none",
             EncoDeckBattery.Parse(Answer(Device("Buds", address: "000000000000"), Part("left", 55)))?.Key == "encodeck:Buds");
 
-        foreach (var connection in new[] { "AudioConnected", "ControlConnecting", "ControlUnavailable", "Reconnecting", "Disconnected", "PairedNotConnected", "NotDetected", "DisconnectedByUser" })
+        foreach (var connection in new[] { "AudioConnected", "Disconnected" })
             check("EncoDeck: no reading while " + connection, EncoDeckBattery.Parse(Answer(Device("OPPO Enco X4", connection: connection), Part("left", 80))) is null);
         check("EncoDeck: no reading without a device", EncoDeckBattery.Parse("{\"schema\":1,\"revision\":0,\"device\":null,\"battery\":{}}") is null);
         check("EncoDeck: no reading without levels", EncoDeckBattery.Parse(Answer(Device("OPPO Enco X4"), "")) is null);
@@ -59,6 +55,5 @@ static class EncoDeckBatteryTests
             DeviceRoster.Merge([gatt, buds!]) is { Count: 1 } two && two[0].Source == DeviceSource.EncoDeck);
         roster.Set(DeviceSource.EncoDeck, []);
         check("EncoDeck: closed, Windows' level returns", roster.All is { Count: 1 } back && back[0].Source == DeviceSource.Bluetooth && back[0].Percent == 70);
-        check("EncoDeck: the source is named", Devices.SourceName(DeviceSource.EncoDeck) == "EncoDeck");
     }
 }

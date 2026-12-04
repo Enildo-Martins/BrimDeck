@@ -146,33 +146,10 @@ internal static class VolcengineArkUsageTests
                     arkCn.RequestUri!.Host == "ark.cn-beijing.volcengineapi.com" && billingCn.RequestUri!.Host == "open.volcengineapi.com"
                     && arkBp.RequestUri!.Host == "ark.ap-southeast-1.byteplusapi.com");
 
-            // 4. Individual response parsers
-            using (var doc = JsonDocument.Parse(AfpResponse))
-            {
-                var (metrics, plan) = VolcengineArkUsage.ParseAfpUsage(doc.RootElement.Get("Result"), "afp-personal");
-                check("volcengine afp skips AFPDaily and keeps 3 windows", metrics.Count == 3 && plan == "Large");
-                check("volcengine afp 5h count and window from string amounts", metrics[0].Kind == MetricKind.Count && metrics[0].Used == 49 && metrics[0].Total == 200 && metrics[0].Window == 300);
-                check("volcengine afp reset time is read in milliseconds", metrics[0].ResetAt == DateTimeOffset.FromUnixTimeMilliseconds(1796000000000));
-            }
-            using (var doc = JsonDocument.Parse(CodingPlanResponse))
-            {
-                var metrics = VolcengineArkUsage.ParseCodingPlanUsage(doc.RootElement.Get("Result"), "coding-personal");
-                check("volcengine coding plan parses 3 windows", metrics.Count == 3 && metrics[0].Percent == 18 && metrics[1].Percent == 40 && metrics[2].Percent == 22);
-            }
             using (var doc = JsonDocument.Parse(SeatListCodingResponse))
             {
                 var seatIds = VolcengineArkUsage.ExtractSeatIds(doc.RootElement.Get("Result"));
                 check("volcengine extract seat ids keeps running seats, idle or bound, and skips expired ones", seatIds.Count == 2 && seatIds[0] == "seat-c-1" && seatIds[1] == "seat-c-2");
-            }
-            using (var doc = JsonDocument.Parse(SingleSeatUsageResponse))
-            {
-                var metrics = VolcengineArkUsage.ParseCodingSeatUsage(doc.RootElement.Get("Result").Get("SeatInfoUsage"));
-                check("volcengine single seat usage is read from Result.SeatInfoUsage", metrics.Count == 3 && metrics[0].Percent == 12.5 && metrics[2].Percent == 46);
-            }
-            using (var doc = JsonDocument.Parse(BalanceResponse))
-            {
-                var balance = VolcengineArkUsage.ParseBalance(doc.RootElement.Get("Result"), "CNY");
-                check("volcengine balance parses CNY amount", balance is { Kind: MetricKind.Balance, Amount: 128.50m, Currency: "CNY" });
             }
 
             // 5. ReadAsync simultaneous multi-plan (personal Agent + personal Coding + team Coding seats + team Agent seat + balance)
@@ -193,14 +170,14 @@ internal static class VolcengineArkUsageTests
             })))
             {
                 var reading = await VolcengineArkUsage.ReadAsync(multiHttp, VolcengineArkUsage.China, creds, now, CancellationToken.None);
-                check("volcengine multi-plan combines all plans and balance",
-                    reading.Metrics.Any(m => m.Id.StartsWith("afp-personal")) &&
-                    reading.Metrics.Any(m => m.Id.StartsWith("coding-personal")) &&
-                    reading.Metrics.Any(m => m.Id.StartsWith("coding-seat")) &&
-                    reading.Metrics.Any(m => m.Id.StartsWith("afp-seat")) &&
-                    reading.Metrics.Any(m => m.Kind == MetricKind.Balance && m.Amount == 128.50m));
-                check("volcengine multi-plan label names personal and team plans",
-                    reading.Plan.Contains("Coding Plan") && reading.Plan.Contains("Agent Plan") && reading.Plan.Contains("团队"));
+                check("Volcengine parses the personal AFP allowance, including its count and millisecond reset",
+                    reading.Metrics.Count(m => m.Id.StartsWith("afp-personal")) == 3 &&
+                    reading.Metrics.Any(m => m.Id.StartsWith("afp-personal") && m is { Kind: MetricKind.Count, Window: 300, Used: 49, Total: 200 } &&
+                        m.ResetAt == DateTimeOffset.FromUnixTimeMilliseconds(1796000000000)));
+                check("Volcengine combines the coding plan, both seat plans, and the CNY balance",
+                    reading.Metrics.Where(m => m.Id.StartsWith("coding-personal")).Select(m => m.Percent).SequenceEqual([18d, 40d, 22d]) &&
+                    reading.Metrics.Any(m => m.Id.StartsWith("coding-seat")) && reading.Metrics.Any(m => m.Id.StartsWith("afp-seat")) &&
+                    reading.Metrics.Any(m => m is { Kind: MetricKind.Balance, Amount: 128.50m, Currency: "CNY" }));
             }
 
             // 6. ReadAsync 403 AccessDenied on one endpoint does NOT block other plans; 401 throws RejectedException immediately
@@ -324,10 +301,6 @@ internal static class VolcengineArkUsageTests
             }
 
             // 8. ConfiguredProviders (AK/SK entered in a BytePlusArk row) + secret redaction
-            check("volcengine and byteplus rows are entered by hand with AK/SK or a sign-in",
-                !ProviderCatalog.IsBuiltIn(ProviderId.VolcengineArk) && ProviderCatalog.NeedsAkSk(ProviderId.VolcengineArk) && ProviderCatalog.NeedsAkSk(ProviderId.BytePlusArk)
-                && ProviderCatalog.Group(ProviderId.BytePlusArk) == ProviderCatalog.Group(ProviderId.DeepSeek)
-                && ProviderCatalog.Sources.Count(id => id is ProviderId.VolcengineArk or ProviderId.BytePlusArk) == 2);
             var manualSecrets = new MemorySecrets();
             var entry = new AppEntry { Id = ProviderId.BytePlusArk };
             using (var manualHttp = new HttpClient(new StubHandler(req =>

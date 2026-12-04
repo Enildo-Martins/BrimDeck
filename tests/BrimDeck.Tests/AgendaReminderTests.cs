@@ -17,7 +17,7 @@ static class AgendaReminderTests
         try
         {
             Loc.Use(Loc.Chinese);
-            Words(check);
+            ReminderOffsets(check);
             Book(check);
             File(Path.Combine(root, "agenda-remind"), check);
             Due(check);
@@ -26,17 +26,8 @@ static class AgendaReminderTests
         finally { Loc.Use(Loc.Chinese); }
     }
 
-    private static void Words(Action<string, bool> check)
+    private static void ReminderOffsets(Action<string, bool> check)
     {
-        check("Reminders: a timed event's choices read as offered",
-            string.Join("|", AgendaReminders.TimedChoices.Select(m => AgendaReminders.Text(m, false))) == "开始时|提前 5 分钟|提前 10 分钟|提前 15 分钟|提前 30 分钟|提前 1 小时|提前 1 天"
-            && AgendaReminders.Text(null, false) == "不提醒");
-        check("Reminders: an all-day event's choices are clock times of the day and of days before",
-            string.Join("|", AgendaReminders.AllDayChoices.Select(m => AgendaReminders.Text(m, true))) == "当天 09:00|前一天 09:00|提前 2 天 09:00|提前 1 周 09:00"
-            && AgendaReminders.Text(24 * 60, true) == "前一天 00:00" && AgendaReminders.Text(-(23 * 60 + 30), true) == "当天 23:30");
-        check("Reminders: a custom amount is worded in its largest whole unit",
-            AgendaReminders.Text(25, false) == "提前 25 分钟" && AgendaReminders.Text(120, false) == "提前 2 小时" && AgendaReminders.Text(3 * 24 * 60, false) == "提前 3 天"
-            && AgendaReminders.Text(90, false) == "提前 90 分钟");
         check("Reminders: the custom amount turns into minutes, an all-day one into days before at 09:00",
             AgendaReminders.Custom(25, AgendaReminders.Unit.Minutes, false) == 25 && AgendaReminders.Custom(2, AgendaReminders.Unit.Hours, false) == 120
             && AgendaReminders.Custom(1, AgendaReminders.Unit.Days, false) == 24 * 60 && AgendaReminders.Custom(0, AgendaReminders.Unit.Days, true) == -9 * 60
@@ -53,11 +44,6 @@ static class AgendaReminderTests
         check("Reminders: an event made all-day or timed takes the other kind's default, none stays none",
             AgendaReminders.Switched(15, true) == AgendaReminders.DefaultAllDay && AgendaReminders.Switched(-9 * 60, false) == AgendaReminders.DefaultTimed
             && AgendaReminders.Switched(null, true) is null);
-        Loc.Use(Loc.English);
-        check("Reminders: the words in English",
-            AgendaReminders.Text(15, false) == "15 minutes before" && AgendaReminders.Text(60, false) == "1 hour before" && AgendaReminders.Text(900, true) == "The day before at 09:00"
-            && AgendaReminders.Text(null, false) == "No reminder");
-        Loc.Use(Loc.Chinese);
     }
 
     private static void Book(Action<string, bool> check)

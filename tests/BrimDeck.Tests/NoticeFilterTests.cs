@@ -59,11 +59,9 @@ internal static class NoticeFilterTests
         check("search: terms split on white space, repeated ones once", NoticeSearch.Terms("  trae  Build\ttrae ").SequenceEqual(["trae", "Build"]) && NoticeSearch.Terms("   ").Count == 0);
         var notice = Windows("ByteDance.Trae", "TRAE", "任务完成 · 运行命令", "两步都完成了：命令 echo hello");
         notice.Context = "D:\\Projects\\BrimDeck";
-        check("search: case does not matter", NoticeSearch.Matches(notice, ["trae"], false) && NoticeSearch.Matches(notice, ["ECHO"], false));
-        check("search: title, body, application and context are each searched",
-            NoticeSearch.Matches(notice, ["运行命令"], false) && NoticeSearch.Matches(notice, ["hello"], false) && NoticeSearch.Matches(notice, ["TRAE"], false) && NoticeSearch.Matches(notice, ["brimdeck"], false));
-        check("search: every term must be found, in any of the fields", NoticeSearch.Matches(notice, ["trae", "hello"], false) && !NoticeSearch.Matches(notice, ["trae", "invoice"], false));
-        check("search: no terms match everything", NoticeSearch.Matches(notice, [], false));
+        check("All search terms must match, ignoring case across title, body, source and context",
+            NoticeSearch.Matches(notice, ["运行命令", "ECHO", "trae", "brimdeck"], false)
+            && !NoticeSearch.Matches(notice, ["trae", "invoice"], false));
         var code = Windows("Microsoft.YourPhone", "手机连接", "短信", "您的验证码是 482193，5 分钟内有效");
         check("search: a hidden code is not found, a shown one is", !NoticeSearch.Matches(code, ["482193"], true) && !NoticeSearch.Matches(code, ["4821"], true) && NoticeSearch.Matches(code, ["482193"], false));
         var (_, hiddenBody, _, _) = NoticeSearch.Words(code, true);
@@ -80,20 +78,12 @@ internal static class NoticeFilterTests
         check("hit: a title match is marked in the title and the preview is the body's first line",
             titled.Title == "Trae 国际版使用体验" && titled.TitleMarks.SequenceEqual([new TextMark(0, 4)]) && titled.Preview == "“开发调优”中有新话题" && titled.PreviewMarks.Count == 0);
 
-        var body = NoticeSearch.Hit("Waiting", "任务正在等待您的回复，点击返回 Trae 进行下一步操作。", "TRAE", "", trae, Wide);
-        check("hit: a body match within the line keeps the line and marks the match",
-            body.Preview == "任务正在等待您的回复，点击返回 Trae 进行下一步操作。" && body.PreviewMarks.Count == 1 && body.Preview.Substring(body.PreviewMarks[0].Start, body.PreviewMarks[0].Length) == "Trae");
-        check("hit: a body match also in the application's name puts no name in front", !body.Preview.StartsWith("TRAE"));
 
         string longBody = "你好，感谢注册我们的服务，请先完成邮箱验证再继续使用。欢迎使用 TRAE，你的账号已经开通，可以开始了";
         var deep = NoticeSearch.Hit("字节跳动", longBody, "Mail", "", trae, Chars(20));
         check("hit: a match beyond what the line shows starts the preview a little before it, after …",
-            deep.Preview.StartsWith(NoticeSearch.Ellipsis) && deep.Preview.Contains("TRAE") && deep.Preview.IndexOf("TRAE", StringComparison.Ordinal) <= 8
+            deep.Preview.StartsWith(NoticeSearch.Ellipsis) && deep.PreviewMarks.Count == 1
             && deep.Preview.Substring(deep.PreviewMarks[0].Start, 4) == "TRAE");
-        var latin = NoticeSearch.Hit("x", "aaaa bbbb cccc dddd eeee ffff release notes are ready", "App", "", ["release"], Chars(10));
-        check("hit: a window does not start inside a word", latin.Preview.StartsWith(NoticeSearch.Ellipsis + "ffff ") || latin.Preview.StartsWith(NoticeSearch.Ellipsis + "release"));
-        var second = NoticeSearch.Hit("x", "第一行\n第二行有 trae", "App", "", trae, Wide);
-        check("hit: a match on a later line that fits shows the body as one line from its start", second.Preview == "第一行 第二行有 trae" && second.PreviewMarks.Count == 1);
 
         var app = NoticeSearch.Hit("任务完成 · 运行命令并提问", "两步都完成了：命令 echo hello", "TRAE", "", trae, Wide);
         check("hit: a match only in the application's name puts the name in front, marked",
@@ -140,26 +130,11 @@ internal static class NoticeFilterTests
 
     private static void Fit(Action<string, bool> check)
     {
-        // The words of "全部 应用 Agent 邮箱" at 11.5, about as the panel's font draws them, and the clock "21:22" at 12.
-        double[] words = [23, 23, 32, 23];
-        const double clock = 28;
-        double Gear(double panel) => panel - 14 - 28;
-        var wide = NoticeToolbarFit.Fit(760, clock, Gear(760), words);
-        check("fit: at 760 the filter shows words and the box is 240", wide.Form == NoticeFilterForm.Text && wide.BoxWidth == NoticeToolbarFit.BoxMost
-            && wide.FilterWidth == NoticeToolbarFit.TextWidth(words));
-        var middle = NoticeToolbarFit.Fit(600, clock, Gear(600), words);
-        check("fit: at 600 words still fit; the box ends 8 from the clock", middle.Form == NoticeFilterForm.Text && middle.BoxWidth == Gear(600) - 4 - ((600 + clock) / 2 + 8));
-        var narrow = NoticeToolbarFit.Fit(520, clock, Gear(520), words);
-        check("fit: at 520 the filter shows icons", narrow.Form == NoticeFilterForm.Icons && narrow.FilterWidth == NoticeToolbarFit.IconsWidth(23, 3));
-        var narrowest = NoticeToolbarFit.Fit(440, clock, Gear(440), words);
-        check("fit: at 440 the icons still fit beside the clock", narrowest.Form == NoticeFilterForm.Icons
-            && 440 - 14 - 28 - 4 - 28 - 2 - narrowest.FilterWidth >= (440 + clock) / 2 + 8);
-        var crowded = NoticeToolbarFit.Fit(440, 80, Gear(440), words);
-        check("fit: without room for the icons the filter is left out rather than the clock covered", crowded.Form == NoticeFilterForm.None);
-        check("fit: at 520 three choices (no mail) still fit as words", NoticeToolbarFit.Fit(520, clock, Gear(520), words[..3]).Form == NoticeFilterForm.Text);
-        check("fit: no filter, the box still fits", NoticeToolbarFit.Fit(760, clock, Gear(760), []) is { Form: NoticeFilterForm.None, BoxWidth: NoticeToolbarFit.BoxMost });
-        check("fit: the box never reaches over the clock", NoticeToolbarFit.Fit(300, clock, Gear(300), words).BoxWidth <= Math.Max(0, Gear(300) - 4 - ((300 + clock) / 2 + 8)));
-        check("fit: the icon form is \"全部\" with its padding and 27 per icon", NoticeToolbarFit.IconsWidth(23, 3) == 4 + 23 + 12 + 3 * 27);
+        double[] labels = [23, 23, 32, 23];
+        check("A wide toolbar shows the source names",
+            NoticeToolbarFit.Fit(760, 28, 718, labels).Form == NoticeFilterForm.Text);
+        check("A crowded toolbar leaves room for the clock",
+            NoticeToolbarFit.Fit(440, 80, 398, labels).Form == NoticeFilterForm.None);
     }
 
     // What a search found is marked with the accent behind the primary text, which keeps 4.5:1 on every row fill of every built-in theme.

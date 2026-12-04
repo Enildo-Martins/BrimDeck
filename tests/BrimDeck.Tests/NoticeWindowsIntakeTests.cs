@@ -1,12 +1,15 @@
+using BrimDeck.Core;
 using BrimDeck.Core.Notices;
+using BrimDeck.Protocol;
 
-// Windows notices, the local pipe and the path checks (audit fix group "win").
-internal static class AuditWinTests
+// Windows list changes, icon access and local pipe admission.
+internal static class NoticeWindowsIntakeTests
 {
     internal static void Run(Action<string, bool> check)
     {
+        Probe(check);
         NoticeList(check);
-        UnknownWait(check);
+        Icons(check);
         AppIds(check);
         Intake(check);
         Paths(check);
@@ -71,20 +74,13 @@ internal static class AuditWinTests
         check("Arrivals are handed over oldest first", sorted.Arrived.Select(i => i.InstanceKey).SequenceEqual(["windows:App:9", "windows:App:8"]));
     }
 
-    // perf-6: while the newest id is unconfirmed, readings that find nothing come less often, up to the full interval.
-    private static void UnknownWait(Action<string, bool> check)
+    private static void Icons(Action<string, bool> check)
     {
-        var list = new WindowsNoticeList(TimeSpan.FromSeconds(15));
-        Read(list, 1);
-        bool startsShort = list.UnknownWait == WindowsNoticeList.FirstUnknownWait;
-        var waits = new List<double>();
-        for (int i = 0; i < 4; i++) { Read(list, 1); waits.Add(list.UnknownWait.TotalSeconds); }
-        check("Unconfirmed readings back off from 3 s to the full interval", startsShort && waits.SequenceEqual([6d, 12d, 15d, 15d]));
-        list.ExpectBaseline(WindowsNoticeBaseline.Resume);
-        check("Waking checks often again", list.UnknownWait == WindowsNoticeList.FirstUnknownWait);
-        Read(list, 1);
-        Read(list, 1, 2);
-        check("A notice arriving confirms the newest id", list.Confirmed);
+        var now = new DateTime(2026, 10, 24, 9, 0, 0, DateTimeKind.Utc);
+        // P5: reading an icon again marks it at most once a day.
+        check("An icon marked today is not marked again", !NoticeIconStore.NeedsMark(now.AddHours(-23), now) && !NoticeIconStore.NeedsMark(now, now));
+        check("An icon marked a day ago is marked", NoticeIconStore.NeedsMark(now.AddDays(-1), now) && NoticeIconStore.NeedsMark(now.AddDays(-40), now));
+        check("A mark in the future (clock set back) is renewed", NoticeIconStore.NeedsMark(now.AddDays(3), now) && !NoticeIconStore.NeedsMark(now.AddSeconds(5), now));
     }
 
     private static void AppIds(Action<string, bool> check)
@@ -126,5 +122,45 @@ internal static class AuditWinTests
         check("Linux icons that climb, reach Windows or another root are refused",
             new[] { "../x", "/a/../b", "..", "//x", "a/b", "C:/x", @"a\b", "a*", "a?b", "a|b" }.All(icon => !NoticeIntake.IsLinuxIcon(icon))
             && NoticeIntake.IconRef("../x", NoticeOrigin.Wsl, "Ubuntu") is null);
+    }
+
+    private static NoticeInput Toast(uint id) => new()
+    {
+        Origin = NoticeOrigin.Windows, AppKey = "windows:App", AppName = "App", InstanceKey = "w:" + id, Title = "t" + id, CreatedAt = T0.AddSeconds(id)
+    };
+
+    private static void Probe(Action<string, bool> check)
+    {
+        check("Notices ops: the probe looks at the next id only", WindowsNoticePace.ProbeIds(100, T0, DateTimeOffset.MinValue).SequenceEqual([101u]));
+        check("Notices ops: after a skipped id the probe looks a few ids ahead", WindowsNoticePace.ProbeIds(100, T0, T0.AddMinutes(1)).SequenceEqual([101u, 102u, 103u]));
+        check("Notices ops: the wide probe ends", WindowsNoticePace.ProbeIds(100, T0.AddMinutes(1), T0.AddMinutes(1)).SequenceEqual([101u]));
+        check("Notices ops: the probe never wraps past the largest id", WindowsNoticePace.ProbeIds(uint.MaxValue - 1, T0, T0.AddMinutes(1)).SequenceEqual([uint.MaxValue]));
+
+        var list = new WindowsNoticeList(TimeSpan.FromSeconds(15));
+        list.Compare([10u], id => Toast(id));
+        check("Notices ops: the first reading says nothing about skipped ids", !list.SkippedProbe);
+        list.Compare([10u, 11u], id => Toast(id));
+        check("Notices ops: a notice right after the newest skips nothing", !list.SkippedProbe && list.Confirmed && list.Newest == 11);
+        list.Compare([10u, 11u, 13u], id => Toast(id));
+        check("Notices ops: a notice past a taken id is seen to skip it", list.SkippedProbe && list.Newest == 13);
+        list.Compare([10u, 11u, 13u], id => Toast(id));
+        check("Notices ops: a reading with nothing new clears it", !list.SkippedProbe);
+        list.Compare([10u, 11u, 13u, 14u, 16u], id => Toast(id));
+        check("Notices ops: two notices in a row starting at the next id skip nothing", !list.SkippedProbe);
+
+        var unconfirmed = new WindowsNoticeList(TimeSpan.FromSeconds(15));
+        unconfirmed.Compare([10u], id => Toast(id));
+        unconfirmed.Compare([10u, 20u], id => Toast(id));
+        check("Notices ops: before the newest id is confirmed a gap means nothing", !unconfirmed.SkippedProbe);
+        list.ExpectBaseline(WindowsNoticeBaseline.Resume);
+        list.Compare([10u, 11u, 13u, 14u, 16u, 30u], id => Toast(id));
+        check("Notices ops: what arrived during sleep is no skipped id", !list.SkippedProbe);
+
+        check("Notices ops: a reading may start when none is out", WindowsNoticePace.MayRead([], T0));
+        check("Notices ops: a reading waits for one still out", !WindowsNoticePace.MayRead([T0.AddMinutes(-1)], T0));
+        check("Notices ops: a reading hung for minutes no longer blocks (L4)", WindowsNoticePace.MayRead([T0 - WindowsNoticePace.StuckAfter], T0));
+        check("Notices ops: hung readings never pile up", !WindowsNoticePace.MayRead([T0.AddMinutes(-25), T0.AddMinutes(-10)], T0)
+            &&!WindowsNoticePace.MayRead([T0.AddMinutes(-20), T0.AddMinutes(-1)], T0.AddMinutes(1)));
+        check("Notices ops: readings hung for half an hour no longer count", WindowsNoticePace.MayRead([T0.AddHours(-2), T0.AddHours(-1)], T0));
     }
 }

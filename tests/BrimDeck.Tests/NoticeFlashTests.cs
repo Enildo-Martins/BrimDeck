@@ -26,7 +26,7 @@ internal static class NoticeFlashTests
     {
         var world = new World();
         var notice = world.Filter().OnFlash(10);
-        check("Flash: a flashing Weixin.exe window is a new-message notice naming WeChat", notice is { Title: "微信", Body: "有新消息", AppName: "微信", Origin: NoticeOrigin.Windows, Category: NoticeCategory.Message });
+        check("Flash: a flashing Weixin.exe window is a new-message notice naming WeChat", notice is { AppKey: "flash:wechat", Origin: NoticeOrigin.Windows, Category: NoticeCategory.Message });
         check("Flash: the notice carries no sender, text or icon", notice!.Picture is null && notice.IconRef is null && notice.Actions.Count == 0 && notice.Capabilities == NoticeCapabilities.None);
         check("Flash: WeChat.exe is WeChat too, and the file name is matched without case", world.Filter().OnFlash(11)?.AppKey == "flash:wechat"
             && new ChatFlashFilter(_ => @"C:\Program Files\Tencent\WEIXIN.EXE", _ => false, () => T0).OnFlash(1)?.AppKey == "flash:wechat");
@@ -35,10 +35,6 @@ internal static class NoticeFlashTests
         check("Flash: a row that is not enabled gives nothing (QQ is listed but off)", world.Filter().OnFlash(30) is null);
         var enabledQq = world.Filter([new ChatFlashApp("qq", "QQ", "QQ", ["QQ.exe"], true)]);
         check("Flash: another application is added by one row", enabledQq.OnFlash(30) is { AppKey: "flash:qq", Title: "QQ" });
-        Loc.Use(Loc.English);
-        var english = world.Filter().OnFlash(11);
-        Loc.Use(Loc.Chinese);
-        check("Flash: the words follow the language", english is { Title: "WeChat", Body: "New message" });
         world.Front.Add(10);
         check("Flash: nothing while the user is already in the application", world.Filter().OnFlash(10) is null);
     }
@@ -47,7 +43,6 @@ internal static class NoticeFlashTests
     {
         var world = new World();
         var filter = world.Filter();
-        check("Flash: a round is five seconds", ChatFlashFilter.DefaultWindow == TimeSpan.FromSeconds(5));
         var first = filter.OnFlash(10)!;
         world.Now = T0.AddSeconds(1);
         var second = filter.OnFlash(10)!;

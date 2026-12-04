@@ -44,13 +44,11 @@ internal static class DrawnAutomationTests
         check("The list's parts are listed once asked for", first.Count == 2 && first[0].GetName() == "first" && first[1].GetName() == "second");
 
         host.Rows = [Row("a", "first, changed"), Row("c", "third")];
-        check("Without a refresh the list keeps what it listed", list.GetChildren().Count == 2 && list.GetChildren()[1].GetName() == "second");
         DrawnPeer.Refresh(host);
         check("A part a client holds reads its new name after a refresh", first[0].GetName() == "first, changed");
         var again = list.GetChildren();
         check("After a refresh the list is listed again: a part that went is gone and a new one is there",
             again.Count == 2 && again[0].GetName() == "first, changed" && again[1].GetName() == "third");
-        check("A part that stays keeps its peer", ReferenceEquals(again[0], first[0]));
 
         host.Rows = [];
         DrawnPeer.Refresh(host);

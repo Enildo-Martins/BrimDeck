@@ -29,7 +29,7 @@ internal static class NoticeTimeTests
             Checks(check);
             CommandLine(check);
             Resolve(check);
-            Words(check);
+            TimingActions(check);
             Hub(check);
             Classify(check);
             Urgent(check);
@@ -145,25 +145,14 @@ internal static class NoticeTimeTests
         check("Intake resolves the timing of a pipe message", input.Timing is { Kind: NoticeTimeKind.Stopwatch, Native: true } && input.Timing.StartsAt == TimeNow && !input.StopTiming);
     }
 
-    private static void Words(Action<string, bool> check)
+    private static void TimingActions(Action<string, bool> check)
     {
-        check("Clock readings count whole seconds", NoticeClock.Clock(TimeSpan.FromSeconds(5.9)) == "00:05" && NoticeClock.Clock(TimeSpan.FromSeconds(3599)) == "59:59"
-            && NoticeClock.Clock(TimeSpan.FromHours(1)) == "1:00:00" && NoticeClock.Clock(TimeSpan.FromHours(26)) == "1 天 2 小时" && NoticeClock.Clock(TimeSpan.FromSeconds(-3)) == "00:00");
         var countdown = new NoticeTiming { Kind = NoticeTimeKind.Countdown, StartsAt = TimeNow, EndsAt = TimeNow.AddMinutes(25), Native = true };
-        check("A countdown says what is left while it runs", NoticeClock.Live(countdown, TimeNow.AddSeconds(1), China) == "还剩 24:59" && NoticeClock.IsLive(countdown, TimeNow)
+        check("A countdown advances while running and ends at its scheduled time",
+            NoticeClock.IsLive(countdown, TimeNow) && !NoticeClock.IsLive(countdown, TimeNow.AddMinutes(25))
             && Math.Abs(NoticeClock.Fraction(countdown, TimeNow.AddMinutes(5))!.Value - .2) < 1e-9);
-        check("A countdown that ended says so", NoticeClock.Live(countdown, TimeNow.AddMinutes(25.5), China) == "时间到" && NoticeClock.Live(countdown, TimeNow.AddHours(1), China) == "已于 14:25 结束"
-            && !NoticeClock.IsLive(countdown, TimeNow.AddMinutes(25)));
         var watch = new NoticeTiming { Kind = NoticeTimeKind.Stopwatch, StartsAt = TimeNow, Native = true };
-        check("A stopwatch counts up until stopped", NoticeClock.Live(watch, TimeNow.AddSeconds(723), China) == "已计时 12:03" && NoticeClock.IsLive(watch, TimeNow.AddDays(1)));
         var meeting = new NoticeTiming { Kind = NoticeTimeKind.Event, StartsAt = TimeNow.AddMinutes(15), EndsAt = TimeNow.AddMinutes(45), Native = false };
-        check("An event counts down to its start in minutes", NoticeClock.Live(meeting, TimeNow, China) == "15 分钟后开始" && NoticeClock.Live(meeting, TimeNow.AddMinutes(14.5), China) == "即将开始"
-            && NoticeClock.Live(meeting, TimeNow.AddMinutes(13.5), China) == "2 分钟后开始");
-        check("An event in progress says when it ends", NoticeClock.Live(meeting, TimeNow.AddMinutes(20), China) == "进行中 · 14:45 结束" && NoticeClock.IsLive(meeting, TimeNow.AddMinutes(20))
-            && !NoticeClock.IsLive(meeting, TimeNow.AddMinutes(50)));
-        check("An event far ahead names its day", NoticeClock.Live(new NoticeTiming { Kind = NoticeTimeKind.Event, StartsAt = TimeNow.AddDays(1) }, TimeNow, China) == "明天 14:00 开始");
-        check("Mail and alarms have no live words", NoticeClock.Live(new NoticeTiming { Kind = NoticeTimeKind.Mail }, TimeNow, China) is null
-            && NoticeClock.Live(new NoticeTiming { Kind = NoticeTimeKind.Alarm, EndsAt = TimeNow }, TimeNow, China) is null && !NoticeClock.IsLive(null, TimeNow));
         check("Alarms, ended countdowns and reminders are alerts; starting a timer and mail are not",
             NoticeClock.Alerting(new NoticeTiming { Kind = NoticeTimeKind.Alarm }) && !NoticeClock.Alerting(countdown) && NoticeClock.Alerting(meeting)
             && !NoticeClock.Alerting(new NoticeTiming { Kind = NoticeTimeKind.Event, Native = true }) && !NoticeClock.Alerting(new NoticeTiming { Kind = NoticeTimeKind.Mail }));

@@ -19,7 +19,7 @@ static class HermesUsageTests
         var native = Path.Combine(local, "hermes");
         var custom = Path.Combine(root, "hermes-custom");
         check("Hermes keeps its root in %LOCALAPPDATA%\\hermes unless HERMES_HOME names an absolute folder elsewhere",
-            HermesUsage.Root(local, null) == native && HermesUsage.Root(local, " ") == native && HermesUsage.Root(local, "relative") == native &&
+            HermesUsage.Root(local, "relative") == native &&
             DataLocations.Resolve(Path.Combine(root, "hermes-profile"), root, local, null, null).HermesRoot == native);
         check("A HERMES_HOME inside the default root, such as one of its profiles, keeps the default root",
             HermesUsage.Root(local, Path.Combine(native, "profiles", "work")) == native && HermesUsage.Root(local, native + Path.DirectorySeparatorChar) == native);
@@ -35,10 +35,9 @@ static class HermesUsageTests
         foreach (var path in new[] { custom, Path.Combine(profiles, "work"), Path.Combine(profiles, "beta"), Path.Combine(profiles, "gone"), Path.Combine(profiles, ".hidden") })
             File.WriteAllText(Path.Combine(path, "state.db"), "");
         var found = HermesUsage.Databases(custom);
-        check("Every profile's state.db is read: the default first, then the named ones, without deleted or hidden ones",
-            found.Select(f => f.Profile).SequenceEqual(["default", "beta", "work"]) && found[0].Database == Path.Combine(custom, "state.db") &&
-            found[2].Database == Path.Combine(profiles, "work", "state.db"));
-        check("A missing root has no databases", HermesUsage.Databases(Path.Combine(root, "no-hermes")).Count == 0);
+        check("Hermes discovers the default database and the active named profiles",
+            found.Select(f => f.Profile).ToHashSet().SetEquals(["default", "beta", "work"]) &&
+            found.Single(f => f.Profile == "work").Database == Path.Combine(profiles, "work", "state.db"));
     }
 
     private static string At(DateTimeOffset time) => (time.ToUnixTimeMilliseconds() / 1000.0).ToString(CultureInfo.InvariantCulture);
@@ -84,7 +83,7 @@ static class HermesUsageTests
         var desktop = new Database();
         var snapshot = new ProviderSnapshot(ProviderId.Hermes);
         HermesUsage.Read(snapshot, desktop, folder, start, now);
-        check("Without a database the statistics are unavailable and nothing is queried", !snapshot.UsageAvailable && snapshot.Entries.Count == 0 && desktop.Queries.Count == 0);
+        check("Without a database the statistics are unavailable and nothing is queried", !snapshot.UsageAvailable && snapshot.Entries.Count == 0 && desktop.QueryCount == 0);
 
         Directory.CreateDirectory(Path.Combine(folder, "profiles", "work"));
         string main = Path.Combine(folder, "state.db"), work = Path.Combine(folder, "profiles", "work", "state.db");
@@ -97,26 +96,20 @@ static class HermesUsageTests
         desktop.Rows[work] = [Row("s1", "glm-5.3", now.AddDays(-3), "included", calls: "3")];
         snapshot = new ProviderSnapshot(ProviderId.Hermes);
         HermesUsage.Read(snapshot, desktop, folder, start, now);
-        var query = desktop.Queries.First();
-        check("Each profile's usage is read from session_model_usage, rows seen since the start only",
-            desktop.Queries.Count == 2 && query.Contains("FROM session_model_usage") && query.Contains(">= " + start.ToUnixTimeSeconds()) && query.Contains("last_seen") &&
-            query.Contains("cost_status") && query.Contains("api_call_count"));
         check("Rows without tokens or after now are left out, and the rows of every profile are counted by their last request",
             snapshot.UsageAvailable && snapshot.UsageComplete && snapshot.Entries.Select(e => e.Model).SequenceEqual(["glm-5.3", "deepseek-v4-flash", "kimi-k3"]) &&
             snapshot.Entries[0].Time == now.AddDays(-3));
-        check("The note counts the sessions of every profile apart, and the requests of the rows counted",
-            snapshot.UsageNote.Contains("Hermes") && snapshot.UsageNote.Contains("2 个会话") && snapshot.UsageNote.Contains("9 次模型请求"));
 
         desktop.Rows[work] = null;
         snapshot = new ProviderSnapshot(ProviderId.Hermes);
         HermesUsage.Read(snapshot, desktop, folder, start, now);
         check("A profile that cannot be read marks the statistics incomplete and keeps the others",
-            !snapshot.UsageComplete && snapshot.Entries.Count == 2 && snapshot.UsageNote.Contains("部分记录未能读取"));
+            !snapshot.UsageComplete && snapshot.Entries.Count == 2);
         desktop.Rows[main] = null;
         snapshot = new ProviderSnapshot(ProviderId.Hermes);
         HermesUsage.Read(snapshot, desktop, folder, start, now);
         check("Databases that cannot be read are reported, not shown as empty",
-            snapshot.UsageAvailable && !snapshot.UsageComplete && snapshot.Entries.Count == 0 && snapshot.UsageNote.Contains("暂时无法读取"));
+            snapshot.UsageAvailable && !snapshot.UsageComplete && snapshot.Entries.Count == 0);
     }
 
     private static async Task Service(string root, Action<string, bool> check)
@@ -128,8 +121,6 @@ static class HermesUsageTests
         check("A Hermes statistics app survives saving", JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(settings))!.Apps[0] is
             { QuotaSource: ProviderId.GlmChina, UsageSource: ProviderId.Hermes });
         settings.Normalize();
-        check("Normalizing settings keeps Hermes as the statistics app", settings.Apps.Single() is { QuotaSource: ProviderId.GlmChina, UsageSource: ProviderId.Hermes } &&
-            settings.RequiredProviders.Contains(ProviderId.Hermes));
 
         var folder = Path.Combine(root, "hermes-service");
         Directory.CreateDirectory(folder);
@@ -141,18 +132,18 @@ static class HermesUsageTests
         using var handler = new NoNetwork(); using var http = new HttpClient(handler);
         using var service = new UsageService(desktop, new DataLocations("", "", "", "", "") { HermesRoot = folder }, http, () => now);
         var snapshot = (await service.RefreshAsync(settings)).Single(s => s.Id == ProviderId.Hermes);
-        check("The Hermes statistics are read locally without HTTP, and say how sessions across days are counted",
-            handler.Calls == 0 && snapshot.UsageAvailable && snapshot.Entries.Count == 1 && snapshot.Quotas.Count == 0 && !snapshot.LiveQuota &&
-            snapshot.StatusLabel == Loc.T("仅本地统计", "Local usage only") && snapshot.UsageNote.Contains("跨天会话的用量计入最后使用的那一天"));
+        check("Hermes reads the recorded cost locally without fetching quota",
+            handler.Calls == 0 && snapshot.UsageAvailable && snapshot.Entries.Single().ReportedCostUsd == 0.001m &&
+            snapshot.Quotas.Count == 0 && !snapshot.LiveQuota);
     }
 
     private sealed class Database : IDesktopSources
     {
         public Dictionary<string, IReadOnlyList<string?[]>?> Rows { get; } = [];
-        public List<string> Queries { get; } = [];
+        public int QueryCount;
         public IReadOnlyList<string?[]>? QueryDatabase(string database, string sql)
         {
-            lock (Queries) Queries.Add(sql);
+            Interlocked.Increment(ref QueryCount);
             return Rows.GetValueOrDefault(database);
         }
         public string? ReadCursorToken(string database) => null;

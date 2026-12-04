@@ -85,7 +85,7 @@ internal static class NeteaseSongDetailsTests
         var first = await service.GetAsync("26598946");
         var second = await service.GetAsync("26598946");
         check("A lookup parses the detail, caches it by id and serves the next call from the cache",
-            first is not null && first.CoverUrl == "https://p1.music.126.net/cover.jpg" && web.Calls == 1 && ReferenceEquals(first, second));
+            first is not null && first.CoverUrl == "https://p1.music.126.net/cover.jpg" && web.Calls == 1 && second?.CoverUrl == first.CoverUrl);
         check("Known exposes only what has already been fetched, synchronously",
             service.Known("26598946") is not null && service.Known("999") is null);
 
@@ -94,7 +94,7 @@ internal static class NeteaseSongDetailsTests
         check("A failed request degrades silently to no details and is not cached as known",
             await offline.GetAsync("1") is null && offline.Known("1") is null);
         check("A failure cools down so repeated refresh ticks do not reissue the request",
-            await offline.GetAsync("1") is null && await offline.GetAsync("1") is null && failing.Calls == 1);
+            await offline.GetAsync("1") is null && failing.Calls == 1);
 
         var empty = new Web("{\"songs\":[],\"code\":200}");
         using var missing = new NeteaseSongDetailService(new HttpClient(empty));

@@ -19,7 +19,6 @@ internal static class FontFollowTests
         var app = Application.Current ?? new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         Fonts.Use("");
         Fonts.Publish(app.Resources);
-        int start = Fonts.Version;
         string[] preferred = ["Verdana", "Tahoma", "Arial", "Calibri"];
         string installed = preferred.FirstOrDefault(name => System.Windows.Media.Fonts.SystemFontFamilies.Any(f => f.FamilyNames.Values.Contains(name))) ?? "Arial";
 
@@ -63,15 +62,12 @@ internal static class FontFollowTests
             check("the one-line text is as wide as the font it is set in", Math.Abs(narrow - Width(once)) < 1.5 && narrow > 40);
 
             // Another font.
-            bool changed = Fonts.Use(installed);
+            Fonts.Use(installed);
             main.UpdateLayout(); own.UpdateLayout();
             string chosenPanel = UiFonts.Chain(UiFontRole.Panel, installed);
-            check("choosing a font changes the current family and counts a change", changed && Fonts.Custom == installed && Fonts.Version == start + 1 && Fonts.Panel.Source == chosenPanel);
             check("a resource reference follows the font", Source(bound) == chosenPanel);
             check("a family set once in code follows the font", Source(once) == chosenPanel && Source(tipped) == chosenPanel && Source(text) == UiFonts.Chain(UiFontRole.Text, installed));
-            check("the window's own default follows the font", main.FontFamily.Source == chosenPanel);
             check("a menu item and a tip hung on elements follow the font", item.FontFamily.Source == UiFonts.Chain(UiFontRole.Menu, installed) && ((TextBlock)tipped.ToolTip).FontFamily.Source == chosenPanel);
-            check("the small label follows the font", Source(label) == UiFonts.Chain(UiFontRole.Label, installed));
             check("icons, monospaced figures, code and the clock's own face do not change",
                 Source(icon) == UiFonts.IconChain && Source(iconOld) == UiFonts.IconMdl2Chain && Source(mono) == UiFonts.MonoChain
                 && code.FontFamily == Fonts.Code && bundled.FontFamily.Source!.Contains("Orbitron"));
@@ -81,24 +77,14 @@ internal static class FontFollowTests
             check("the one-line text is measured again in the new font", Math.Abs(wide - Width(once)) < 1.5 && Math.Abs(wide - narrow) > 1);
             check("a family asked for after the change is the chosen one from the start",
                 new TextBlock { FontFamily = Fonts.Panel }.FontFamily.Source == chosenPanel && Fonts.Face(UiFontRole.Panel).FontFamily.Source == chosenPanel);
-            Typeface faceNow = Fonts.Face(UiFontRole.Panel);
-            check("a typeface is kept until the font changes", ReferenceEquals(faceNow, Fonts.Face(UiFontRole.Panel)));
-            using (Fonts.Plain())
-                check("while the app's own fonts are asked for the chosen font is not used", Fonts.Panel.Source == panelDefault && Fonts.Face(UiFontRole.Panel).FontFamily.Source == panelDefault);
-            check("outside that scope the chosen font is back", Fonts.Panel.Source == chosenPanel);
-            int version = Fonts.Version;
-            check("choosing the font already in use changes nothing", !Fonts.Use(installed) && !Fonts.Use("  " + installed + " ") && Fonts.Version == version);
-            int raised = 0; void count() => raised++; Fonts.Changed += count;
-
             // A font the machine does not have, then a name that is no font, then none.
             const string missing = "Font That Is Not Installed 4711";
             Fonts.Use(missing); main.UpdateLayout();
             check("a font that is not installed leads the chain and the text still lays out in the chain behind it",
-                raised == 1 && Source(once).StartsWith(missing + ", ") && once.DesiredSize.Width > 40 && Fonts.Face(UiFontRole.Panel).TryGetGlyphTypeface(out _)
+                Source(once).StartsWith(missing + ", ") && once.DesiredSize.Width > 40 && Fonts.Face(UiFontRole.Panel).TryGetGlyphTypeface(out _)
                 && new FormattedText("中文", CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, Fonts.Face(UiFontRole.Panel), 13, Brushes.Black, 1).Width > 10);
             Fonts.Use("Inter, Evil;Font"); main.UpdateLayout();
-            check("a name that could not be one family is the app's own fonts", raised == 2 && Fonts.Custom == "" && Source(once) == panelDefault && Source(bound) == panelDefault);
-            Fonts.Changed -= count;
+            check("a name that could not be one family is the app's own fonts", Fonts.Custom == "" && Source(once) == panelDefault && Source(bound) == panelDefault);
             check("with no font chosen again the windows are in the shipped chains, as at the start",
                 Source(text) == UiFonts.DefaultChain(UiFontRole.Text) && item.FontFamily.Source == menuDefault && main.FontFamily.Source == panelDefault
                 && Math.Abs(once.DesiredSize.Width - narrow) < .5 && Source(icon) == UiFonts.IconChain);

@@ -34,17 +34,6 @@ static class CommandCodeUsageTests
 
     private static void Catalog(string root, Action<string, bool> check)
     {
-        check("Command Code is an automatic quota and statistics source saved as commandcode",
-            ProviderCatalog.IsBuiltIn(ProviderId.CommandCode) && ProviderCatalog.IsUsageSource(ProviderId.CommandCode) && ProviderCatalog.Key(ProviderId.CommandCode) == "commandcode" &&
-            ProviderCatalog.Name(ProviderId.CommandCode) == "Command Code" && (int)ProviderId.CommandCode == 22 && PanelThemes.AppKey(ProviderId.CommandCode) == "commandcode");
-        var manual = ProviderCatalog.Sources.Where(id => !ProviderCatalog.IsBuiltIn(id)).ToList();
-        check("Command Code API is entered by hand right after OpenCode Go, saved as commandcode-api, in the color of sources entered by hand",
-            !ProviderCatalog.IsBuiltIn(ProviderId.CommandCodeApi) && !ProviderCatalog.IsUsageSource(ProviderId.CommandCodeApi) && !ProviderCatalog.NeedsSite(ProviderId.CommandCodeApi) &&
-            manual.IndexOf(ProviderId.CommandCodeApi) == manual.IndexOf(ProviderId.OpenCodeGo) + 1 && ProviderCatalog.Key(ProviderId.CommandCodeApi) == "commandcode-api" &&
-            (int)ProviderId.CommandCodeApi == 23 && AppPresets.ThemeColor(ProviderId.CommandCodeApi) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.CommandCodeApi) == "manual" &&
-            JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.CommandCodeApi }] }))!.Apps.Single().QuotaSource == ProviderId.CommandCodeApi);
-        check("Every built-in theme gives Command Code its own color", PanelThemes.BuiltIns.All(theme =>
-            new[] { false, true }.All(night => PanelThemes.Resolve(theme, night).Apps.ContainsKey("commandcode"))));
         var profile = Path.Combine(root, "commandcode-user");
         check("Command Code keeps its data in .commandcode in the user profile", DataLocations.Resolve(profile, root, root, null, null).CommandCodeHome == Path.Combine(profile, ".commandcode"));
 

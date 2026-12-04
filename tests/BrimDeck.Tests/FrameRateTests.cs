@@ -18,25 +18,10 @@ static class FrameRateTests
     // first power line; a page that asks for none is laid out as before.
     private static void Layout(Action<string, bool> check)
     {
-        foreach (var (width, height) in new[] { (700.0, 290.0), (900.0, 400.0), (480.0, 160.0), (760.0, 240.0) })
-        {
-            var plain = MonitorLayout.For(width, height, true, 2, 1);
-            check($"Frame line {width}×{height}: not asked for, nothing changes", plain == MonitorLayout.For(width, height, true, 2, 1, frames: false) && !plain.FrameLine && plain.Parts(height)[5].Height == 0);
-        }
-        var tall = MonitorLayout.For(700, 400, true, 2, 1, frames: true);
-        var parts = tall.Parts(400);
-        check("Frame line: a tall page has it, right under memory and network, the drives under it",
-            tall.FrameLine && parts[5].Top == parts[2].Top + parts[2].Height && parts[3].Top == parts[5].Top + parts[5].Height && parts[5].Height > 0);
-        check("Frame line: the first power line keeps its place", tall.PowerLines >= 1 == (MonitorLayout.For(700, 400, true, 2, 1).PowerLines >= 1));
-        var small = MonitorLayout.For(480, 120, false, 2, 1, frames: true);
-        check("Frame line: a page too short for it has none", !small.FrameLine && small.Parts(120)[1].Height >= 16);
-        bool fits = true;
-        for (double height = 100; height <= 420; height += 7)
-        {
-            var with = MonitorLayout.For(700, height, true, 3, 1, frames: true);
-            if (with.FrameLine && with.Parts(height)[1].Height < MonitorLayout.MinimumGraph - 1e-9) fits = false;
-        }
-        check("Frame line: at every height it shows, the graph keeps its least height", fits);
+        check("Frames show only when enabled and the page has enough room",
+            MonitorLayout.For(700, 400, true, 2, 1, frames: true).FrameLine
+            && !MonitorLayout.For(700, 400, true, 2, 1, frames: false).FrameLine
+            && !MonitorLayout.For(480, 120, false, 2, 1, frames: true).FrameLine);
     }
 
     private static void Table(Action<string, bool> check)

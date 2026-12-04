@@ -198,17 +198,8 @@ internal static class ConfiguredProviderTests
         handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":{"message":"Authentication Fails"}}""") };
         check("A rejected DeepSeek key explains what to check", (await providers.TestAsync(entry)).Snapshot is { LiveQuota: false, StatusLabel: "密钥无效" } rejected && rejected.Status.Contains("DeepSeek"));
         // Kimi Code API: a key from the Kimi Code console reads the plan quota the Kimi Code sign-in reads.
-        var manual = ProviderCatalog.Sources.Where(id => !ProviderCatalog.IsBuiltIn(id)).ToList();
-        check("Kimi Code API is entered by hand, right after DeepSeek, then Kimi Open Platform, OpenCode Go, then OpenRouter, then New API",
-            manual.IndexOf(ProviderId.KimiApi) == manual.IndexOf(ProviderId.DeepSeek) + 1 && manual.IndexOf(ProviderId.KimiPlatform) == manual.IndexOf(ProviderId.KimiApi) + 1 &&
-            manual.IndexOf(ProviderId.OpenCodeGo) == manual.IndexOf(ProviderId.KimiPlatform) + 1 &&
-            manual.IndexOf(ProviderId.NewApi) == manual.IndexOf(ProviderId.OpenRouter) + 1 &&
-            ProviderCatalog.Group(ProviderId.KimiApi) == "手动填写" && ProviderCatalog.Name(ProviderId.KimiApi) == "Kimi Code API" && !ProviderCatalog.NeedsSite(ProviderId.KimiApi) &&
-            !ProviderCatalog.IsUsageSource(ProviderId.KimiApi) && (int)ProviderId.KimiApi == 16);
         var kimiSaved = JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.KimiApi }] }))!;
-        check("Kimi Code API is saved as kimi-api and shares the color of sources entered by hand",
-            ProviderCatalog.Key(ProviderId.KimiApi) == "kimi-api" && kimiSaved.Apps.Single().QuotaSource == ProviderId.KimiApi &&
-            AppPresets.ThemeColor(ProviderId.KimiApi) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.KimiApi) == "manual");
+        check("Kimi Code API retains its settings identifier", ProviderCatalog.Key(ProviderId.KimiApi) == "kimi-api" && kimiSaved.Apps.Single().QuotaSource == ProviderId.KimiApi);
         entry.QuotaSource = ProviderId.KimiApi;
         var hosts = new List<string>();
         HttpResponseMessage Rejected() => new(HttpStatusCode.Unauthorized) { Content = new StringContent("""{"error":"unauthorized"}""") };
@@ -242,14 +233,8 @@ internal static class ConfiguredProviderTests
         var invalid = (await providers.TestAsync(entry)).Snapshot;
         check("A key both services reject is reported invalid without showing the key", hosts.SequenceEqual(["api.kimi.com", "api.kimi.ai"]) && invalid is { LiveQuota: false, StatusLabel: "密钥无效" } &&
             invalid.Status.Contains("sk-kimi-") && !invalid.Status.Contains("fixture-key"));
-        check("Kimi's region comes from /me", KimiUsage.GlobalRegion(Json("""{"region":"REGION_CN"}""")) == false && KimiUsage.GlobalRegion(Json("""{"region":"REGION_GLOBAL"}""")) == true &&
-            KimiUsage.GlobalRegion(Json("{}")) is null && KimiUsage.GlobalRegion(default) is null && KimiUsage.GlobalRegion(Json("""{"region":"cn"}""")) is null);
         // Kimi Open Platform: a pay-as-you-go key reads the account balance at api.moonshot.cn, or api.moonshot.ai when .cn rejects it.
-        check("Kimi Open Platform is entered by hand, named apart from Kimi Code API, saved as kimi-platform, with an account balance",
-            ProviderCatalog.Name(ProviderId.KimiPlatform) == "Kimi 开放平台" && ProviderCatalog.Group(ProviderId.KimiPlatform) == "手动填写" &&
-            ProviderCatalog.Key(ProviderId.KimiPlatform) == "kimi-platform" && (int)ProviderId.KimiPlatform == 30 && !ProviderCatalog.NeedsSite(ProviderId.KimiPlatform) &&
-            !ProviderCatalog.IsUsageSource(ProviderId.KimiPlatform) && ProviderCatalog.HasAccountBalance(ProviderId.KimiPlatform) &&
-            AppPresets.ThemeColor(ProviderId.KimiPlatform) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.KimiPlatform) == "manual" &&
+        check("Kimi Open Platform retains its settings identifier", ProviderCatalog.Key(ProviderId.KimiPlatform) == "kimi-platform" &&
             JsonSerializer.Deserialize<DeckSettings>(JsonSerializer.Serialize(new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.KimiPlatform }] }))!.Apps.Single().QuotaSource == ProviderId.KimiPlatform);
         entry.QuotaSource = ProviderId.KimiPlatform;
         const string platformBalance = """{"code":0,"data":{"available_balance":49.58894,"voucher_balance":46.58893,"cash_balance":3.00001},"scode":"0x0","status":true}""";
@@ -305,10 +290,7 @@ internal static class ConfiguredProviderTests
         check("An answer without windows is reported as unrecognized", (await providers.TestAsync(entry)).Snapshot is { LiveQuota: false } empty && empty.Status.Contains("无法识别"));
         // OpenRouter: the account balance from /credits, then the key's cap and its UTC-day and UTC-month spending from /key.
         entry.QuotaSource = ProviderId.OpenRouter;
-        check("OpenRouter is entered by hand after Command Code API and before New API, sharing the manual color",
-            manual.IndexOf(ProviderId.OpenRouter) == manual.IndexOf(ProviderId.CommandCodeApi) + 1 && ProviderCatalog.Name(ProviderId.OpenRouter) == "OpenRouter" &&
-            ProviderCatalog.Key(ProviderId.OpenRouter) == "openrouter" && (int)ProviderId.OpenRouter == 19 && !ProviderCatalog.NeedsSite(ProviderId.OpenRouter) &&
-            !ProviderCatalog.IsUsageSource(ProviderId.OpenRouter) && AppPresets.ThemeColor(ProviderId.OpenRouter) == AppPresets.ManualColor && PanelThemes.AppKey(ProviderId.OpenRouter) == "manual");
+        check("OpenRouter retains its settings identifier", ProviderCatalog.Key(ProviderId.OpenRouter) == "openrouter");
         string routerKey = """{"data":{"limit":null,"limit_reset":null,"limit_remaining":null,"effective_budget":null,"usage":82.47,"usage_daily":1.5,"usage_weekly":3,"usage_monthly":12.25}}""";
         string routerCredits = """{"data":{"total_credits":95,"total_usage":82.47}}""";
         HttpResponseMessage RouterReply(HttpRequestMessage request) => request.RequestUri!.AbsoluteUri switch

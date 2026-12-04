@@ -10,9 +10,31 @@ static class PlaceSearchTests
 
     public static async Task Run(Action<string, bool> check)
     {
+        CityNames(check);
         Results(check);
         await Requests(check);
         Located(check);
+    }
+
+    private static void CityNames(Action<string, bool> check)
+    {
+        check("Compose keeps every level as returned and skips empty ones",
+            City.Compose("天津", "天津市", "中国") == "天津 · 天津市 · 中国"
+            && City.Compose("杭州", "", "浙江省", "中国") == "杭州 · 浙江省 · 中国");
+        check("Brief shows only the first two levels for the limited island",
+            new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Brief == "洪山 · 武汉"
+            && City.BriefOf("杭州 · 浙江省 · 中国") == "杭州 · 浙江省");
+        check("Geo parts peel the country and expose city plus province for weather APIs",
+            City.GeoPartsOf("洪山 · 武汉 · 湖北省 · 中国") == ("武汉", "湖北省")
+            && City.GeoPartsOf("杭州 · 浙江省 · 中国") == ("杭州", "浙江省")
+            && City.GeoPartsOf("伦敦 · 安大略 · 加拿大") == ("伦敦", "安大略"));
+        // 首尔坐标落在旧的经纬度外包框里，国家码不是 CN，不能加密；港澳台由时区排除。
+        City Seoul(string country) => new("首尔 · 首尔 · 韩国", 37.56, 126.97) { CountryCode = country, TimeZoneId = "Asia/Seoul" };
+        check("GCJ conversion follows the country, not a latitude-longitude box",
+            !Geo.InMainland(Seoul("KR")) && Geo.ToGcj02(Seoul("KR")) == (37.56, 126.97)
+            && Geo.InMainland(new City("北京 · 北京市 · 中国", 39.90, 116.41) { CountryCode = "CN", TimeZoneId = "Asia/Shanghai" })
+            && !Geo.InMainland(new City("香港 · 香港 · 中国", 22.30, 114.17) { TimeZoneId = "Asia/Hong_Kong", CountryCode = "CN" })
+            && !Geo.InMainland(new City("台北 · 台湾 · 中国", 25.03, 121.56) { TimeZoneId = "Asia/Taipei" }));
     }
 
     private static void Results(Action<string, bool> check)

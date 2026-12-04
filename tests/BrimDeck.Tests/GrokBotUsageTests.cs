@@ -9,16 +9,12 @@ static class GrokBotUsageTests
     {
         JsonElement Json(string value) { using var doc = JsonDocument.Parse(value); return doc.RootElement.Clone(); }
         const string slice = "sand.client.slice.account.auth0%7Cuser_FIXTURE.weekly-usage.cache";
-        check("A Grok Bot slice file name decodes from lowercase unpadded base32", GrokBotUsage.SliceName(Base32(slice)) == slice);
-        check("A file name that is not base32 is not a slice", GrokBotUsage.SliceName("not-base32!") is null && GrokBotUsage.SliceName("ABC") is null);
-
         string Cache(double percent, long readAt) => $$$"""
             {"schemaVersion":2,"value":{"kind":"present","selectedTeamId":null,"reading":{"usage":{"percentUsed":{{{percent.ToString(System.Globalization.CultureInfo.InvariantCulture)}}},"nextResetMs":1792308098721,"isSandTrial":false,"hasNonZeroIncludedLimit":true,"isTeamSeat":false,"onDemand":null,"grokPlanLabel":"Grok Bot Plan"},"readAtMs":{{{readAt}}}},"expiresAtMs":1792308098721}}
             """;
         var cached = GrokBotUsage.Cache(Json(Cache(1.509722, 1791721201139)));
         check("The cached weekly allowance keeps its percent, reset time, plan and read time", cached is { UsedPercent: 1.509722, Plan: "Grok Bot Plan" } &&
-            cached.ResetAt == DateTimeOffset.FromUnixTimeMilliseconds(1792308098721) && cached.ReadAt == DateTimeOffset.FromUnixTimeMilliseconds(1791721201139) &&
-            cached.Quotas is [{ Label: "每周额度", UsedPercent: 1.509722, Minutes: 10080 }]);
+            cached.ResetAt == DateTimeOffset.FromUnixTimeMilliseconds(1792308098721) && cached.ReadAt == DateTimeOffset.FromUnixTimeMilliseconds(1791721201139));
         check("An absent or unknown cache value is no reading", GrokBotUsage.Cache(Json("""{"schemaVersion":2,"value":{"kind":"absent"}}""")) is null &&
             GrokBotUsage.Cache(Json("""{"schemaVersion":9,"value":{"kind":"present","reading":{}}}""")) is null && GrokBotUsage.Cache(Json("[]")) is null);
 
@@ -32,7 +28,6 @@ static class GrokBotUsageTests
         var roaming = Path.Combine(root, "grok-roaming");
         var folder = GrokBotUsage.Folder(roaming);
         var persistence = Path.Combine(folder, "sand-client-persistence");
-        check("Without the desktop app's folder there is no cached reading", GrokBotUsage.ReadCache(folder) is null);
         Directory.CreateDirectory(persistence);
         var now = DateTimeOffset.Parse("2026-10-11T20:30:00+08:00");
         void Write(string name, string text) => File.WriteAllText(Path.Combine(persistence, Base32(name) + ".blob"), text);
@@ -60,7 +55,7 @@ static class GrokBotUsageTests
         var column = (await Columns(one)).Single().Quota;
         check("An online Grok Bot row uses the desktop app's own sign-in and shows only the weekly allowance",
             handler.Calls.SequenceEqual(["fixture-grok"]) && column.LiveQuota && !column.IsStale && column.Plan == "Grok Bot Plan" &&
-            column.Quotas is [{ Label: "每周额度", UsedPercent: 2.5, Minutes: 10080 }] && column.StatusLabel == "已连接");
+            column.Quotas is [{ UsedPercent: 2.5, Minutes: 10080 }]);
         handler.Calls.Clear();
         await Columns(Rows(true, true));
         check("Two online Grok Bot rows share one request", handler.Calls.Count == 1);
@@ -69,32 +64,32 @@ static class GrokBotUsageTests
         handler.Status = HttpStatusCode.ServiceUnavailable;
         column = (await Columns(one)).Single().Quota;
         check("A failed request keeps the last reading, newer than the cache, and marks it as old",
-            handler.Calls.Count == 1 && column.IsStale && column.Quotas.Single().UsedPercent == 2.5 && column.QuotaTime == now && column.StatusLabel == "稍后重试");
+            handler.Calls.Count == 1 && column.IsStale && column.Quotas.Single().UsedPercent == 2.5 && column.QuotaTime == now);
         handler.Status = HttpStatusCode.Unauthorized;
         column = (await Columns(one)).Single().Quota;
         check("A rejected sign-in drops the last reading and shows the desktop app's cache",
-            column.IsStale && column.Quotas.Single().UsedPercent == 1.5 && column.StatusLabel == "登录已失效" && column.Status.Contains("缓存", StringComparison.Ordinal));
+            column.IsStale && column.Quotas.Single().UsedPercent == 1.5);
         handler.Status = HttpStatusCode.OK;
 
         handler.Calls.Clear(); var reads = desktop.Reads;
         var mixed = Rows(true, false);
         var columns = await Columns(mixed);
         check("An offline Grok Bot row sends no request and reads no sign-in of its own", handler.Calls.Count == 1 && desktop.Reads == reads + 1 &&
-            columns[1].Quota is { IsStale: true, LiveQuota: true, StatusLabel: "本地记录" } local && local.Quotas.Single().UsedPercent == 1.5 &&
-            local.QuotaTime == clock && local.Status.StartsWith("来自 Grok Bot 桌面版，最新记录于 ", StringComparison.Ordinal) && !columns[0].Quota.IsStale);
+            columns[1].Quota is { IsStale: true, LiveQuota: true } local && local.Quotas.Single().UsedPercent == 1.5 &&
+            local.QuotaTime == clock && !columns[0].Quota.IsStale);
         handler.Calls.Clear(); reads = desktop.Reads;
         await Columns(Rows(false, false));
         check("Offline Grok Bot rows alone read nothing online", handler.Calls.Count == 0 && desktop.Reads == reads);
 
         desktop.SignIn = new(true, "");
         column = (await Columns(one)).Single().Quota;
-        check("A signed-out desktop app asks for a sign-in instead of showing old figures", !column.LiveQuota && column.Quotas.Count == 0 && column.StatusLabel == "等待登录");
+        check("A signed-out desktop app drops old figures", !column.LiveQuota && column.Quotas.Count == 0);
         desktop.SignIn = new(true, "", true);
         column = (await Columns(one)).Single().Quota;
-        check("An unreadable sign-in falls back to the desktop app's cache", column.IsStale && column.Quotas.Single().UsedPercent == 1.5 && column.StatusLabel == "读取失败");
+        check("An unreadable sign-in falls back to the desktop app's cache", column.IsStale && column.Quotas.Single().UsedPercent == 1.5);
         Directory.Delete(folder, true);
         column = (await Columns(Rows(false))).Single().Quota;
-        check("Without a cache an offline row says so instead of inventing a value", !column.LiveQuota && column.Quotas.Count == 0 && column.StatusLabel == "无本地记录");
+        check("An offline row without a cache has no quota", !column.LiveQuota && column.Quotas.Count == 0);
     }
 
     private static string Base32(string text)

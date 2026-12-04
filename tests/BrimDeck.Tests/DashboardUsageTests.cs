@@ -6,6 +6,20 @@ internal static class DashboardUsageTests
 {
     public static async Task Run(string root, Action<string, bool> check)
     {
+        // Files written by older builds use numeric source IDs. Saved provider keys must also stay stable.
+        (int Stored, ProviderId Source, string Key)[] savedSources =
+        [
+            (17, ProviderId.OpenCode, "opencode"), (18, ProviderId.OpenCodeGo, "opencode-go"),
+            (22, ProviderId.CommandCode, "commandcode"), (23, ProviderId.CommandCodeApi, "commandcode-api"),
+            (26, ProviderId.MiMo, "mimo"), (31, ProviderId.Qoder, "qoder"), (32, ProviderId.QoderCn, "qoder-cn"),
+            (33, ProviderId.Qianwen, "qianwen"), (34, ProviderId.QwenCloud, "qwencloud"),
+            (35, ProviderId.QwenWorkCn, "qwenwork-cn"), (36, ProviderId.QwenWork, "qwenwork")
+        ];
+        foreach (var (stored, source, key) in savedSources)
+        {
+            var saved = JsonSerializer.Deserialize<AppEntry>($$"""{"QuotaSource":{{stored}}}""")!;
+            check($"Saved source {stored} still resolves to {key}", saved.QuotaSource == source && ProviderCatalog.Key(source) == key);
+        }
         var legacy = SettingsMigrations.Read("""{"Apps":[{"Id":1,"Enabled":true,"ThemeColor":"#123456"},{"Id":0,"Enabled":false}]}""");
         legacy.Normalize();
         check("Legacy app rows migrate both sources and their default names", legacy.Apps[0] is { QuotaSource: ProviderId.Codex, UsageSource: ProviderId.Codex, Name: "Codex", Theme: "#123456" }

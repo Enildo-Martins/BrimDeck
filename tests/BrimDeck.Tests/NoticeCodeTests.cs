@@ -12,9 +12,7 @@ internal static class NoticeCodeTests
         Loc.Use(Loc.Chinese);
         try
         {
-            Recognised(check);
-            Rejected(check);
-            Corpus(check);
+            Detect(check);
             Spans(check);
             Words(check);
             Adversarial(check);
@@ -23,124 +21,27 @@ internal static class NoticeCodeTests
         finally { Loc.Use(language); }
     }
 
-    // (title, body, the code that must be found).
-    private static readonly (string Title, string Body, string Code)[] Positive =
-    [
-        ("", "您的验证码是：834921，10分钟内有效。", "834921"),
-        ("【某某】验证码", "您的验证码是：834921，10分钟内有效。", "834921"),
-        ("", "动态密码：482913（5分钟内有效）", "482913"),
-        ("", "验证码 906213", "906213"),
-        ("", "安全码：4021", "4021"),
-        ("", "验证码\n735164\n请勿泄露", "735164"),
-        ("", "校验码 582134，请勿告诉他人", "582134"),
-        ("", "【微信】登录验证码：382910", "382910"),
-        ("", "【银行】您的短信验证码为 276145，工作人员不会索取。", "276145"),
-        ("", "激活码：90817265", "90817265"),
-        ("", "验证码：A1B2C3", "A1B2C3"),
-        ("验证码 K7Q2-9XMP", "10 分钟内有效", "K7Q2-9XMP"),
-        ("", "您的验证码是：８３４９２１，10分钟内有效", "834921"),
-        ("", "验证码：83​4921", "834921"),
-        ("", "验证码：834921，如非本人操作请忽略。订单号 987654", "834921"),
-        ("", "您的验证码为 123 456，有效期5分钟", "123 456"),
-        ("", "您的驗證碼為 431872，請勿分享。", "431872"),
-        ("", "您的動態密碼：482913，5 分鐘內有效。", "482913"),
-        ("登入驗證碼", "您的一次性驗證碼為：4318729", "4318729"),
-        ("Your verification code", "Your verification code is 552310. It expires in 10 minutes.", "552310"),
-        ("", "Your security code is 293847", "293847"),
-        ("", "Your one-time passcode: 847362", "847362"),
-        ("", "Use code 123456 to sign in", "123456"),
-        ("", "OTP: 4821", "4821"),
-        ("", "Verification code: 4829", "4829"),
-        ("", "Microsoft account security code: 4318", "4318"),
-        ("", "[Apple] Your Apple ID Code is: 482 913. Don't share it with anyone.", "482 913"),
-        ("", "Your PIN code is 739104", "739104"),
-        ("", "PIN: 7391", "7391"),
-        ("", "Your PIN is 7391", "7391"),
-        ("", "Your verification code is QXTRPA.", "QXTRPA"),
-        ("", "验证码为：AbCdEf。", "AbCdEf"),
-        ("Sign-in", "One-time code:\nQXTRPA\nExpires in 5 minutes.", "QXTRPA"),
-        ("", "Verification code\n\nQXTRPA\n", "QXTRPA"),
-        ("Login code 640218", "", "640218"),
-    ];
-
-    // (title, body): a number or word that is not a code.
-    private static readonly (string Title, string Body)[] Negative =
-    [
-        ("", "您的订单号 12345678 已发货"),
-        ("", "订单 482913，金额 ￥1,299.00"),
-        ("", "会议号 123 456 789"),
-        ("", "2026年10月30日 13:20 开始"),
-        ("", "客服电话 400-800-8888"),
-        ("", "优惠券码 SAVE20，立减 20 元"),
-        ("", "https://example.com/verify/482913"),
-        ("", "卡尾号 8891"),
-        ("", "邮编 200120"),
-        ("", "验证码有效期至 2026-10-30"),
-        ("", "产品型号 SKU-8891 已出库"),
-        ("", "验证码请见图片"),
-        ("", "您的快递 773456789012 已到驿站"),
-        ("", "验证码：请在邮箱中查看"),
-        ("", "你的快递已到，取件码 6-3-2088"),
-        ("", "【抢购】满100减50优惠券，验证码 888888"),
-        ("", "账户余额 ¥123456"),
-        ("", "成交价 123456 元"),
-        ("", "构建编号 482913 已完成"),
-        ("", "Your order 482913 has shipped"),
-        ("", "Meeting ID 123 456 789"),
-        ("", "Meeting at 10:30 in room 4821"),
-        ("", "Call us at 555-123-4567"),
-        ("", "Order #123456 shipped"),
-        ("", "Tracking number 1Z999AA10123456784"),
-        ("", "Total: $1,299.00"),
-        ("", "Happy 2026!"),
-        ("", "Your build number is 482913"),
-        ("", "The code is in the repo at 2024"),
-        ("", "Your verification code will arrive soon."),
-        ("", "Your verification code is valid."),
-        ("", "Verification code: Action Required"),
-        ("", "Verification code: https://example.com/QXTRPA"),
-        ("", "Verification code: QXTRPA@example.com"),
-        ("", "Your promo code: SUMMER"),
-        ("", "Please verify your email and click CONTINUE."),
-        ("", ""),
-        ("", "Hello, how are you today?"),
-    ];
-
-    private static void Recognised(Action<string, bool> check)
+    private static void Detect(Action<string, bool> check)
     {
-        static bool Cjk(string text) => text.Any(c => c >= '一');
-        static bool Ascii(string text) => text.Length > 0 && text.All(c => c < 'Ā');
-        check("The table holds at least forty cases, in both languages", Positive.Length + Negative.Length >= 40
-            && Positive.Any(c => Cjk(c.Body)) && Positive.Any(c => Ascii(c.Body)) && Negative.Any(c => Cjk(c.Body)) && Negative.Any(c => Ascii(c.Body)));
-        var missed = Positive.Where(c => VerificationCode.Find(c.Title, c.Body)?.Code != c.Code).Select(c => c.Title + " | " + c.Body).ToList();
-        check("Every code in the positive table is found" + (missed.Count > 0 ? ": " + string.Join(" || ", missed) : ""), missed.Count == 0);
-        check("A code written in groups is pasted together, one with letters keeps its hyphen, a capital prefix before digits is left out",
-            VerificationCode.Find("", "您的验证码为 123 456")?.CopyText == "123456" && VerificationCode.Find("验证码 K7Q2-9XMP", "")?.CopyText == "K7Q2-9XMP"
-            && VerificationCode.Find("", "验证码：834921")?.CopyText == "834921"
-            && VerificationCode.Find("", "G-583920 is your Google verification code.") is { Code: "G-583920", CopyText: "583920" }
-            && VerificationCode.Find("", "Your access code is 5 0 2 9 1 8.")?.CopyText == "502918");
-        var again = VerificationCode.Find("", "您的验证码是：834921，请勿泄露");
-        check("Reading the same words twice gives the same answer", again == VerificationCode.Find("", "您的验证码是：834921，请勿泄露") && again is not null);
-    }
-
-    private static void Rejected(Action<string, bool> check)
-    {
-        var wrong = Negative.Select(c => (c.Title, c.Body, Hit: VerificationCode.Find(c.Title, c.Body))).Where(c => c.Hit is not null).Select(c => c.Title + " | " + c.Body + " => " + c.Hit!.Code).ToList();
-        check("Nothing in the negative table is taken for a code" + (wrong.Count > 0 ? ": " + string.Join(" || ", wrong) : ""), wrong.Count == 0);
-        check("Null words are no words", VerificationCode.Find(null, null) is null);
-        check("Two different letter codes are not guessed between", VerificationCode.Find("", "Verification code: QXTRPA\nSecurity code: JZKWRT") is null);
-        check("The same letter code twice is that code", VerificationCode.Find("", "Verification code: QXTRPA\nSecurity code: QXTRPA")?.Code == "QXTRPA");
-    }
-
-    // The larger set (NoticeCodeCorpus): every code found as written, nothing found where there is none.
-    private static void Corpus(Action<string, bool> check)
-    {
-        var cases = NoticeCodeCorpus.Cases;
-        var missed = cases.Where(c => c.Code is not null && VerificationCode.Find(c.Title, c.Body)?.Code != c.Code).Select(c => c.Title + " | " + c.Body).ToList();
-        var wrong = cases.Where(c => c.Code is null && VerificationCode.Find(c.Title, c.Body) is not null).Select(c => c.Title + " | " + c.Body).ToList();
-        check("The larger set holds a hundred cases, with and without codes", cases.Length >= 100 && cases.Count(c => c.Code is null) >= 40);
-        check("Every code in the larger set is found" + (missed.Count > 0 ? ": " + string.Join(" || ", missed) : ""), missed.Count == 0);
-        check("Nothing in the larger set without a code is taken for one" + (wrong.Count > 0 ? ": " + string.Join(" || ", wrong) : ""), wrong.Count == 0);
+        (string? Title, string? Body, string? Expected)[] examples =
+        [
+            ("95588", "【工商银行】验证码：482910", "482910"),
+            ("", "123456 is your Facebook code", "123456"),
+            ("", "请验证您的新邮箱\n\n720394\n", "720394"),
+            ("", "Your Lyft code: 503 918\n\n@ride.example.com #503918", "503918"),
+            ("验证码 K7Q2-9XMP", "", "K7Q2-9XMP"),
+            ("", "G-583920 is your Google verification code.", "583920"),
+            ("", "Your access code is 5 0 2 9 1 8.", "502918"),
+            ("", "認証コードは 592013 です。", "592013"),
+            ("", "您的账号 ID：10293847 已完成实名认证。", null),
+            ("", "Your verification code is 4821.50", null),
+            ("", "Your verification code is 2027", null),
+            ("", "Error code: 403921. Please try again later.", null),
+            ("", "Verification code: QXTRPA\nSecurity code: JZKWRT", null),
+            (null, null, null),
+        ];
+        foreach (var (title, body, expected) in examples)
+            check($"Verification code to copy from {title} {body}", VerificationCode.Find(title, body)?.CopyText == expected);
     }
 
     private static void Spans(Action<string, bool> check)

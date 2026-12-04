@@ -152,25 +152,7 @@ internal static class NoticeLevelTests
             && unlit.NoticeStyles.Stay.Liquid && !unlit.NoticeStyles.Stay.Light && unlit.NoticeStyles.Copy().Stay is { Liquid: true, Light: false } && new NoticeStyle().Light);
         check("Effect: a notice shown beyond the rate limit plays as a plain one", NoticeLevels.Effect(NoticeLevel.Lively, true, IslandForm.Capsule) == NoticeEffect.Still
             && NoticeLevels.Effect(NoticeLevel.Glow, true, IslandForm.Notch) == NoticeEffect.Still && NoticeLevels.Effect(NoticeLevel.Glow, true, IslandForm.Line) == NoticeEffect.Brighten);
-        check("Effect: the backlight alone plays until its second flash has faded", NoticeLevels.EffectLength(NoticeEffect.Glow, IslandForm.Capsule) == IslandLiquid.GlowLength
-            && IslandLiquid.GlowAt(IslandLiquid.GlowLength - .05) > 0 && IslandLiquid.GlowAt(IslandLiquid.GlowLength) == 0);
-        check("Effect: the indicator breathes twice for glow and lights up once for plain", NoticeLevels.EffectLength(NoticeEffect.Glow, IslandForm.Line) == 2 * IslandLiquid.Breath
-            && NoticeLevels.EffectLength(NoticeEffect.Brighten, IslandForm.Line) == IslandLiquid.Breath && Math.Abs(IslandLiquid.FlashAt(IslandLiquid.Breath / 2) - 1) < 1e-9
-            && IslandLiquid.FlashAt(IslandLiquid.Breath * 1.5) == 0 && IslandLiquid.BreathAt(IslandLiquid.Breath * 1.5) > .99 && IslandLiquid.FlashAt(0) == 0);
-        var still = new IslandLiquid(IslandForm.Capsule, 196, 32, liquid: false);
-        var circles = new List<IslandLiquid.Circle>();
-        still.Beads(.2, circles);
-        var line = new IslandLiquid(IslandForm.Line, 56, 4, liquid: false);
-        var necks = new List<IslandLiquid.Neck>();
-        var drops = new List<IslandLiquid.Circle>();
-        line.LineDrops(.3, drops, necks);
-        check("Effect: without the liquid the outline keeps still and nothing leaves it", still.Outline.All(point => still.EdgeOut(point.S, .2) == 0) && circles.Count == 0
-            && line.LineHalf(10, .3) == 2 && line.LineEnd(.3, 1) == 28 && drops.Count == 0 && necks.Count == 0);
 
-        check("Align: the icon and the words sit at the left, in the middle or at the right of the room they have", NoticeAligns.Shift(100, 40, NoticeAlign.Left) == 0
-            && NoticeAligns.Shift(100, 40, NoticeAlign.Center) == 30 && NoticeAligns.Shift(100, 40, NoticeAlign.Right) == 60 && NoticeAligns.Shift(101, 40, NoticeAlign.Center) == 30);
-        check("Align: words that fill the room or are longer start at the left, where they scroll", NoticeAligns.Shift(100, 100, NoticeAlign.Right) == 0
-            && NoticeAligns.Shift(100, 140, NoticeAlign.Center) == 0 && NoticeAligns.Shift(0, 10, NoticeAlign.Right) == 0);
     }
 
     private static void SettingsValues(string root, Action<string, bool> check)

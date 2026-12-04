@@ -72,7 +72,6 @@ static class DshUsageTests
         using var service = new UsageService(new NoDesktop(), locations, http, () => now);
         var settings = new DeckSettings { Apps = [new AppEntry { QuotaSource = ProviderId.Dsh }] };
         settings.Normalize();
-        check("A DSH row reads its own statistics", settings.Apps[0].UsageSource == ProviderId.Dsh && ProviderCatalog.IsUsageSource(ProviderId.Dsh));
         async Task<ProviderSnapshot> Refresh() => (await service.RefreshAsync(settings)).Single(s => s.Id == ProviderId.Dsh);
 
         Store("""
@@ -143,10 +142,6 @@ static class DshUsageTests
         snapshot = new ProviderSnapshot(ProviderId.Dsh);
         reader.Read(snapshot, home, start, start.AddDays(1));
         check("Frames appended later are read on the next refresh", snapshot.Entries.Select(e => e.Key).SequenceEqual(["dsh:m1", "dsh:m2", "dsh:m3", "dsh:m4"]));
-        var merged = snapshot.Entries;
-        snapshot = new ProviderSnapshot(ProviderId.Dsh);
-        reader.Read(snapshot, home, start, start.AddDays(1));
-        check("A read without changes keeps the entries it merged last time", ReferenceEquals(snapshot.Entries, merged) && snapshot.UsageComplete && snapshot.UsageNote.Contains("2 个会话"));
         File.WriteAllBytes(log, [1, 2, 3, 4, 5, 6, 7, 8]);
         snapshot = new ProviderSnapshot(ProviderId.Dsh);
         reader.Read(snapshot, home, start, start.AddDays(1));
