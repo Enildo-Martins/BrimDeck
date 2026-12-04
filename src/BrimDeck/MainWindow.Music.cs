@@ -103,7 +103,7 @@ public partial class MainWindow
         _page = Settings.LastPage;
         _sourceMenuWatch = new(Dispatcher, TickSourceMenu) { Interval = TimeSpan.FromMilliseconds(40) };
         _musicTick = new(Dispatcher, TickMusic) { Interval = TimeSpan.FromMilliseconds(33) };
-        IsVisibleChanged += (_, _) => UpdateMusicTimer();
+        HoverZone.IsVisibleChanged += (_, _) => { UpdateMusicTimer(); UpdateVisibleClocks(); };
         _app.MediaChanged += MediaChanged;
         _app.Lyrics.AppleLyricsWritten += LocalLyricsWritten; _app.Lyrics.KugouLyricsWritten += LocalLyricsWritten;
         DisplayPower.Changed += DisplayPowerChanged;
@@ -157,8 +157,9 @@ public partial class MainWindow
     internal void SelectPage(DeckPage page, bool remember = true)
     {
         if (!DeckPages.Shown(Settings, page)) return;
-        bool changed = CurrentPage != page;
-        if (changed) { CloseSourceMenu(); PageToolTips.CloseWithin(PageContent(CurrentPage)); if (CurrentPage == DeckPage.Agenda) LeaveAgenda(); if (CurrentPage == DeckPage.Notices) { CloseNoticeForm(); ResetNoticeSearch(); } }
+        var before = CurrentPage;
+        bool changed = before != page;
+        if (changed) { CloseSourceMenu(); PageToolTips.CloseWithin(PageContent(before)); if (before == DeckPage.Agenda) LeaveAgenda(); if (before == DeckPage.Notices) { CloseNoticeForm(); ResetNoticeSearch(); } }
         if (changed && _expanded && !_preview)
         {
             // Start before resizing: the shrinking surface can immediately fire MouseLeave.
@@ -166,17 +167,19 @@ public partial class MainWindow
         }
         if (remember) { Settings.LastPage = page; _app.PanelSettingsEdited(this); _app.PageChosen(this, page); }
         bool animate = changed && _expanded && !_preview && Animates;
-        var before = CurrentPage;
         var from = PageContent(before);
         var picture = animate ? PageHandover.Capture(from) : null;
-        var place = PageHandover.Place(from);
+        var place = picture is null ? default : PageHandover.Place(from);
         // The notice the page puts in front counts as read before the page is built (ShowPage builds it): marked after, the new
         // fresh set and the viewed marks changed what the page shows, and the whole page was built a second time at background
         // priority in the middle of the switch, which stalled it. Marked now, the change arrives while another page still shows.
         if (page == DeckPage.Notices && changed && _expanded) NoticesPageShown();
         ShowPage(page, animatePage: changed && _expanded && !_preview);
-        bool back = Settings.PageOrder.IndexOf(page) < Settings.PageOrder.IndexOf(before);
-        _handover.Send(picture, place, PageContent(page), back ? Handover.Back : Handover.Forward);
+        if (picture is not null)
+        {
+            bool back = Settings.PageOrder.IndexOf(page) < Settings.PageOrder.IndexOf(before);
+            _handover.Send(picture, place, PageContent(page), back ? Handover.Back : Handover.Forward);
+        }
         // Chosen again while it shows (the notices hotkey on an open panel): the page starts again from what is unread now.
         if (page == DeckPage.Notices && !changed && _expanded) NoticesPageShown();
     }
@@ -184,8 +187,16 @@ public partial class MainWindow
     internal void FollowPage(DeckPage page) { if (CurrentPage != page) SelectPage(page, remember: false); }
     private void ShowPageContent(DeckPage selected)
     {
+        var next = PageContent(selected);
+        if (next.Visibility == Visibility.Visible) return;
         foreach (var page in DeckPages.Order)
-            PageContent(page).Visibility = page == selected ? Visibility.Visible : Visibility.Collapsed;
+        {
+            var previous = PageContent(page);
+            if (previous.Visibility != Visibility.Visible) continue;
+            previous.Visibility = Visibility.Collapsed;
+            break;
+        }
+        next.Visibility = Visibility.Visible;
     }
 
     private FrameworkElement PageContent(DeckPage page) => page switch { DeckPage.Music => MusicContent, DeckPage.Monitor => MonitorContent, DeckPage.Clipboard => ShelfContent, DeckPage.Weather => WeatherContent, DeckPage.Devices => DevicesContent, DeckPage.Notices => NoticesContent, DeckPage.Agenda => AgendaContent, _ => UsageContent };
@@ -270,9 +281,12 @@ public partial class MainWindow
     }
     private void RenderPageSwitch()
     {
-        SetValue(SuppressMusicToolTipsProperty, IsMusicPage);
-        foreach (var control in new FrameworkElement[] { AIUsageButton, MonitorPageButton, MusicPageButton, ShelfPageButton, WeatherPageButton, DevicesPageButton, NoticesPageButton, AgendaPageButton, PageMoreButton, MediaSourceButton, ClockLabel })
-            ToolTipService.SetIsEnabled(control, !IsMusicPage);
+        if ((bool)GetValue(SuppressMusicToolTipsProperty) != IsMusicPage)
+        {
+            SetValue(SuppressMusicToolTipsProperty, IsMusicPage);
+            foreach (var control in new FrameworkElement[] { AIUsageButton, MonitorPageButton, MusicPageButton, ShelfPageButton, WeatherPageButton, DevicesPageButton, NoticesPageButton, AgendaPageButton, PageMoreButton, MediaSourceButton, ClockLabel })
+                ToolTipService.SetIsEnabled(control, !IsMusicPage);
+        }
         PageSwitch.Visibility = _details && IsUsagePage || IsShelfPage && ShelfHidesSwitch ? Visibility.Collapsed : Visibility.Visible;
         OrderPageButtons();
         if (!IsShelfPage) { ShelfToolbar.Visibility = Visibility.Collapsed; ShelfSearchButton.Visibility = Visibility.Collapsed; }
@@ -1693,7 +1707,7 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     private double _musicFrameAt;
     private bool MusicFrame(double now)
     {
-        if (!TitleGliding || !_musicTick.Interval.Equals(TimeSpan.FromMilliseconds(33)))
+        if (!SurfaceOnScreen || !TitleGliding || !_musicTick.Interval.Equals(TimeSpan.FromMilliseconds(33)))
         {
             UpdateMusicTimer();
             return false;
@@ -1709,10 +1723,10 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
         bool animations = Animates;
         // A paused song rests at the start of its line; an endless scroll would keep the window composing for hours. So does a
         // display that is off: the line rests until it is back. A title that does not fit scrolls in high contrast too (TextScrolls).
-        _compactMarquee?.SetScrolling(TextScrolls && MusicAudioActive && IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded && EffectiveStyle != CompactStyle.Line);
+        _compactMarquee?.SetScrolling(TextScrolls && MusicAudioActive && SurfaceOnScreen && !_expanded && EffectiveStyle != CompactStyle.Line);
         UpdateLyricScrolling();
         UpdateQuotaCarousel();
-        bool needed = IsVisible && !IsSuppressed && !DisplayPower.Off && (MusicAudioActive && (musicVisible || progressVisible) || animations && systemVisible);
+        bool needed = SurfaceOnScreen && (MusicAudioActive && (musicVisible || progressVisible) || animations && systemVisible);
         // Frame-rate ticks only drive visible equalizer bars; the line indicator's progress moves a pixel every few seconds.
         bool bars = animations && (MusicAudioActive && PlayerLevelsVisible || systemVisible);
         _musicTick.Interval = TimeSpan.FromMilliseconds(bars ? 33 : 250);
@@ -1734,22 +1748,23 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     // The carousel runs its own timer and WPF animation; it only needs to know when it may move.
     private void UpdateQuotaCarousel()
     {
-        bool running = IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded;
+        bool running = !_expanded && SurfaceOnScreen;
         _quotaCarousel?.SetRunning(running, _pointerInside);
         _stripCarousel?.SetRunning(running, _pointerInside);
         _columnCarousel?.SetRunning(running, _pointerInside);
         foreach (var reading in _columnReadings) reading.SetRunning(running, _pointerInside);
     }
     // With the display off (and the session unlocked), nothing of the music is seen: the bars stop and the audio levels are not read.
-    private bool MusicPresentationVisible => IsVisible && !IsSuppressed && !DisplayPower.Off && _mediaTrack is { State: not MediaState.Stopped }
+    private bool MusicPresentationVisible => SurfaceOnScreen && _mediaTrack is { State: not MediaState.Stopped }
         && (_expanded ? IsMusicPage : (Settings.ShowsMusic(EffectiveStyle) || _compactEqualizer is not null));
     // The bars seen with a song: the music page's, or the collapsed row's.
     private bool PlayerLevelsVisible => MusicPresentationVisible && (_expanded || _compactEqualizer is not null);
     // The collapsed bars shown at all times read the whole system's sound while no song plays.
-    private bool SystemLevelsVisible => IsVisible && !IsSuppressed && !DisplayPower.Off && !_expanded
+    private bool SystemLevelsVisible => !_expanded && SurfaceOnScreen
         && Settings.EqualizerAlways && _compactEqualizer is not null && !MusicAudioActive;
     // The display went off or came back on (DisplayPower): what runs only to be seen stops or starts again.
-    private void DisplayPowerChanged() { UpdateMusicTimer(); UpdateMonitorDemand(); }
+    private void UpdateVisibleClocks() { ApplySecondClock(); ResumeAgentClock(); }
+    private void DisplayPowerChanged() { UpdateMusicTimer(); UpdateMonitorDemand(); UpdateVisibleClocks(); }
     private bool MusicAudioActive => _mediaTrack is { State: MediaState.Playing };
     private void TickMusic()
     {

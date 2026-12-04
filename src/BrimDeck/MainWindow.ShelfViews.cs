@@ -87,7 +87,7 @@ public partial class MainWindow
                 item =>
                 {
                     var clip = (ClipEntry)item;
-                    int at = clips.IndexOf(clip);
+                    int at = layout.ClipView == ClipView.Three ? clips.IndexOf(clip) : -1;
                     var row = layout.ClipView == ClipView.Three
                         ? ClipRowThree(clip, layout, at > 0 ? clips[at - 1].Id : null, at >= 0 && at < clips.Count - 1 ? clips[at + 1].Id : null) : ClipRow(clip, layout);
                     row.Margin = new Thickness(0);
@@ -488,9 +488,10 @@ public partial class MainWindow
     // The entry's text as its rows and blocks show it: wrapped onto up to `lines` lines and cut with "…" after them; code keeps
     // its own lines and is not wrapped; a link has its address after the host in the third tone.
     // width: the room the text has; it is given only what fits in it (Shelf.Shown).
-    private TextBlock ClipLines(ClipEntry clip, double size, double line, int lines, double width)
+    private TextBlock ClipLines(ClipEntry clip, double size, double line, int lines, double width, out int lineCount)
     {
         bool code = clip.Kind == ClipKind.Code, color = clip.Kind == ClipKind.Color;
+        lineCount = 1;
         var block = new TextBlock
         {
             FontFamily = code || color ? new FontFamily("Cascadia Mono, Consolas, Microsoft YaHei UI") : UI.PanelFont, FontSize = code || color ? size - .5 : size, Foreground = UI.Brush(Look.Primary),
@@ -503,14 +504,25 @@ public partial class MainWindow
             block.Inlines.Add(new Run(Shelf.Shown(host, width, size, lines))); block.Inlines.Add(new Run(Shelf.Shown(rest, width, size, lines)) { Foreground = UI.Brush(Look.Tertiary) });
             return block;
         }
-        var kept = clip.Text.Replace("\r\n", "\n").Split('\n').Select(text => text.TrimEnd()).Where(text => text.Trim().Length > 0).Take(lines);
+        var kept = ClipPreviewLines(clip.Text, lines, out lineCount);
         // Code keeps its own lines and each is cut; other text wraps and is cut as a whole.
         string shown = string.Join("\n", kept.Select(text => code ? Shelf.Shown(text.Replace("\t", "  "), width, size) : text.Trim()));
         AddHighlighted(block.Inlines, code ? shown : Shelf.Shown(shown, width, size, lines), Look.Primary);
         return block;
     }
-    // The entry's own lines that have text: what its rows count as its lines.
-    private static int TextLines(ClipEntry clip) => clip.Text.Replace("\r\n", "\n").Split('\n').Count(text => text.Trim().Length > 0);
+    // Count nonempty lines but only allocate the few displayed in this row.
+    private static List<string> ClipPreviewLines(string text, int limit, out int count)
+    {
+        var kept = new List<string>(limit);
+        count = 0;
+        foreach (var range in text.AsSpan().Split('\n'))
+        {
+            var line = text.AsSpan(range).TrimEnd();
+            if (line.IsEmpty) continue;
+            if (++count <= limit) kept.Add(line.ToString());
+        }
+        return kept;
+    }
     // A picture of the entry in a frame of the height given, as wide as the picture's shape makes it within the room.
     private Border ClipThumb(ClipEntry clip, double height, double room)
     {
@@ -585,10 +597,10 @@ public partial class MainWindow
                 BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, Math.Round((line - 12) / 2), 8, 0) };
             var panel = new DockPanel { VerticalAlignment = VerticalAlignment.Top };
             DockPanel.SetDock(swatch, System.Windows.Controls.Dock.Left);
-            panel.Children.Add(swatch); panel.Children.Add(ClipLines(clip, layout.Body, line, 1, room));
+            panel.Children.Add(swatch); panel.Children.Add(ClipLines(clip, layout.Body, line, 1, room, out _));
             content = panel;
         }
-        else content = ClipLines(clip, layout.Body, line, 3, room);
+        else content = ClipLines(clip, layout.Body, line, 3, room, out _);
         grid.Children.Add(content);
 
         TextBlock Fact(string text)
@@ -683,10 +695,10 @@ public partial class MainWindow
         }
         else
         {
-            var text = ClipLines(clip, layout.BlockText, layout.BlockLine, layout.BlockLines, Math.Max(0, width - 2 * side));
+            var text = ClipLines(clip, layout.BlockText, layout.BlockLine, layout.BlockLines, Math.Max(0, width - 2 * side), out int lineCount);
             text.Margin = new Thickness(side, layout.BlockPad, side, 0);
             body.Children.Add(text);
-            int more = TextLines(clip) - layout.BlockLines;
+            int more = lineCount - layout.BlockLines;
             if (more > 0) left = "+" + more + Loc.T(" 行", more == 1 ? " line" : " lines");
         }
         // The bottom line has room for the note and the time together or for one of them: a color keeps its value, which is what

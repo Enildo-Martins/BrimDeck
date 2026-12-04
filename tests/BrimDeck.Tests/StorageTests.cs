@@ -100,6 +100,15 @@ static class StorageTests
         check("Drive activity: a busy share and rates never below nothing", DiskActivities.FromCounters([("0 C:", -5)], [("0 C:", -1)], []) is { } low
             && low[0].Busy == 1 && low[0].ReadBytesPerSecond == 0);
         var drives = new List<StorageDrive> { new(0, "A", [new StorageVolume("C:", "", 1, 0)]), new(-1, "", [new StorageVolume("D:", "", 1, 0)]) };
+        check("Drive activity: no new list when space alone is shown", ReferenceEquals(drives, DiskActivities.With(drives, null)));
+        var repeated = DiskActivities.FromCounters([("0 C:", 80), ("0 D:", 70)], [("0", 5), ("0 C:", 9), ("0", double.NaN)],
+            [("1 E:", 500), ("0", -4)]);
+        check("Drive activity: final valid counter per number, and only drives reporting idle time",
+            repeated.Count == 1 && Math.Abs(repeated[0].Busy - .3) < 1e-9 && repeated[0] is { ReadBytesPerSecond: 9, WriteBytesPerSecond: 0 });
+        var reordered = DiskActivities.FromCounters([("0 C:", 80), ("1 D:", 60)], [("1 D:", 20), ("0 C:", 10)], [("0 C:", 30), ("1 D:", 40)]);
+        check("Drive activity: equally long counter arrays can have different instance orders",
+            reordered[0] is { ReadBytesPerSecond: 10, WriteBytesPerSecond: 30 }
+            && reordered[1] is { ReadBytesPerSecond: 20, WriteBytesPerSecond: 40 });
         var with = DiskActivities.With(drives, new Dictionary<int, DiskActivity> { [0] = new(.5, 1, 2) });
         check("Drive activity: joins the drive of its number; a volume without a drive of its own has none", with[0].Activity == new DiskActivity(.5, 1, 2) && with[1].Activity is null
             && DiskActivities.With(with, null).All(drive => drive.Activity is null));

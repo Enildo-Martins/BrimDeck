@@ -10,7 +10,7 @@ public partial class MainWindow
     // The page on screen is never one of them: with every page off the usage page stays, to say so. False when nothing was held.
     internal bool ReleaseHiddenPages()
     {
-        bool released = false;
+        bool released = ReleaseUnusedMusicWash();
         foreach (var page in DeckPages.Order)
         {
             if (DeckPages.Shown(Settings, page) || page == CurrentPage) continue;
@@ -43,7 +43,13 @@ public partial class MainWindow
                     break;
                 case DeckPage.Clipboard:
                     held |= _shelfBuilt is not null;
-                    ShelfToolbar.Children.Clear(); _shelfRows.Clear(); _shelfTimes.Clear(); _shelfFacts.Clear(); _shelfTabs.Clear(); _fileFrame = null; _searchBox = null; _editBox = null;
+                    ClearShelfRows();
+                    ShelfToolbar.Children.Clear(); _deck = null; _shelfBuiltFront = null; _searchBox = null; _editBox = null;
+                    if (_shelfNotice is { } shelfNotice)
+                    {
+                        _shelfNoticeTimer?.Stop(); _shelfNoticeTimer = null; _shelfNotice = null;
+                        ContentCanvas.Children.Remove(shelfNotice);
+                    }
                     _shelfBuilt = null; _shelfStale = true;
                     break;
                 case DeckPage.Weather:
@@ -55,9 +61,12 @@ public partial class MainWindow
                     break;
                 case DeckPage.Notices:
                     held |= _pageRows.Count > 0 || _pageEmpty is not null;
-                    _noticeBatches?.Cancel(); _noticeBatches = null; _wordBatches?.Cancel(); _wordBatches = null;
-                    _waitingPlates.Clear(); _focusGlow = null; _focusScroll = null; _focusTimes.Clear(); _liveRows.Clear(); _pageRows.Clear(); _pageEmpty = null; _pageScroll = null; _pageKey = ""; _noticeLayout = default;
-                    NoticeToolbar.Children.Clear(); _noticeSearchHost = null; _noticeSearchBox = null; _noticeSearchHint = null; _noticeFilter = null; _noticeFilterKey = "";
+                    ClearNoticeColumns();
+                    _pageListed.Clear(); _rowsFocus = null; _pageKey = ""; _noticeLayout = default;
+                    _sessionNotices.Clear(); _sessionPlaces.Clear(); _sessionsUnread.Clear(); _conversations.Clear();
+                    _agendaReads.Clear(); _agendaAdded = null; _stripChip = null;
+                    NoticeToolbar.Children.Clear(); _noticeSearchHost = null; _noticeSearchBox = null; _noticeSearchHint = null; _noticeSearchClear = null; _noticeFilter = null; _noticeFilterKey = "";
+                    ReleaseNoticeFilterMeasurements();
                     break;
             }
             released |= held;

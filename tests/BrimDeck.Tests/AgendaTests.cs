@@ -219,6 +219,14 @@ static class AgendaTests
         var counts = book.Counts(D("2026-11-24"), Today);
         check("Agenda: the events switch counts the day's segments", counts.Events == 2 && counts.Events == book.Segments(D("2026-11-24")).Count && !counts.Note
             && book.Counts(D("2026-11-12"), Today) == new AgendaCounts(0, 1, true));
+
+        var full = new AgendaBook();
+        full.AddEvent("Daily appointment", T("2026-10-01 12:00"), null, false, Now, repeat: AgendaRepeat.Daily);
+        full.AddEvent("Daily overnight shift", T("2026-10-01 20:00"), T("2026-10-02 08:00"), false, Now, repeat: AgendaRepeat.Daily);
+        var middle = full.Marks(D("2026-11-22"), 7);
+        check("Agenda: a full week of single-day marks still shows an overlapping series continuing across both ends",
+            middle.All(mark => mark is { DayEvents: true, Events: true, InSpan: true, SpanStart: false, SpanEnd: false })
+            && full.Counts(middle[0].Day, Today).Events == 3);
     }
 
     private static void Changes(Action<string, bool> check)

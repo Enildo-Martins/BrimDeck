@@ -139,6 +139,28 @@ static class AgendaReminderTests
         check("Reminders: a reminder days before a far event is found when it comes",
             AgendaReminders.Due(book.Events, T("2026-12-07 07:00"), T("2026-12-07 09:00")).Any(d => d.Event.Id == trip.Id && d.At == T("2026-12-07 08:00")));
         check("Reminders: with no reminders there is no next one", AgendaReminders.Next(new AgendaBook().Events, Now) is null);
+
+        var series = new AgendaBook();
+        var allDay = series.AddEvent("Repeated overnight", T("2026-11-22 00:00"), T("2026-11-25 00:00"), true, Now,
+            repeat: AgendaRepeat.Daily, remind: -9 * 60)!;
+        series.SkipOccurrence(allDay.Id, D("2026-11-23"));
+        series.EndBefore(allDay.Id, D("2026-11-26"));
+        var early = series.AddEvent("Four weeks ahead", T("2026-12-20 09:00"), null, false, Now,
+            repeat: AgendaRepeat.Weekly, remind: AgendaReminders.Largest)!;
+        var start = T("2026-11-22 09:00");
+        var stop = T("2026-11-25 09:00");
+        var repeated = AgendaReminders.Due(series.Events, start, stop);
+        check("Reminders: overlapping all-day occurrences remind once each, after the start boundary and through the last day",
+            repeated.Select(r => (r.Event.Id, r.At)).SequenceEqual([(allDay.Id, T("2026-11-24 09:00")), (allDay.Id, stop)])
+            && AgendaReminders.Next(series.Events, start) == repeated[0].At);
+        check("Reminders: a series with a four-week lead uses the reminder's date at both boundaries",
+            AgendaReminders.Due(series.Events, start.AddSeconds(-1), start).Any(r => r.Event.Id == early.Id)
+            && AgendaReminders.Next(series.Events, stop) == T("2026-11-29 09:00"));
+        var ancient = new AgendaBook();
+        ancient.AddEvent("Ancient series", DateTime.MinValue.AddHours(9), null, false, Now,
+            repeat: AgendaRepeat.Daily, remind: AgendaReminders.Largest);
+        check("Reminders: a series whose first reminder predates year 1 can still remind for a current occurrence",
+            AgendaReminders.Next(ancient.Events, start) == start.AddDays(1));
     }
 
     private static void Notice(Action<string, bool> check)

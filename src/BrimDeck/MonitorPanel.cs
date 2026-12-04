@@ -23,7 +23,7 @@ public partial class MainWindow
 
     private void InitializeMonitor()
     {
-        IsVisibleChanged += (_, _) => UpdateMonitorDemand();
+        HoverZone.IsVisibleChanged += (_, _) => UpdateMonitorDemand();
         // Pressed anywhere in the window, not only on the page: the page's blank room takes no clicks of its own.
         PreviewMouseLeftButtonDown += (_, _) => _monitorView?.WindowPressed();
         _app.MonitorUpdated += MonitorUpdated;
@@ -45,11 +45,11 @@ public partial class MainWindow
         // only hidden for now (the panel open) keeps its temperatures read while the sampler runs (App.UpdateMonitorExtras). A row
         // whose only chosen reading is the battery reads the devices (UpdateDevicesDemand), not the system.
         bool heldStrip = StripNeedsSystem && (_compactStrip is not null || StripAwaits()) && IsVisible && !IsSuppressed && !DisplayPower.Off && EffectiveStyle != CompactStyle.Line;
-        bool strip = heldStrip && !_expanded;
+        bool strip = heldStrip && !_expanded && !_islandCovered;
         // The line that opens into the capsule or the notch keeps the readings that style shows current, as that style does, so they
         // show as soon as it opens (MainWindow.Peek.cs); the line that opens the panel reads none.
         bool ahead = StripNeedsSystem && LineIsland is { } island && Settings.ShowsMonitor(island) && EffectiveStyle == CompactStyle.Line
-            && !_expanded && IsVisible && !IsSuppressed && !DisplayPower.Off;
+            && !_expanded && SurfaceOnScreen;
         if (!shown)
         {
             // A list that is not on screen cannot be under the pointer, and a closed page keeps no card open.
@@ -104,7 +104,7 @@ public partial class MainWindow
             // The drives or the battery got their first figure: the row is built again with them, and they come in with the row's own
             // entrance while the others slide aside. Until then the row did not show them, so nothing else changes. A temperature or
             // a letter that joins or leaves changes its reading's width, and the row is built again for it.
-            if (admitted) return;
+            if (admitted || _islandCovered) return;
             // A row still waiting for its first figures stops asking for readings once its sensors turn out to be missing.
             if (_compactStrip is null) { if (EffectiveStyle != CompactStyle.Line) UpdateMonitorDemand(); return; }
             UpdateCompactStrips(snapshot, MonitorMotion && Settings.CompactSmoothing != CompactSmoothing.Off); return;

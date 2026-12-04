@@ -300,15 +300,14 @@ internal sealed partial class NoticeCenter : IDisposable
     private void RefreshShown(Notice notice)
     {
         var now = DateTimeOffset.UtcNow;
+        NoticeShow? show = null;
         foreach (var deck in _app.Decks)
             if (Attention.Current(deck.NoticeLane) is { Kind: AttentionKind.Notice, Payload: Notice shown } && shown.Id == notice.Id)
-                Apply(Attention.Submit(Item(deck.NoticeLane, notice, refresh: true), now));
+                Apply(Attention.Submit(Item(deck.NoticeLane, notice, show ??= Show(notice, now), now, refresh: true), now));
     }
 
-    private AttentionItem Item(string lane, Notice notice, bool refresh = false)
+    private static AttentionItem Item(string lane, Notice notice, NoticeShow show, DateTimeOffset now, bool refresh = false)
     {
-        var now = DateTimeOffset.UtcNow;
-        var show = Show(notice, now);
         return new()
         {
             // One conversation's messages (the application and the title) merge into one notice.
@@ -336,13 +335,14 @@ internal sealed partial class NoticeCenter : IDisposable
     {
         var now = DateTimeOffset.UtcNow;
         UpdateQuiet();
-        if (Level(notice, now) == NoticeLevel.Silent) return;
-        if (Attention.Suppressed) { Attention.Submit(Item("", notice), now); return; }
+        var show = Show(notice, now);
+        if (show.Level == NoticeLevel.Silent) return;
+        if (Attention.Suppressed) { Attention.Submit(Item("", notice, show, now), now); return; }
         var lanes = Lanes();
-        foreach (var lane in lanes) Apply(Attention.Submit(Item(lane, notice, refresh), now));
+        foreach (var lane in lanes) Apply(Attention.Submit(Item(lane, notice, show, now, refresh), now));
         // A panel on any screen is open and staying open: the notice shows on no island, only on the notices page, and its sound
         // plays once, a loop too (nothing ends it on the page).
-        if (!refresh && lanes.Count > 0 && Attention.AnyOpen) PlayOnce(Item(lanes[0], notice));
+        if (!refresh && lanes.Count > 0 && Attention.AnyOpen) PlayOnce(Item(lanes[0], notice, show, now));
     }
 
     // The panels that show an arriving notice: each one whose profile shows notices (NoticeIsland) and that can show one now. A
@@ -1040,14 +1040,7 @@ internal sealed partial class NoticeCenter : IDisposable
         if (input.Awaited) BeginWait(notice, Show(notice, DateTimeOffset.UtcNow) is { Level: not NoticeLevel.Silent } shown ? shown.OnIsland : null);
     }
 
-    // Changes the settings as the settings window does (App.UpdateSettings), once the work under way on the UI thread is done
-    // (a report from the pipe, say). edit changes a copy and says whether it changed anything; nothing is applied otherwise.
-    internal void ChangeSettings(Func<DeckSettings, bool> edit) => _dispatcher.BeginInvoke(() =>
-    {
-        if (_disposed) return;
-        var settings = Settings.Copy();
-        if (edit(settings)) _app.UpdateSettings(settings);
-    });
+    internal void MarkAgentSeen(string harness) => _app.MarkAgentSeen(harness);
 
     // A session of a coding agent took a new prompt (AgentCenter; first: the session's first, which starts it): it shows when
     // the tool's style shows it (AgentStyle.Start), as a notice of the tool (its name, its icon, the project) whose words are

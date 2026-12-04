@@ -80,15 +80,25 @@ public partial class MainWindow
     // The layout is fitted to everything the panel can show, not to the page on screen, so switching application pages or
     // quota pages never changes column widths, sizes or spacing. Each page contains at most two quotas, regardless of the
     // panel's height.
-    private (Layout Layout, bool Inline, bool Wide, int Count, double ColumnWidth, List<QuotaView> Views, double Top) FitColumns(IReadOnlyList<DashboardColumn> columns, double width, double height)
+    private sealed record ColumnFit(IReadOnlyList<DashboardColumn> Columns, Layout Layout, bool Inline, bool Wide, int Count,
+        int PageSize, double ColumnWidth, List<QuotaView> Views, double Top)
     {
+        public string Form { get; } = $"{Layout.Tier}|{Layout.Footer}|{Layout.Name}|{Inline}|{Wide}|{Count}";
+    }
+
+    private ColumnFit? FitColumns()
+    {
+        if (_details || !Settings.UsagePage) return null;
+        var columns = DashboardUsage.Columns(Settings, Snapshots);
+        if (columns.Count == 0) return null;
+        double width = ContentCanvas.Width, height = ContentCanvas.Height;
         int pageSize = Math.Max(1, (int)((width - 40) / AppPresets.MinimumColumnWidth));
         int count = Math.Min(columns.Count, pageSize);
         double columnWidth = (width - EdgeInset * 2) / count;
         var views = columns.Select(x => Quotas(x.Entry, x.Quota)).ToList();
         double top = ColumnsTop(height);
         var (layout, inline, wide) = Fit(count, views.Max(view => view.Slots), columnWidth, height, top);
-        return (layout, inline, wide, count, columnWidth, views, top);
+        return new ColumnFit(columns, layout, inline, wide, count, pageSize, columnWidth, views, top);
     }
 
     private static (Layout Layout, bool Inline, bool Wide) Fit(int count, int slots, double columnWidth, double panelHeight, double top)
@@ -154,18 +164,16 @@ public partial class MainWindow
     private PanelHeader _usageHeaderBuilt = PanelHeader.For(36, 20);
     private sealed record UsageBuild(string Form, object Snapshots, object Settings, int ApplicationPage, string QuotaPages, int Theme, string Language, long Minute, double Dpi, double Scale);
 
-    private UsageBuild? ColumnsBuild()
+    private UsageBuild? ColumnsBuild(ColumnFit? fit)
     {
-        if (_details || !Settings.UsagePage || Settings.EnabledApps.Count == 0) return null;
-        var columns = DashboardUsage.Columns(Settings, Snapshots);
-        if (columns.Count == 0) return null;
-        var fit = FitColumns(columns, ContentCanvas.Width, ContentCanvas.Height);
-        return new UsageBuild($"{fit.Layout.Tier}|{fit.Layout.Footer}|{fit.Layout.Name}|{fit.Inline}|{fit.Wide}|{fit.Count}", Snapshots, Settings, _applicationPage,
+        if (fit is null) return null;
+        return new UsageBuild(fit.Form, Snapshots, Settings, _applicationPage,
             string.Join(",", _quotaPages.OrderBy(page => page.Key).Select(page => $"{page.Key:N}:{page.Value}")), Look.Generation, Loc.Language,
             DateTime.Now.Ticks / TimeSpan.TicksPerMinute, VisualTreeHelper.GetDpi(this).DpiScaleY, _scale);
     }
 
-    public void RenderUsage()
+    public void RenderUsage() => RenderUsage(resizingColumns: false);
+    private void RenderUsage(bool resizingColumns)
     {
         if (UsageContent is null) return;
         if (IsWeatherPage) { RenderWeather(); return; }
@@ -175,13 +183,15 @@ public partial class MainWindow
         if (IsShelfPage) { RenderShelf(lazy: true); return; }
         if (CurrentPage == DeckPage.Devices) { RenderDevices(); return; }
         if (CurrentPage == DeckPage.Agenda) { RenderAgendaPage(); return; }
+        var fit = FitColumns();
+        var build = ColumnsBuild(fit);
+        if (resizingColumns && build == _usageBuilt) return;
         // Only a page that was on screen hands over; one that arrives by the page switch or with the panel opening comes in whole.
         bool shown = UsageContent.IsVisible && _expanded && !_preview;
         ShowPageContent(DeckPage.Usage);
         if (!Settings.UsagePage) _details = false;
         RefreshStatus();
         if (_detailPopup is not null) { _flippedColumn = null; return; }
-        var build = ColumnsBuild();
         if (build is not null && build == _usageBuilt && _usageHandover == Handover.None && UsageContent.Children.Count > 0)
         {
             // The page as it was built; another page may have taken the header meanwhile.
@@ -193,7 +203,7 @@ public partial class MainWindow
         var motion = _usageHandover; _usageHandover = Handover.None;
         string form = _usageForm;
         _handover.Hold(UsageContent);
-        RenderUsagePage();
+        RenderUsagePage(fit);
         _usageBuilt = build; _usageHeaderBuilt = _header;
         if (motion == Handover.None && form.Length > 0 && form != _usageForm) motion = Handover.Morph;
         if (!shown) motion = Handover.None;
@@ -206,7 +216,7 @@ public partial class MainWindow
         foreach (var part in new UIElement[] { ModelToolbar, PageSwitch, ClockLabel }) PageHandover.Arrive(part, motion);
     }
 
-    private void RenderUsagePage()
+    private void RenderUsagePage(ColumnFit? fit)
     {
         if (_modelScroll is { IsLoaded: true }) _modelScrollOffset = _modelScroll.VerticalOffset;
         _modelScroll = null;
@@ -218,11 +228,10 @@ public partial class MainWindow
         ModelToolbar.Visibility = _details ? Visibility.Visible : Visibility.Collapsed;
 
         // The compact rings may keep the data current while the AI usage page itself is switched off.
-        IReadOnlyList<AppEntry> apps = Settings.UsagePage ? Settings.EnabledApps : [];
         IReadOnlyList<ProviderId> statistics = Settings.UsagePage ? Settings.StatisticsProviders : [];
         SynchronizeModelSelection(statistics);
         if (_details) RenderModelToolbar(statistics);
-        if (apps.Count == 0)
+        if (fit is null && !(_details && Settings.UsagePage && Settings.EnabledApps.Count > 0))
         {
             _usageForm = "empty";
             var empty = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -236,7 +245,7 @@ public partial class MainWindow
         // Totals of the previous run (UsageLastSeen) are dimmed row by row in the details (RenderModels), never the page itself, whose
         // opacity the page hand-over animates.
         if (_details) { _usageForm = "details"; RenderModels(DashboardUsage.Statistics(Settings, Snapshots)); }
-        else RenderColumns(DashboardUsage.Columns(Settings, Snapshots));
+        else RenderColumns(fit!);
     }
 
     // A joined switch: one rounded strip, the selected segment filled. Buttons carry accessible names. With a glide key the fill
@@ -317,9 +326,9 @@ public partial class MainWindow
         return new QuotaView(pages[page], pages.Count, page, slots);
     }
 
-    private void RenderColumns(IReadOnlyList<DashboardColumn> columns)
+    private void RenderColumns(ColumnFit fit)
     {
-        int pageSize = Math.Max(1, (int)((ContentCanvas.Width - 40) / AppPresets.MinimumColumnWidth));
+        var (columns, layout, inline, wide, count, pageSize, columnWidth, views, top) = fit;
         int pages = Math.Max(1, (columns.Count + pageSize - 1) / pageSize);
         _applicationPage = Math.Clamp(_applicationPage, 0, pages - 1);
         if (pages > 1)
@@ -338,18 +347,16 @@ public partial class MainWindow
             ApplicationPages.Children.Add(controls); ApplicationPages.Visibility = Visibility.Visible;
         }
         // See FitColumns. A short last page leaves its remaining columns empty.
-        var (layout, inline, wide, count, columnWidth, views, top) = FitColumns(columns, ContentCanvas.Width, ContentCanvas.Height);
-        _usageForm = $"{layout.Tier}|{layout.Footer}|{layout.Name}|{inline}|{wide}|{count}";
+        _usageForm = fit.Form;
         int first = _applicationPage * pageSize;
-        columns = columns.Skip(first).Take(pageSize).ToList(); views = views.Skip(first).Take(pageSize).ToList();
         ApplyPageHeader(PanelHeader.For(top, EdgeInset + layout.ColumnPad));
         UsageContent.Margin = new Thickness(EdgeInset, 0, EdgeInset, layout.Bottom);
         // Spare height is always split evenly above and below the quotas, so resizing moves them smoothly
         // instead of pinning them under the title until a threshold is crossed.
         const bool center = true;
         var grid = new UniformGrid { Columns = count, Rows = 1 };
-        for (int i = 0; i < columns.Count; i++)
-            grid.Children.Add(Column(columns[i].Entry, columns[i].Quota, columns[i].Usage, views[i], layout, inline, wide, center, i > 0, columnWidth - layout.ColumnPad * 2 - (i > 0 ? 1 : 0)));
+        for (int i = first; i < Math.Min(first + pageSize, columns.Count); i++)
+            grid.Children.Add(Column(columns[i].Entry, columns[i].Quota, columns[i].Usage, views[i], layout, inline, wide, center, i > first, columnWidth - layout.ColumnPad * 2 - (i > first ? 1 : 0)));
         UsageContent.Children.Add(grid);
     }
 

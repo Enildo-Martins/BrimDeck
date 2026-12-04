@@ -201,11 +201,10 @@ public static class Shelf
     // The first line that has text and how many lines follow it, for the one-line row ("+N 行").
     public static (string First, int More) FirstLine(string text)
     {
-        var lines = text.Replace("\r\n", "\n").Split('\n');
-        int first = Array.FindIndex(lines, line => line.Trim().Length > 0);
-        if (first < 0) return ("", 0);
-        int last = Array.FindLastIndex(lines, line => line.Trim().Length > 0);
-        return (lines[first].Trim().Replace('\t', ' '), last - first);
+        var body = text.AsSpan().Trim();
+        int end = body.IndexOf('\n');
+        if (end < 0) return (text.Trim().Replace('\t', ' '), 0);
+        return (body[..end].TrimEnd().ToString().Replace('\t', ' '), body.Count('\n'));
     }
 
     public static int LineCount(string text) => text.Length == 0 ? 0 : text.Count(c => c == '\n') + 1;

@@ -371,8 +371,28 @@ public partial class MainWindow
         {
             case ClipKind.Image:
             {
-                var image = new Image { Source = _app.Shelf.Picture(clip.Id), Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, HorizontalAlignment = HorizontalAlignment.Center };
+                var image = new Image { Source = _app.Shelf.CachedThumb(clip.Id), Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
                 RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+                CancellationTokenSource? reading = null;
+                async void LoadPicture(object sender, DependencyPropertyChangedEventArgs args)
+                {
+                    if (!image.IsVisible) { reading?.Cancel(); return; }
+                    using var request = new CancellationTokenSource();
+                    reading = request;
+                    try
+                    {
+                        var picture = await _app.Shelf.ReadDetailPicture(clip.Id, request.Token);
+                        if (!request.IsCancellationRequested)
+                        {
+                            image.IsVisibleChanged -= LoadPicture;
+                            image.StretchDirection = StretchDirection.DownOnly;
+                            image.Source = picture;
+                        }
+                    }
+                    catch (OperationCanceledException) when (request.IsCancellationRequested) { }
+                    finally { if (ReferenceEquals(reading, request)) reading = null; }
+                }
+                image.IsVisibleChanged += LoadPicture;
                 return new Border { Child = image, Margin = new Thickness(0, 2, 0, 2) };
             }
             case ClipKind.Color when Shelf.TryColor(clip.Text, out var c):

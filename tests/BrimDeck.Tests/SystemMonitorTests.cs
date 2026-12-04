@@ -114,6 +114,14 @@ static class SystemMonitorTests
         check("Monitor folding ranks by memory", byMemory.Select(p => p.Pid).SequenceEqual([3, 1, 4]) && byMemory[1].MemoryBytes == 600);
         var byGpu = ProcessSample.Folded(list, ProcessSort.Gpu, gpu);
         check("Monitor folding ranks by GPU", byGpu.Select(p => p.Pid).SequenceEqual([3, 2, 4]) && byGpu[1].GpuPercent == 16);
+        var all = ProcessSample.FoldedRanks(list, gpu);
+        check("Folding all ranks shares app totals and preserves each sort's representative and member order",
+            all.Top[0] is { Pid: 2, CpuPercent: 45, MemoryBytes: 600, GpuPercent: 16 }
+            && all.ByMemory[1] is { Pid: 1, CpuPercent: 45, MemoryBytes: 600, GpuPercent: 16 }
+            && all.ByGpu[1] is { Pid: 2, CpuPercent: 45, MemoryBytes: 600, GpuPercent: 16 }
+            && all.Top[0].Members.Select(p => p.CpuPercent).SequenceEqual([30d, 10, 5])
+            && all.ByMemory[1].Members.Select(p => p.CpuPercent).SequenceEqual([10d, 5, 30])
+            && all.ByGpu[1].Members.Select(p => p.CpuPercent).SequenceEqual([30d, 10, 5]));
         check("Monitor folding an empty list", ProcessSample.Folded([], ProcessSort.Cpu).Count == 0);
         var lists = new ProcessList(byCpu, byMemory, byGpu);
         check("Monitor process list picks the ranking", lists.Ranked(ProcessSort.Memory) == byMemory && lists.Ranked(ProcessSort.Cpu) == byCpu
@@ -167,6 +175,11 @@ static class SystemMonitorTests
         held &= ranking.Step(E(("c", 90), ("b", 80)), 1, hold: true).SequenceEqual(["b", "c"]);
         held &= ranking.Step(E(("c", 90), ("b", 40)), 1).SequenceEqual(["c", "b"]);
         check("Monitor ranking: a held ranking keeps its order and puts arrivals last", held);
+
+        ranking = new SteadyRanking(0, 1, 0);
+        ranking.Step(E(("a", 30), ("b", 20), ("c", 10), ("d", 0)), 0);
+        check("Monitor ranking: two promotions pass the earliest qualifying row in an unsorted prefix",
+            ranking.Step(E(("a", 9), ("b", 10), ("c", 12), ("d", 11)), 1).SequenceEqual(["c", "d", "a", "b"]));
 
     }
 

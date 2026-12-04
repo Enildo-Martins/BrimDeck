@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net.NetworkInformation;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -74,13 +75,20 @@ internal sealed partial class WeatherView : Grid
             state = WeatherData.Load(() => _app.Settings);
             await ResumeAsync();
         };
-        Loaded += async (_, _) => { if (IsVisible) await ResumeAsync(); };
-        Unloaded += (_, _) => Pause();
-        System.Net.NetworkInformation.NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
+        Loaded += async (_, _) =>
+        {
+            NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
+            if (IsVisible) await ResumeAsync();
+        };
+        Unloaded += (_, _) =>
+        {
+            NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
+            Pause();
+        };
     }
 
     // "连接恢复后会自动重试": a failed page fetches again once a network is back.
-    private void NetworkChanged(object? sender, System.Net.NetworkInformation.NetworkAvailabilityEventArgs e)
+    private void NetworkChanged(object? sender, NetworkAvailabilityEventArgs e)
     {
         if (!e.IsAvailable) return;
         Dispatcher.BeginInvoke(async () => { if (IsVisible && _failed && !_fetching) await Refresh(); });

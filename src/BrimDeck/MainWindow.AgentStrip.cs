@@ -51,7 +51,7 @@ public partial class MainWindow
     // is built; closing it builds the row (RefreshCompactCounts).
     private void AgentStripChanged()
     {
-        if (_expanded) return;
+        if (_expanded || _islandCovered) return;
         if (AgentStripKey(AgentStripContent()) != _agentStripShown) RenderCompact();
     }
 
@@ -109,6 +109,7 @@ public partial class MainWindow
     // The running time counts once a second; when it needs another digit, the row is built again for the wider time.
     private void StartAgentClock()
     {
+        if (_expanded || !SurfaceOnScreen) return;
         if (_agentClock is null)
         {
             _agentClock = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(1) };
@@ -129,7 +130,7 @@ public partial class MainWindow
     // the time shown is the one from before. It shows the time now and counts on; a time that needs another digit builds the row.
     private void ResumeAgentClock()
     {
-        if (_agentElapsed is not { } shown || _expanded) return;
+        if (_agentElapsed is not { } shown || _expanded || !SurfaceOnScreen) { StopAgentClock(); return; }
         var time = DateTimeOffset.UtcNow - _agentSince;
         if (AgentStacks.ElapsedPattern(time) != _agentElapsedPattern) { RenderCompact(); return; }
         shown.Text = AgentStacks.Elapsed(time);

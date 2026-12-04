@@ -51,6 +51,9 @@ internal static class ShelfTests
         check("Shelf links: the host and the rest are split, www dropped",
             Shelf.SplitLink("https://www.example.com/a/b?c=1") == ("example.com", "/a/b?c=1") && Shelf.SplitLink("https://example.com/") == ("example.com", ""));
         check("Shelf rows: the first line with text and how many follow", Shelf.FirstLine("\n  first\nsecond\n\nthird\n") == ("first", 3) && Shelf.FirstLine("one") == ("one", 0));
+        check("Shelf rows omit outer blank lines and preserve inner lines in a long Windows clipboard entry",
+            Shelf.FirstLine(" \r\n\tfirst\tcolumn  \r\n\r\n" + new string('x', 8192) + "\r\n\t") == ("first column", 2)
+            && Shelf.FirstLine(" \r\n\t\r\n") == ("", 0));
         // A row or block is given the start of a long text only: more than its lines could show in the narrowest letters, so that
         // it is still cut with "…"; a short text, or one with no room known, is given whole.
         string longText = new('字', 10_000);

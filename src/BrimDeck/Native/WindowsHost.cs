@@ -447,7 +447,7 @@ public sealed class WindowsHost : IDisposable
     public static (Rect Bounds, Rect Work, double Scale)? MonitorScreen(IntPtr monitor)
     {
         var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
-        return monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info) ? Screen(monitor) : null;
+        return monitor != IntPtr.Zero && GetMonitorInfo(monitor, ref info) ? Screen(monitor, info) : null;
     }
     // Moves the window without resizing it, in one step and in device pixels.
     public static void MoveTo(Window window, int x, int y)
@@ -507,6 +507,10 @@ public sealed class WindowsHost : IDisposable
     {
         var info = new MONITORINFO { Size = Marshal.SizeOf<MONITORINFO>() };
         GetMonitorInfo(monitor, ref info);
+        return Screen(monitor, info);
+    }
+    private static (Rect Bounds, Rect Work, double Scale) Screen(IntPtr monitor, MONITORINFO info)
+    {
         GetDpiForMonitor(monitor, 0, out var dpi, out _);
         return (info.Monitor.ToRect(), info.Work.ToRect(), dpi > 0 ? dpi / 96.0 : 1);
     }

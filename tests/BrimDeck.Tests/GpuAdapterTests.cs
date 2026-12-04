@@ -41,7 +41,7 @@ internal static class GpuAdapterTests
 
     // The counters of the laptop: two processes on the NVIDIA adapter, the desktop on the Intel one, the software rasterizer, and
     // an NPU, which has counters but is no graphics adapter.
-    private static Dictionary<ulong, GpuTotals> Counters(GpuCounters counters, double nvidia3D = 30, double intel3D = 55) => counters.Sum(
+    private static Dictionary<ulong, GpuTotals> Counters(GpuCounters counters, double nvidia3D = 30, double intel3D = 55, bool includeProcesses = true) => counters.Sum(
         [
             ("pid_100_luid_0x00000000_0x0001795E_phys_0_eng_0_engtype_3D", nvidia3D / 2), ("pid_200_luid_0x00000000_0x0001795E_phys_0_eng_0_engtype_3D", nvidia3D / 2),
             ("pid_100_luid_0x00000000_0x0001795E_phys_0_eng_2_engtype_VideoDecode", 40), ("pid_100_luid_0x00000000_0x0001795E_phys_0_eng_3_engtype_Compute_0", 5),
@@ -50,7 +50,7 @@ internal static class GpuAdapterTests
             ("pid_400_luid_0x00000000_0x0002B001_phys_0_eng_0_engtype_Compute", 70), ("_Total", 12)
         ],
         [("luid_0x00000000_0x0001795E_phys_0", 1_180_934_144), ("luid_0x00000000_0x0000C5E2_phys_0", 0), ("luid_0x00000000_0x0001A557_phys_0", 0)],
-        [("luid_0x00000000_0x0001795E_phys_0", 142_532_608), ("luid_0x00000000_0x0000C5E2_phys_0", 600_000_000)]);
+        [("luid_0x00000000_0x0001795E_phys_0", 142_532_608), ("luid_0x00000000_0x0000C5E2_phys_0", 600_000_000)], includeProcesses);
 
     private static IReadOnlyDictionary<ulong, GpuAdapter> Described(ulong nvidia = Nvidia, ulong intel = Intel) => GpuReadings.Keyed([
         new GpuAdapter(nvidia, "NVIDIA GeForce RTX 4060 Laptop GPU", 0x10DE, 0x28E0, 0x3D6217AA, 7956UL << 20, GpuKind.Discrete),
@@ -65,6 +65,11 @@ internal static class GpuAdapterTests
         check("GPU totals: an adapter's usage is its busiest engine type", totals[Nvidia].Usage == 40 && totals[Intel].Usage == 55);
         check("GPU totals: memory per adapter, unlisted is unknown", totals[Nvidia].Dedicated == 1_180_934_144 && totals[Intel].Shared == 600_000_000 && totals[Warp].Shared is null);
         var usage = counters.ProcessUsage!;
+        var compact = Counters(counters, includeProcesses: false);
+        check("GPU totals: a reading without the process list keeps adapter usage and memory, and drops process shares",
+            counters.ProcessUsage is null && compact[Nvidia].Usage == totals[Nvidia].Usage && compact[Intel].Shared == totals[Intel].Shared);
+        Counters(counters);
+        check("GPU process usage: reopening the list gets shares on its first reading", counters.ProcessUsage?.Of(100) == 40);
         check("GPU process usage: each process's busiest engine (Task Manager)", usage.Of(100) == 40 && usage.Of(200) == 15
             && usage.Of(300) == 90 && usage.Of(400) == 70 && usage.Of(999) == 0);
         // 100 and 200 share the NVIDIA 3D engine (15 + 15) and 100 also decodes video at 40: the busiest engine is 40, not 40 + 15.

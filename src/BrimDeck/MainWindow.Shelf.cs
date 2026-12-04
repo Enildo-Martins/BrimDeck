@@ -190,7 +190,8 @@ public partial class MainWindow
             _shelfStale = false; _shelfBuilt = build;
             // The pointer may have left a row that is about to be replaced; its scroll positions are kept.
             RememberShelfScroll();
-            ShelfContent.Children.Clear(); _shelfRows.Clear(); _rowRules.Clear(); _shelfTimes.Clear(); _shelfFacts.Clear(); _shelfTabs.Clear(); _fileFrame = null; _fileTotal = null;
+            ShelfContent.Children.Clear();
+            ClearShelfRows();
         }
         // The header's own parts are set again either way: another page shown meanwhile has hidden them.
         RenderShelfToolbar(width);
@@ -202,6 +203,13 @@ public partial class MainWindow
         // Side by side or stacked as cards (MainWindow.ShelfArrange.cs).
         ShelfContent.Children.Add(ShelfColumns(layout));
         RefocusTyping();
+    }
+
+    // Rows and controls from the previous layout can keep their whole detached visual tree alive through their parent.
+    private void ClearShelfRows()
+    {
+        _shelfRows.Clear(); _rowRules.Clear(); _shelfTimes.Clear(); _shelfFacts.Clear(); _shelfTabs.Clear();
+        _fileFrame = null; _fileTotal = null; _divider = null; _acrossViewer = null; _acrossGlide = null;
     }
     // During a resize, and while the divider between the columns is dragged, the page is built again only where its sizes step (row
     // height, type size, what the file rows show); in between the file column takes the width the new size gives it and the clipboard
@@ -722,14 +730,15 @@ public partial class MainWindow
     }
     private Border ClipRow(ClipEntry clip, ShelfLayout layout)
     {
-        bool two = layout.TwoLines && clip.Kind is ClipKind.Text or ClipKind.Code && Shelf.LineCount(clip.Text.Trim()) > 1 || layout.TwoLines && clip.Kind == ClipKind.Image;
+        bool two = layout.TwoLines && (clip.Kind == ClipKind.Image || clip.Kind is ClipKind.Text or ClipKind.Code && clip.Text.AsSpan().Trim().Contains('\n'));
         double height = two ? layout.Row + (clip.Kind == ClipKind.Image ? Math.Max(0, layout.ThumbHeight + 6 - layout.Row) : layout.Body * 1.45) : layout.Row;
         var frame = RowFrame(layout, height, _picked.Contains(clip.Id));
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var content = ClipContent(clip, layout, two);
+        var firstLine = Shelf.FirstLine(clip.Text);
+        var content = ClipContent(clip, layout, two, firstLine);
         grid.Children.Add(content);
         // In "全部", the categories an entry is in, in their order: a dot in each one's color, a star for "常用", at most three (the
         // tip names them all). Under the pointer they give way, as the time does (ShowMore).
@@ -741,7 +750,7 @@ public partial class MainWindow
         end.Mark = mark; TrackTime(clip, exact: false, end.Label, end.Label);
         Grid.SetColumn(aux, 2); grid.Children.Add(aux);
         frame.Child = grid;
-        AutomationProperties.SetName(frame, clip.Kind == ClipKind.Image ? Loc.T("图片", "Picture") : Shelf.FirstLine(clip.Text).First);
+        AutomationProperties.SetName(frame, clip.Kind == ClipKind.Image ? Loc.T("图片", "Picture") : firstLine.First);
         _shelfRows[clip.Id] = (frame, aux);
         AttachRow(frame, aux, ShelfSide.Clipboard, clip.Id, picked: _picked.Contains(clip.Id),
             click: () => ClickClip(clip),
@@ -757,7 +766,7 @@ public partial class MainWindow
         void Show(System.Windows.Media.Imaging.BitmapSource? picture) { if (picture is not null) frame.Background = new ImageBrush(picture) { Stretch = Stretch.UniformToFill }; }
         Show(_app.Shelf.Thumb(id, (int)Math.Ceiling(width * 2), Show));
     }
-    private FrameworkElement ClipContent(ClipEntry clip, ShelfLayout layout, bool two)
+    private FrameworkElement ClipContent(ClipEntry clip, ShelfLayout layout, bool two, (string First, int More) firstLine)
     {
         // The text is given no more than the column's width holds (Shelf.Shown); the row's own room is less.
         double room = layout.ClipColumn;
@@ -792,14 +801,14 @@ public partial class MainWindow
             default:
             {
                 bool code = clip.Kind == ClipKind.Code;
-                var (first, more) = Shelf.FirstLine(clip.Text);
+                var (first, more) = firstLine;
                 if (two)
                 {
-                    var lines = clip.Text.Replace("\r\n", "\n").Split('\n').Select(line => line.TrimEnd()).Where(line => line.Trim().Length > 0).ToList();
-                    string shown = string.Join("\n", lines.Take(2).Select(line => Shelf.Shown(code ? line.Replace("\t", "  ") : line.Trim(), room, layout.Body)));
+                    var lines = ClipPreviewLines(clip.Text, 2, out int count);
+                    string shown = string.Join("\n", lines.Select(line => Shelf.Shown(code ? line.Replace("\t", "  ") : line.Trim(), room, layout.Body)));
                     var block = Highlighted(shown, layout.Body, Look.Primary, mono: code);
                     block.TextWrapping = TextWrapping.NoWrap;
-                    if (lines.Count > 2) { block.Inlines.Add(new Run("  +" + (lines.Count - 2) + Loc.T(" 行", " lines")) { Foreground = UI.Brush(Look.Tertiary), FontSize = layout.Aux }); }
+                    if (count > 2) { block.Inlines.Add(new Run("  +" + (count - 2) + Loc.T(" 行", " lines")) { Foreground = UI.Brush(Look.Tertiary), FontSize = layout.Aux }); }
                     return block;
                 }
                 var line = Highlighted(Shelf.Shown(first, room, layout.Body), layout.Body, Look.Primary, mono: code);

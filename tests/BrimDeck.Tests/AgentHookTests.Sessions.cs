@@ -8,6 +8,24 @@ internal static partial class AgentHookTests
 {
     private static void Sessions(Action<string, bool> check)
     {
+        var folder = Path.Combine(Path.GetTempPath(), "BrimDeck-AgentSeen-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SettingsStore(folder);
+            var current = store.Load();
+            var profile = Profiles.Duplicate(current, current.CurrentProfile, "Other display");
+            current.Profiles.Add(profile);
+            var cached = Profiles.For(current, profile.Id);
+            bool first = AgentHarnesses.MarkSeen("claude", current, [cached]);
+            bool repeated = AgentHarnesses.MarkSeen("claude", current, [cached]);
+            bool unknown = AgentHarnesses.MarkSeen("custom-agent", current, [cached]);
+            store.Save(Profiles.Store(current, profile.Id, cached));
+            check("Only the first report marks a catalog tool connected, including cached profiles and the next launch",
+                first && !repeated && !unknown && current.AgentHarnessesSeen.SequenceEqual(["claude"])
+                && cached.AgentHarnessesSeen.SequenceEqual(["claude"]) && store.Load().AgentHarnessesSeen.SequenceEqual(["claude"]));
+        }
+        finally { if (Directory.Exists(folder)) Directory.Delete(folder, true); }
+
         var sessions = new AgentSessions();
         check("Sessions: a report adds a session and the same one again changes nothing", sessions.Apply(Report("working", title: "fix"), T0) && !sessions.Apply(Report("working"), T0.AddSeconds(5))
             && sessions.All.Single() is { State: AgentState.Working, Prompt: "fix", Project: "app", StartedAt: var started } && started == T0);

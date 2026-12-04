@@ -37,6 +37,7 @@ internal sealed partial class PlannerPage : Grid
     private AgendaLayout _layout;
     private string _frameKey = "", _shownKey = "", _lookKey = "";
     private double _width, _height, _cell = AgendaCalendar.CellHeight;
+    private (int Revision, DateOnly Month, DateOnly Day, DateOnly Today, AgendaWeekStart First, double Cell)? _calendarDrawn;
 
     // The frame's parts; their contents are set by Show.
     private Grid _monthHead = null!, _monthGrid = null!, _dayHead = null!, _week = null!;
@@ -86,7 +87,7 @@ internal sealed partial class PlannerPage : Grid
         // the width or height where the layout changes is such a press).
         bool rebuilt = frame != _frameKey;
         if (rebuilt) { _frameKey = frame; BuildFrame(); _shownKey = ""; }
-        else if (cellChanged && _layout == AgendaLayout.Wide && _shownKey.Length > 0) ShowMonth();
+        else if (cellChanged && _layout == AgendaLayout.Wide && _shownKey.Length > 0) ShowCalendar();
         if (_layout == AgendaLayout.Wide && ColumnDefinitions.Count == 3)
         {
             var (month, divider) = AgendaCalendar.WideColumns(panelWidth);
@@ -126,6 +127,7 @@ internal sealed partial class PlannerPage : Grid
 
     private void BuildFrame()
     {
+        _calendarDrawn = null;
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
         _monthHead = new Grid { Height = 24 };
         _dayHead = new Grid { Height = 24 };
@@ -213,7 +215,7 @@ internal sealed partial class PlannerPage : Grid
             case AgendaLayout.Wide:
                 Head(_monthHead, Title(AgendaText.Month(_month.Year, _month.Month)), null, _month != new DateOnly(today.Year, today.Month, 1), Loc.T("上个月", "Previous month"), Loc.T("下个月", "Next month"), -1, false);
                 Head(_dayHead, DayTitle(), Switches(), false, null, null, 0, false);
-                ShowMonth();
+                ShowCalendar();
                 break;
             case AgendaLayout.Narrow when _noteTyping:
                 // Typing in the note: the week folds away and the head names the day, with "完成" to stop typing.
@@ -227,7 +229,7 @@ internal sealed partial class PlannerPage : Grid
                 _week.Visibility = Visibility.Visible;
                 var first = AgendaCenter.Habits.AgendaWeekStart;
                 Head(_monthHead, Title(AgendaText.Month(_day.Year, _day.Month)), null, AgendaCalendar.WeekStart(_day, first) != AgendaCalendar.WeekStart(today, first), Loc.T("上一周", "Previous week"), Loc.T("下一周", "Next week"), -7, true);
-                ShowWeek();
+                ShowCalendar();
                 break;
             default:
                 Head(_dayHead, DayTitle(), null, _day != today, Loc.T("前一天", "Previous day"), Loc.T("后一天", "Next day"), -1, true, days: true);
@@ -418,12 +420,23 @@ internal sealed partial class PlannerPage : Grid
 
     // ---- The month and the week ----
 
-    private void ShowMonth()
+    // Changing the day's view, editing a row, or ticking to the next minute leaves the calendar cells in place.
+    // A new layout, theme or language builds a new frame, which clears _calendarDrawn.
+    private void ShowCalendar()
+    {
+        var first = AgendaCenter.Habits.AgendaWeekStart;
+        var key = (Book.Revision, _month, _day, Today, first, _cell);
+        if (_calendarDrawn == key) return;
+        if (_layout == AgendaLayout.Wide) ShowMonth(first);
+        else ShowWeek(first);
+        _calendarDrawn = key;
+    }
+
+    private void ShowMonth(AgendaWeekStart weekStart)
     {
         _monthGrid.Children.Clear(); _monthGrid.RowDefinitions.Clear(); _monthGrid.ColumnDefinitions.Clear();
         for (int i = 0; i < 7; i++) _monthGrid.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 6; i++) _monthGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(_cell) });
-        var weekStart = AgendaCenter.Habits.AgendaWeekStart;
         if (_weekdays is not null) FillWeekdays(_weekdays, weekStart);
         var first = AgendaCalendar.FirstShown(_month.Year, _month.Month, weekStart);
         int rows = AgendaCalendar.Rows(_month.Year, _month.Month, weekStart);
@@ -436,10 +449,10 @@ internal sealed partial class PlannerPage : Grid
         }
     }
 
-    private void ShowWeek()
+    private void ShowWeek(AgendaWeekStart weekStart)
     {
         _week.Children.Clear(); _week.ColumnDefinitions.Clear();
-        var start = AgendaCalendar.WeekStart(_day, AgendaCenter.Habits.AgendaWeekStart);
+        var start = AgendaCalendar.WeekStart(_day, weekStart);
         var marks = Book.Marks(start, 7);
         for (int i = 0; i < 7; i++)
         {

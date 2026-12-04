@@ -16,25 +16,19 @@ internal sealed record UsageTrendSeries(string Name, string Color, IReadOnlyList
 internal sealed class UsageTrendGraph : FrameworkElement
 {
     private PanelLook Look => PanelLook.Of(this);
-    private IReadOnlyList<UsageTrendSeries> _series = [];
-    private IReadOnlyList<UsageTrendPoint> _days = [];
-    private bool _cost, _hourly;
+    private readonly IReadOnlyList<UsageTrendSeries> _series;
+    private readonly IReadOnlyList<UsageTrendPoint> _days;
+    private readonly bool _cost, _hourly;
     private int _hot = -1;
     private readonly ToolTip _tip = new();
 
-    public UsageTrendGraph()
+    public UsageTrendGraph(IReadOnlyList<UsageTrendSeries> series, IReadOnlyList<UsageTrendPoint> totals, bool cost, bool hourly)
     {
+        _series = series; _days = totals; _cost = cost; _hourly = hourly;
         ClipToBounds = true;
         SnapsToDevicePixels = true;
         _tip.Placement = System.Windows.Controls.Primitives.PlacementMode.Mouse;
         _tip.PlacementTarget = this;
-    }
-
-    public void Set(IReadOnlyList<UsageTrendSeries> series, bool cost, bool hourly)
-    {
-        _series = series; _days = UsageTrend.Sum([.. series.Select(s => s.Points)]); _cost = cost; _hourly = hourly;
-        _hot = -1; _tip.IsOpen = false;
-        InvalidateVisual();
     }
 
     private string Amount(UsageTrendPoint day) => _cost

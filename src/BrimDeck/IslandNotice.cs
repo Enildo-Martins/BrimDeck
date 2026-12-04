@@ -206,7 +206,7 @@ internal sealed partial class IslandNotice : Window
             Show();
             // Shown on a monitor with another scale, Windows has just given the window that scale; it is placed again in it.
             Place();
-            Dress();
+            if (VisualTreeHelper.GetDpi(this).DpiScaleX != _dpi) Dress();
             NoticeNative.BringToTop(new WindowInteropHelper(this).Handle);
             // The two windows reach the screen on frames of their own: the island underneath is hidden only once this window has
             // drawn the same island over it, so no frame shows neither. In a part's place the island stays.
@@ -398,8 +398,8 @@ internal sealed partial class IslandNotice : Window
         _shape = _deck.Collapsed;
         _frame = _deck.Frame;
         var surface = _shape.Surface;
-        double scale = (WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen()).Scale;
-        var island = OnPixels(new Rect(surface.X, surface.Y, Math.Max(1, surface.Width), Math.Max(1, surface.Height)));
+        var (bounds, _, scale) = WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen();
+        var island = OnPixels(new Rect(surface.X, surface.Y, Math.Max(1, surface.Width), Math.Max(1, surface.Height)), bounds, scale);
         _k = Form switch { IslandForm.Capsule => Math.Max(1, surface.Height) / IslandLiquid.DesignHeight, IslandForm.Notch => Math.Max(.5, _shape.BottomRadius / CollapsedLimits.NotchCorner), _ => Math.Max(.5, _deck.Scale) };
         double side = Form == IslandForm.Line ? 40 : 28, below = Form == IslandForm.Line ? 32 : 26;
         var stage = new Rect(island.X - side * _k, island.Y - 26 * _k, island.Width + 2 * side * _k, island.Height + (26 + below) * _k);
@@ -416,8 +416,8 @@ internal sealed partial class IslandNotice : Window
         bool mirrored = Mirrors(_frame);
         var upright = mirrored ? FlipY : Transform.Identity;
         _content.RenderTransform = upright; _buttons.RenderTransform = upright;
-        Place();
-        foreach (var layer in Layers) { layer.Width = stage.Width; layer.Height = stage.Height; layer.Fit(_dpi, stage.Width, stage.Height); }
+        Place(bounds, scale);
+        foreach (var layer in Layers) { layer.Width = stage.Width; layer.Height = stage.Height; }
         _part = PartOf(_item) is { } part ? new Rect(part.X - stage.X, part.Y - stage.Y, part.Width, part.Height) : null;
         // The pointer's area: the island (a part's place), and for the thin indicator the band round it the island's own hover area takes.
         var hit = _part ?? (Form == IslandForm.Line ? new Rect(_island.X - 12, 0, _island.Width + 24, _island.Bottom + 10) : _island);
@@ -430,7 +430,6 @@ internal sealed partial class IslandNotice : Window
         if (mirrored) { clip = clip.Clone(); clip.Transform = new ScaleTransform(1, -1, 0, _island.Height / 2); }
         _content.Clip = clip;
         _still = null; _rest = null; _restRim = null; _sampled = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
-        Redraw();
     }
 
     // The island on the device pixels the island underneath is drawn on. Its edges in DIPs fall between pixels at a display scale
@@ -438,9 +437,8 @@ internal sealed partial class IslandNotice : Window
     // half a pixel off it, and its words, placed by layout rounding from the same fraction, a pixel below its midline. The island
     // underneath is taken as drawn while it is at rest where the shape puts it; moving, or not yet shown, the surface's edges are
     // rounded to the nearest pixels instead.
-    private Rect OnPixels(Rect island)
+    private Rect OnPixels(Rect island, Rect bounds, double scale)
     {
-        var (bounds, _, scale) = WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen();
         if (_deck.Island is { } drawn && scale > 0 && PresentationSource.FromVisual(drawn) is not null && drawn.ActualWidth > 0 && drawn.ActualHeight > 0)
         {
             var pixels = new Rect(drawn.PointToScreen(new Point(0, 0)), drawn.PointToScreen(new Point(drawn.ActualWidth, drawn.ActualHeight)));
@@ -479,6 +477,10 @@ internal sealed partial class IslandNotice : Window
     private void Place()
     {
         var (bounds, _, scale) = WindowsHost.MonitorScreen(_deck.HotkeyMonitor) ?? WindowsHost.PrimaryScreen();
+        Place(bounds, scale);
+    }
+    private void Place(Rect bounds, double scale)
+    {
         var onScreen = _frame.ToScreen(new DipRect(_stageRect.X, _stageRect.Y, _stageRect.Width, _stageRect.Height));
         Width = onScreen.Width; Height = onScreen.Height;
         int x = (int)Math.Round(bounds.Left + onScreen.X * scale), y = (int)Math.Round(bounds.Top + onScreen.Y * scale);
@@ -497,8 +499,22 @@ internal sealed partial class IslandNotice : Window
         var smoothing = _deck.Island is { } island ? TextOptions.GetTextRenderingMode(island) : TextRenderingMode.Auto;
         if (smoothing == TextRenderingMode.Auto) _stage.ClearValue(TextOptions.TextRenderingModeProperty);
         else TextOptions.SetTextRenderingMode(_stage, smoothing);
-        _fill = null; _rim = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
+        _fill = null; _rim = null; _edgeBrushes = null; _edgeMask = null; _rimBrush = null; _gradient = null;
+        _edgeLight = null;
         _surfaceOpacity = _deck.Island is { } shown ? Math.Clamp(shown.SurfaceOpacity, 0, 1) : 1;
+        DressEffects();
+        foreach (var layer in Layers) layer.Fit(dpi, _stageRect.Width, _stageRect.Height);
+        Redraw();
+    }
+
+    // Assigning an Effect again replaces its rendering resource, including when the next notice uses the same material and scale.
+    private (NoticeLook Look, double Scale, bool Line, bool SeeThrough)? _layerEffects;
+    private void DressEffects()
+    {
+        bool line = _shape is not null && Form == IslandForm.Line;
+        var key = (_look, _k, line, SeeThrough);
+        if (_layerEffects == key) return;
+        _layerEffects = key;
         // The island's shadow, from a copy of its body behind it; a see-through surface would show that copy, so it has none.
         _shadow.Effect = _look.ShadowOpacity <= 0 || _look.HighContrast || SeeThrough ? null : new DropShadowEffect
         {
@@ -508,12 +524,10 @@ internal sealed partial class IslandNotice : Window
         // The backlight's wide layer and the indicator's bloom are the prototype's blurred copies (σ 3.2; 1.6, 4 and 9), as kernel radii of 3σ.
         _glowWide.Effect = new BlurEffect { Radius = 3.2 * 3 * _k, RenderingBias = RenderingBias.Performance };
         // The shade under the backlight is softer (σ 5.5; the indicator's, under its bloom, 7).
-        _shade.Effect = new BlurEffect { Radius = (_shape is not null && Form == IslandForm.Line ? 7 : 5.5) * 3 * _k, RenderingBias = RenderingBias.Performance };
+        _shade.Effect = new BlurEffect { Radius = (line ? 7 : 5.5) * 3 * _k, RenderingBias = RenderingBias.Performance };
         _bloomSmall.Effect = new BlurEffect { Radius = 1.6 * 3 * _k, RenderingBias = RenderingBias.Performance };
         _bloomMiddle.Effect = new BlurEffect { Radius = 4 * 3 * _k, RenderingBias = RenderingBias.Performance };
         _bloomWide.Effect = new BlurEffect { Radius = 9 * 3 * _k, RenderingBias = RenderingBias.Performance };
-        foreach (var layer in Layers) layer.Fit(dpi, _stageRect.Width, _stageRect.Height);
-        Redraw();
     }
 
     // For pictures of the window taken off screen at a scale of their own (scripts/readme-media): the kept layers are made at
@@ -531,6 +545,7 @@ internal sealed partial class IslandNotice : Window
     private void Relight()
     {
         _edgeBrushes = null;
+        _edgeLight = null;
         foreach (var layer in new[] { _glowWide, _glowCore, _bloomWide, _bloomMiddle, _bloomSmall, _edge }) layer.InvalidateVisual();
     }
 
@@ -847,7 +862,10 @@ internal sealed partial class IslandNotice : Window
     // The light's color on the surface and how strong it is drawn. The backlight's white is the theme's own text color there, which
     // always stands out from the surface; on a light surface that is a dark line, drawn weaker so that it does not read as a border.
     // A chosen color (level 3) is drawn as the theme draws colors chosen outside it.
-    private (Color Color, double Strength) EdgeLight()
+    private (Color Color, double Strength)? _edgeLight;
+    private (Color Color, double Strength) EdgeLight() => _edgeLight ??= ResolveEdgeLight();
+
+    private (Color Color, double Strength) ResolveEdgeLight()
     {
         if (_light != GlowColor) return (_look.AppColor(_light), 1);
         var text = ColorConverter.ConvertFromString(_look.Primary) is Color primary ? Color.FromRgb(primary.R, primary.G, primary.B) : GlowColor;
@@ -866,6 +884,7 @@ internal sealed partial class IslandNotice : Window
     // against the screen. Without the liquid the outline is the island's at rest and the picture is kept; with it the light
     // follows the frame's outline and is drawn again while it shows (Paint), from the few points Sample keeps. (Strokes of the
     // whole outline clipped to its inside, as at first, cost a long island several milliseconds a frame.)
+    private Brush? _edgeMask;
     private void DrawEdgeLight(DrawingContext drawing)
     {
         _edgeMoved = false;
@@ -877,10 +896,13 @@ internal sealed partial class IslandNotice : Window
         var (color, _) = EdgeLight();
         bool notch = Form == IslandForm.Notch;
         // Brightest over the middle and dimmer towards the ends, as the backlight.
-        (double, double)[] stops = notch ? [(0, .6), (.06, .72), (.28, 1), (.72, 1), (.94, .72), (1, .6)] : [(0, .6), (.12, .78), (.32, 1), (.68, 1), (.88, .78), (1, .6)];
-        _edgeBrushes ??= [.. EdgeSteps.Select(step => (Brush)Fade(_island.X, _island.Right, stops, color, step.Alpha))];
+        if (_edgeBrushes is null)
+        {
+            (double, double)[] stops = notch ? [(0, .6), (.06, .72), (.28, 1), (.72, 1), (.94, .72), (1, .6)] : [(0, .6), (.12, .78), (.32, 1), (.68, 1), (.88, .78), (1, .6)];
+            _edgeBrushes = [.. EdgeSteps.Select(step => (Brush)Fade(_island.X, _island.Right, stops, color, step.Alpha))];
+        }
         // The notch's fades out up its shoulders to nothing where they meet the screen.
-        if (notch) drawing.PushOpacityMask(Freeze(new LinearGradientBrush(Colors.Transparent, Colors.Black, new Point(0, _island.Y + _k), new Point(0, _island.Y + Math.Max(2 * _k, _shape.Shoulder * 7 / 16)))
+        if (notch) drawing.PushOpacityMask(_edgeMask ??= Freeze(new LinearGradientBrush(Colors.Transparent, Colors.Black, new Point(0, _island.Y + _k), new Point(0, _island.Y + Math.Max(2 * _k, _shape.Shoulder * 7 / 16)))
             { MappingMode = BrushMappingMode.Absolute }));
         // The line the light begins at is the same for every band: its points are made once.
         if (_edgeLine.Length < count) _edgeLine = new Point[count];
@@ -1441,11 +1463,22 @@ internal sealed partial class IslandNotice : Window
             AddVisualChild(_drawn);
             if (!kept) return;
             _picture = new BitmapCache { SnapsToDevicePixels = true };
-            _keeper = new Canvas { IsHitTestVisible = false, CacheMode = _picture, Children = { (_bounds = new Bounds()), this } };
+            _keeper = new Canvas { IsHitTestVisible = false, Children = { (_bounds = new Bounds()), this } };
         }
         // What stands in the window's tree for this layer.
         public UIElement Element => (UIElement?)_keeper ?? this;
-        public double Shown { set { var element = Element; if (element.Opacity != value) element.Opacity = value; } }
+        private bool _pendingDrawing;
+        public double Shown
+        {
+            set
+            {
+                var element = Element;
+                if (element.Opacity == value) return;
+                element.Opacity = value;
+                if (value > 0 && _keeper is { CacheMode: null }) _keeper.CacheMode = _picture;
+                if (value > 0 && _pendingDrawing) DrawNow();
+            }
+        }
 
         // The picture is drawn at the display's scale and reaches past the layer and its blur by whole device pixels: one whose
         // edge fell between pixels is resampled when drawn. WPF already draws it at the system's DPI, so it is asked only for
@@ -1455,6 +1488,8 @@ internal sealed partial class IslandNotice : Window
             if (_keeper is null || !(scale > 0)) return;
             double render = scale / MainWindow.SystemScale;
             if (_picture!.RenderAtScale != render) _picture.RenderAtScale = render;
+            // The line's bloom and the capsule's backlight use different layers. Only a layer that shows needs a cached surface.
+            if (_keeper.Opacity > 0 && _keeper.CacheMode is null && Ready?.Invoke() == true) _keeper.CacheMode = _picture;
             double spread = Effect switch { BlurEffect blur => blur.Radius, DropShadowEffect shadow => shadow.BlurRadius + shadow.ShadowDepth, _ => 0 };
             double reach = Math.Ceiling((spread + 2) * scale) / scale;
             var area = new Rect(-reach, -reach, Math.Ceiling((width + reach) * scale) / scale + reach, Math.Ceiling((height + reach) * scale) / scale + reach);
@@ -1467,6 +1502,9 @@ internal sealed partial class IslandNotice : Window
         // Draws the layer now. InvalidateVisual still draws it with the next layout pass, for what changes it seldom.
         public void DrawNow()
         {
+            // A theme or layout change also invalidates the other form's lights. Draw a hidden light when it first appears.
+            _pendingDrawing = _keeper is { Opacity: 0 };
+            if (_pendingDrawing) return;
             using var context = _drawn.RenderOpen();
             if (Ready?.Invoke() != false) Draw?.Invoke(context);
         }

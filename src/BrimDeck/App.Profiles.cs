@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
 using BrimDeck.Core;
+using BrimDeck.Core.Agents;
 using BrimDeck.Native;
 
 namespace BrimDeck;
@@ -11,6 +12,14 @@ namespace BrimDeck;
 public partial class App
 {
     private readonly Dictionary<Guid, DeckSettings> _profileSettings = [];
+    internal event Action? AgentSeen;
+
+    internal void MarkAgentSeen(string harness)
+    {
+        if (!AgentHarnesses.MarkSeen(harness, Settings, _profileSettings.Values)) return;
+        QueueSave();
+        AgentSeen?.Invoke();
+    }
     // The rule that holds now, if any; it is found again in the settings after every change, so an edit to it applies at once.
     internal ProfileRule? HoldingRule { get; private set; }
     // A holding rule hides every display; the main panel stays on its display but shows nothing (MainWindow.HiddenByUser).

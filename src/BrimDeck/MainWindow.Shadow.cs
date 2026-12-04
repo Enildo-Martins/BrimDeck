@@ -19,12 +19,20 @@ public partial class MainWindow
 {
     private BitmapCache? _shadowCache;
     private DispatcherTimer? _shadowSettle;
+    private const int ShadowSettleMilliseconds = 250;
+    private long _shadowChangedAt;
 
     private void InitializeShadow()
     {
         _shadowCache = ShadowHost.CacheMode as BitmapCache;
-        _shadowSettle = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(250) };
-        _shadowSettle.Tick += (_, _) => { _shadowSettle.Stop(); if (ShadowHost.Opacity > 0) ShadowHost.CacheMode = _shadowCache; };
+        _shadowSettle = new DispatcherTimer(DispatcherPriority.Background);
+        _shadowSettle.Tick += (_, _) =>
+        {
+            long remaining = ShadowSettleMilliseconds - (Environment.TickCount64 - _shadowChangedAt);
+            if (remaining > 0) { _shadowSettle.Interval = TimeSpan.FromMilliseconds(remaining); return; }
+            _shadowSettle.Stop();
+            if (ShadowHost.Opacity > 0) ShadowHost.CacheMode = _shadowCache;
+        };
         // The host's size follows the island's margin as well (the island sinks into place as the panel closes).
         IslandShadow.SizeChanged += (_, _) => ShadowChanging(); ShadowHost.SizeChanged += (_, _) => ShadowChanging();
         // The color, corners and shoulders the shadow takes from the island; Changed is raised on each frame of a color animation.
@@ -57,8 +65,12 @@ public partial class MainWindow
 
     private void ShadowChanging()
     {
-        if (_shadowSettle is null) return;
-        ShadowHost.CacheMode = null; _shadowSettle.Stop(); _shadowSettle.Start();
+        if (_shadowSettle is null || ShadowHost.Opacity <= 0) return;
+        if (ShadowHost.CacheMode is not null) ShadowHost.CacheMode = null;
+        _shadowChangedAt = Environment.TickCount64;
+        if (_shadowSettle.IsEnabled) return;
+        _shadowSettle.Interval = TimeSpan.FromMilliseconds(ShadowSettleMilliseconds);
+        _shadowSettle.Start();
     }
 
     // The picture is drawn at the display's scale and reaches past the blur by whole device pixels (ShadowBounds): a picture

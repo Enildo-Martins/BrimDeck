@@ -126,6 +126,19 @@ public partial class MainWindow
     private string DevicesKey() => string.Join("|", CurrentDevicesLayout(), Settings.MonitorPalette, Settings.MonitorPalette == MonitorPalette.Custom ? Settings.MonitorCustomColors.Key : "",
         Inks.Key, Loc.Language, Look.Generation, SystemParameters.HighContrast, Settings.DeviceBatteryEstimates);
 
+    // A size change within a layout step stretches these controls. Device changes update the values independently.
+    private void FitDevicesDuringResize()
+    {
+        double height = ContentCanvas.Height;
+        if (_devicesView is not null && DevicesContent.IsVisible && DevicesContent.Children.Contains(_devicesView)
+            && _header == PanelHeader.ForPanel(height).WithControlsOf(SharedHeader()) && _devicesLayout == CurrentDevicesLayout())
+        {
+            DevicesContent.Margin = new Thickness(_header.ContentSide, 0, _header.ContentSide, MonitorBottom(height));
+            return;
+        }
+        RenderDevices();
+    }
+
     // handover: a page on screen crossfades into the new build; false replaces it at once.
     private void RenderDevices(bool handover = true)
     {

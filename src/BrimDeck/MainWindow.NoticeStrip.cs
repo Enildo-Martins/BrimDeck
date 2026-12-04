@@ -49,7 +49,7 @@ public partial class MainWindow
     // open nothing is built; closing it builds the row (RefreshCompactCounts).
     private void NoticeStripChanged()
     {
-        if (_expanded) return;
+        if (_expanded || _islandCovered || !Settings.ShowsNotices(EffectiveStyle)) return;
         var (count, apps) = NoticeStripContent();
         if (NoticeStripKey(count, apps) != _noticeStripShown) RenderCompact();
     }

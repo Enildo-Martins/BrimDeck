@@ -255,6 +255,18 @@ internal sealed class ShelfService : IDisposable
         if (decodeWidth > 0) Keep(id, image, decodeWidth);
         return image;
     }
+    public BitmapSource? CachedThumb(Guid id) => _thumbs.GetValueOrDefault(id).Image;
+
+    // Only one full-size detail needs decoding at a time. A quick step through
+    // the entries cancels queued reads before they allocate another full image.
+    private readonly SemaphoreSlim _detailReader = new(1, 1);
+    public async Task<BitmapSource?> ReadDetailPicture(Guid id, CancellationToken cancel)
+    {
+        await _detailReader.WaitAsync(cancel).ConfigureAwait(false);
+        Interlocked.Increment(ref _reading);
+        try { return await Task.Run(() => Decode(id, 0), cancel).ConfigureAwait(false); }
+        finally { Interlocked.Decrement(ref _reading); _detailReader.Release(); }
+    }
     private void Keep(Guid id, BitmapSource? image, int width)
     {
         if (_thumbs.Count > 300) _thumbs.Clear();

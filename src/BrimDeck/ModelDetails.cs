@@ -534,7 +534,8 @@ public partial class MainWindow
     {
         var series = Settings.StatisticsProviders.Where(_modelApps.Contains).Select(id => new UsageTrendSeries(AppPresets.Name(id), StatisticsTheme(id),
             UsageTrend.Points(result.Rows.Where(row => row.Provider == id).SelectMany(row => row.Entries), range, _trendHourly, list => _app.Prices.Summarize(list)))).ToList();
-        var (peakTokens, peakCost, unpriced) = UsageTrend.Peak(UsageTrend.Sum([.. series.Select(s => s.Points)]));
+        var totals = UsageTrend.Sum([.. series.Select(s => s.Points)]);
+        var (peakTokens, peakCost, unpriced) = UsageTrend.Peak(totals);
         // Peak figure changes with the toggle so Tokens vs Cost is obvious even when daily shapes look alike.
         // A cost peak is only a confirmed amount when every record in the range could be priced.
         string amount = UI.Amount(new CostSummary(peakCost, peakCost > 0 ? 1 : 0, 0, 0));
@@ -566,8 +567,7 @@ public partial class MainWindow
             new(Loc.T("小时", "Hour"), Loc.T("按小时", "By hour"), _trendHourly, () => { _trendHourly = true; _usageHandover = Handover.Dissolve; RenderUsage(); }),
         ], 11, 20, 8, centerText: true, glide: "trend-step");
         Grid.SetColumn(step, 2); head.Children.Add(step);
-        var graph = new UsageTrendGraph();
-        graph.Set(series, _trendCost, _trendHourly);
+        var graph = new UsageTrendGraph(series, totals, _trendCost, _trendHourly);
         Grid.SetRow(graph, 1);
         var block = new Grid { Name = "ModelChart" };
         block.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
