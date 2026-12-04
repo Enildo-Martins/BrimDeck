@@ -187,6 +187,7 @@ public partial class App : Application
             DisplayPower.Install(Dispatcher);
             DisplayPower.Changed += UpdateDeviceDemand;
             DisplayPower.Changed += UpdateMonitorSettingsDemand;
+            DisplayPower.Changed += DisplayPowerTrim;
         });
         _save.Tick += (_, _) => FlushSettings();
         Step(ApplyTray);
@@ -339,8 +340,9 @@ public partial class App : Application
         _profileSettings.Clear();
         RefreshHoldingRule();
         if (memoryChanged) ApplyMemoryMode();
-        // A monitor page switched on in the smooth mode has its counters set up ahead, as at start.
-        else if (MemoryPlan.WarmAtStart) WarmMonitor();
+        // A monitor page switched on in the smooth mode has its counters set up ahead, as at start, and a planner or weather page
+        // or the island's notices switched on their code (PageWarm).
+        else if (MemoryPlan.WarmAtStart) { WarmMonitor(); PageWarm.Start(Dispatcher, Settings); }
         // What a page switched off leaves behind is let go once the settings have rested a while.
         RequestRelease();
         // A different interface font is published at once and reaches every window already made (Fonts.Use); the panels below lay out again with it.

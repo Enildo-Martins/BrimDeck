@@ -19,12 +19,16 @@ namespace BrimDeck;
 // settings are open. The smooth mode also keeps full collections from running while a panel is open (GCLatencyMode.LowLatency),
 // unless memory runs low.
 // What a page switched off in the settings built and read with is let go a while after the switch (ReleaseUnused), in every mode.
+// With the display off, the repeated clean-up stops after the first one (DisplayPowerTrim).
 public partial class App
 {
     private DispatcherTimer? _trim, _release;
     // When something was last used, and when memory was last given back (null: a clean-up is owed, MemoryPlan.TrimDue).
     private DateTime _usedAt = DateTime.UtcNow;
     private DateTime? _trimmedAt;
+    // A clean-up ran while the display was off, so no more repeat until it comes back on; and when it last came back on.
+    private bool _trimmedDark;
+    private DateTime _litAt = DateTime.MinValue;
     internal MemoryPlan MemoryPlan => MemoryPlan.For(Settings.MemoryMode);
 
     // Called whenever a panel collapses, when the settings window closes and when the mode changes: a use, which the clean-up waits
@@ -43,6 +47,13 @@ public partial class App
     {
         _trim?.Stop();
         if (Exiting || MemoryPlan.TrimDue(_usedAt, _trimmedAt) is not { } due) return;
+        if (_trimmedAt is not null)
+        {
+            // An owed clean-up still runs with the display off; the repeated one does not, and resumes TrimEvery after it came on.
+            if (_trimmedDark) return;
+            var lit = _litAt + MemoryPlan.TrimEvery;
+            if (lit > due) due = lit;
+        }
         if (_trim is null)
         {
             _trim = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher);
@@ -60,6 +71,7 @@ public partial class App
         // Someone is using a panel or the settings: try again after the next quiet stretch.
         if (Decks.Any(deck => deck.IsExpanded || deck.IsResizing) || _settingsWindow is { WindowState: not WindowState.Minimized }) { RequestTrim(); return; }
         _trimmedAt = DateTime.UtcNow;
+        _trimmedDark = DisplayPower.Off;
         WeatherData.ReleaseCachedSnapshots();
         WeatherCache.ReleaseMemory();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
@@ -67,6 +79,17 @@ public partial class App
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
         SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
         // While nothing is used, again after the mode's period.
+        ScheduleTrim();
+    }
+
+    // The display went off or came back on. With it off nobody looks at the figure, and a clean-up every TrimEvery only wakes the
+    // process to compact a heap that has barely changed, so after the one that falls due no more follow. Back on, the next one is
+    // TrimEvery later, not at once: the readings and the user come back then, and would bring the pages straight back in.
+    private void DisplayPowerTrim()
+    {
+        if (DisplayPower.Off) return;
+        _litAt = DateTime.UtcNow;
+        _trimmedDark = false;
         ScheduleTrim();
     }
 
@@ -86,7 +109,7 @@ public partial class App
         Monitor?.UsePlan(plan);
         Devices?.UsePlan(plan);
         if (Media is not null) UseMediaPlan(Media, plan);
-        if (plan.WarmAtStart) { WarmMonitor(); PageWarm.Start(Dispatcher); }
+        if (plan.WarmAtStart) { WarmMonitor(); PageWarm.Start(Dispatcher, Settings); }
         UpdateCollectionLatency();
         RequestTrim();
     }
