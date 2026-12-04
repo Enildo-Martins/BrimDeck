@@ -22,8 +22,11 @@ internal sealed class HidInfo
     // The battery usages the collection's feature reports carry (HidBattery.IsBattery): report id, page, usage, link collection
     // and logical range.
     public List<(byte ReportId, ushort Page, ushort Usage, ushort Link, int Min, int Max)> FeatureBatteries = [];
-    // The ids of the output and feature reports the collection declares (0 where it numbers none).
-    public HashSet<byte> OutputIds = [], FeatureIds = [];
+    // The ids of the input, output and feature reports the collection declares (0 where it numbers none).
+    public HashSet<byte> InputIds = [], OutputIds = [], FeatureIds = [];
+    // Each feature report's length in bytes, its id included, where the descriptor makes it plain (FeatureReportSizes); null
+    // where it does not.
+    public IReadOnlyDictionary<byte, int>? FeatureSizes;
     // MI_xx in the path: the USB interface; -1 when the path has none. Worked out once: the readers ask for it every pass.
     public int Interface => _interface ??= Hid.Number(Hid.InterfaceIn, Path);
     // COLxx in the path: the top-level collection where the interface has several; -1 when the path has none.
@@ -112,8 +115,10 @@ internal static class Hid
                     HidP_GetCaps(preparsed, caps);
                     info.Usage = caps[0]; info.UsagePage = caps[1]; info.InputLength = caps[2]; info.OutputLength = caps[3]; info.FeatureLength = caps[4];
                     if (batteries && caps[30] > 0) info.FeatureBatteries = Batteries(preparsed, caps[30]);
+                    info.InputIds = ReportIds(preparsed, 0, caps[23], caps[24]);
                     info.OutputIds = ReportIds(preparsed, 1, caps[26], caps[27]);
                     info.FeatureIds = ReportIds(preparsed, 2, caps[29], caps[30]);
+                    info.FeatureSizes = FeatureReportSizes(preparsed, caps[29], caps[30], caps[4]);
                 }
                 finally { HidD_FreePreparsedData(preparsed); }
             }
@@ -142,7 +147,7 @@ internal static class Hid
         return found;
     }
 
-    // The report ids of one report type (1 output, 2 feature), from its button and value capabilities. HIDP_BUTTON_CAPS and
+    // The report ids of one report type (0 input, 1 output, 2 feature), from its button and value capabilities. HIDP_BUTTON_CAPS and
     // HIDP_VALUE_CAPS are both 72 bytes with the report id at 2.
     private static HashSet<byte> ReportIds(IntPtr preparsed, int type, int buttons, int values)
     {
@@ -160,6 +165,46 @@ internal static class Hid
             for (int i = 0; i < length; i++) ids.Add(buffer[i * 72 + 2]);
         }
         return ids;
+    }
+
+    // The feature reports' lengths, where each report is one plain field of bytes: one value capability per report id, not an
+    // alias, 8 bits a value, its length the count plus the id's byte; the longest equal to the collection's. Null for anything
+    // else (buttons, split or wider fields), so a caller that needs the lengths sends nothing.
+    private static Dictionary<byte, int>? FeatureReportSizes(IntPtr preparsed, int buttons, int values, int maximum)
+    {
+        if (buttons > 0 || values is < 1 or > 32 || maximum is < 2 or > 4096) return null;
+        var buffer = new byte[72 * values];
+        ushort length = (ushort)values;
+        if (HidP_GetValueCaps(2, buffer, ref length, preparsed) != HIDP_STATUS_SUCCESS || length != values) return null;
+        var sizes = new Dictionary<byte, int>();
+        for (int i = 0; i < length; i++)
+        {
+            int at = i * 72;
+            byte id = buffer[at + 2];
+            ushort bits = BitConverter.ToUInt16(buffer, at + 18), count = BitConverter.ToUInt16(buffer, at + 20);
+            if (buffer[at + 3] != 0 || bits != 8 || count == 0 || !sizes.TryAdd(id, count + 1)) return null;
+        }
+        return sizes.Values.Max() == maximum ? sizes : null;
+    }
+
+    // The Bluetooth address of a classic Bluetooth collection, whose path carries none: its device's parent in Windows' device
+    // tree is the Bluetooth device ("BTHENUM\{...}_VID&...\...&<address>_C00000000"). Only the device tree is read, nothing is
+    // sent to the device. Null when the parent is not a Bluetooth device or names no address.
+    public static string? ParentAddress(string path)
+    {
+        if (CM_Locate_DevNodeW(out uint node, InstanceId(path), 0) != 0 || CM_Get_Parent(out uint parent, node, 0) != 0) return null;
+        var buffer = new char[512];
+        if (CM_Get_Device_IDW(parent, buffer, buffer.Length, 0) != 0) return null;
+        string id = new string(buffer).TrimEnd('\0');
+        return id.StartsWith(@"BTHENUM\", StringComparison.OrdinalIgnoreCase) ? Core.Devices.AddressIn(id) : null;
+    }
+    // A collection's device instance id from its interface path: "\\?\hid#a#b#{class}" is "hid\a\b".
+    internal static string InstanceId(string path)
+    {
+        string id = path.StartsWith(@"\\?\", StringComparison.Ordinal) ? path[4..] : path;
+        int tail = id.LastIndexOf("#{", StringComparison.Ordinal);
+        if (tail > 0) id = id[..tail];
+        return id.Replace('#', '\\');
     }
 
     // A battery usage's value from a feature report read on the collection.
@@ -239,6 +284,10 @@ internal static class Hid
     [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "SetupDiGetDeviceInterfaceDetailW")]
     private static extern bool SetupDiGetDeviceInterfaceDetail(IntPtr set, ref SP_DEVICE_INTERFACE_DATA data, IntPtr detail, int size, out int need, IntPtr info);
     [DllImport("setupapi.dll")] private static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Locate_DevNodeW(out uint node, string id, uint flags);
+    [DllImport("cfgmgr32.dll")] private static extern int CM_Get_Parent(out uint parent, uint node, uint flags);
+    [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode)] private static extern int CM_Get_Device_IDW(uint node, [Out] char[] buffer, int length, uint flags);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "CreateFileW")]
     internal static extern IntPtr CreateFile(string path, uint access, uint share, IntPtr security, uint creation, uint flags, IntPtr template);

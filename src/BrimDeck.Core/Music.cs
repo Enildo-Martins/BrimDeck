@@ -47,7 +47,12 @@ public sealed record MediaTrack
     public double Rate { get; init; } = 1;
     public TimeSpan Duration => End > Start ? End - Start : TimeSpan.Zero;
     public string SongKey => $"{Title}\n{Artist}\n{Album}\n{Math.Round(Duration.TotalSeconds)}";
-    public string Caption => string.IsNullOrWhiteSpace(Artist) ? Title : $"{Title} · {Artist}";
+    public string Caption => CaptionFor(MusicCaptionOrder.TitleArtist);
+    public string CaptionFor(MusicCaptionOrder order)
+    {
+        if (string.IsNullOrWhiteSpace(Artist)) return Title;
+        return order == MusicCaptionOrder.ArtistTitle ? $"{Artist} · {Title}" : $"{Title} · {Artist}";
+    }
     public TimeSpan Position(DateTimeOffset now)
     {
         if (!HasTimeline) return TimeSpan.Zero;
@@ -97,6 +102,8 @@ public sealed record CompactMusicLayout(double MiddleWidth, double RingSize, dou
     // Space between the rings and the lyric, only while both have room.
     public double Between { get; init; }
     public double RingThickness { get; init; } = 2;
+    // Drawing scale follows the final diameter, including the nested rings' readability floor.
+    public double RingScale { get; init; } = 1;
     // Fade beside rotating rings and at the lyric's edges.
     public double RingEdge { get; init; } = 3;
     public double TextEdge { get; init; } = 6;
@@ -226,7 +233,13 @@ public sealed record CompactMusicLayout(double MiddleWidth, double RingSize, dou
 
     // A ring's size in the row: its diameter at scale 1 (ring: QuotaRing.Diameter) at this scale, in whole DIPs.
     public static double RingSizeFor(double scale) => RingSizeFor(QuotaRing.Nested, scale);
-    public static double RingSizeFor(double ring, double scale) => Math.Max(1, Whole((double.IsFinite(ring) && ring > 0 ? ring : QuotaRing.Nested) * SafeScale(scale)));
+    public static double RingSizeFor(double ring, double scale)
+    {
+        double diameter = double.IsFinite(ring) && ring > 0 ? ring : QuotaRing.Nested;
+        // Nested rings match the system dials, with a smaller floor that leaves breathing room in a 24 DIP island.
+        return diameter == QuotaRing.Nested ? Math.Max(QuotaRing.NestedMinimum, Whole(16 * SafeScale(scale)))
+            : Math.Max(1, Whole(diameter * SafeScale(scale)));
+    }
 
     // The width the rings and the lyric's fixed slot take without cutting or rotating the rings.
     private static double RingsAndText(double s, int rings, bool text, double size, double textSlot = 0)
@@ -301,55 +314,18 @@ public sealed record CompactMusicLayout(double MiddleWidth, double RingSize, dou
         textWidth = Math.Max(0, textWidth); ringWidth = Math.Max(0, ringWidth);
         // Whole rings inside the region, for reference; the region itself is not rounded to them.
         int visible = Math.Clamp((int)Math.Floor((ringWidth + gap) / (size + gap) + 1e-9), 0, rings);
+        double ringScale = ring == QuotaRing.Nested || !double.IsFinite(ring) || ring <= 0 ? size / QuotaRing.Nested : s;
         return new(middle, size, gap, visible, ringWidth, textWidth, rings > 0 && ringWidth >= size && ringWidth < all - 1e-9)
         {
-            Scale = s, ContentWidth = width, RowHeight = Math.Max(1, Whole(24 * s)),
+            Scale = s, ContentWidth = width, RowHeight = Math.Max(size, Math.Max(1, Whole(24 * s))),
             CoverWidth = coverRegion, CoverSize = cover, CoverRadius = Whole(4 * s),
             EqualizerWidth = eqRegion, EqualizerSize = eqW, EqualizerHeight = eqH, EqualizerBar = bar,
             ClockWidth = clockRegion, ClockFace = face, ClockAlone = clockAlone,
             MonitorWidth = monitorRegion, MonitorAlone = monitorAlone,
-            Between = used, RingThickness = Math.Max(.5, Half(2 * s)), RingEdge = Whole(3 * s), TextEdge = Whole(6 * s),
+            Between = used, RingScale = ringScale,
+            RingThickness = Math.Max(.5, Half(2 * ringScale)), RingEdge = Whole(3 * s), TextEdge = Whole(6 * s),
             TextFont = Math.Max(1, Half(11.5 * s)), TextHeight = Math.Max(1, Whole(22 * s)), TextScrolls = text && textWidth >= minimum
         };
-    }
-}
-
-// The quota notice that replaces the collapsed row: ring, application name, "used" text and reset time, centred.
-// Each part has a region that clips; when the row is short, the reset time gives way first, then the name, then the
-// ring, and the used text last, each down to nothing before the next starts. The window does not cut the notice this way:
-// it measures it with unlimited width and scrolls it when it is longer than the row (Scroll).
-public sealed record CompactAlertLayout(double Scale, double RingSize, double RingThickness, double FontSize, double LineHeight, double Gap,
-    double RingWidth, double NameWidth, double TextWidth, double ResetWidth)
-{
-    public double Total => RingWidth + NameWidth + TextWidth + ResetWidth;
-    // The name's natural width is capped at 76 DIP at the default height.
-    public static CompactAlertLayout Calculate(double contentWidth, double scale, double name, double text, double reset)
-    {
-        double s = CompactMusicLayout.SafeScale(scale);
-        static double Safe(double width) => double.IsFinite(width) && width > 0 ? width : 0;
-        double width = Safe(contentWidth);
-        double ring = Math.Max(1, CompactMusicLayout.Whole(14 * s)), gap = CompactMusicLayout.Whole(8 * s);
-        double nameW = Math.Min(Safe(name), CompactMusicLayout.Whole(76 * s));
-        // The ring and the name each hold the gap after them, the reset time the gap before it. A region that shrinks loses
-        // its right side first: the gap after the ring or the name, then the content's end.
-        double ringR = ring + gap, nameR = nameW > 0 ? nameW + gap : 0, textR = Safe(text), resetR = Safe(reset) > 0 ? gap + Safe(reset) : 0;
-        double deficit = Math.Max(0, ringR + nameR + textR + resetR - width);
-        double Take(double region) { double cut = Math.Min(region, deficit); deficit -= cut; return region - cut; }
-        resetR = Take(resetR); nameR = Take(nameR); ringR = Take(ringR); textR = Take(textR);
-        return new(s, ring, 2.2 * s, Math.Max(1, CompactMusicLayout.Half(11.5 * s)), Math.Max(1, CompactMusicLayout.Whole(16 * s)), gap, ringR, nameR, textR, resetR);
-    }
-
-    // DIP per second, the collapsed lyric's pace.
-    public const double ScrollSpeed = 24;
-    // A notice longer than its row scrolls once while it is shown: it rests at its start, glides until its end is in view and
-    // rests there. The glide keeps the lyric's pace when that leaves the end its rest, and is faster when it does not, so the
-    // whole notice has been seen before it goes. Returns when the glide starts and ends, in seconds from the notice's start.
-    public static (double Start, double End) Scroll(double overflow, double shown)
-    {
-        double time = double.IsFinite(shown) && shown > 0 ? shown : 0;
-        double hold = Math.Min(1, time / 5), glide = Math.Max(0, time - 2 * hold);
-        double distance = double.IsFinite(overflow) && overflow > 0 ? overflow : 0;
-        return (hold, hold + Math.Min(distance / ScrollSpeed, glide));
     }
 }
 

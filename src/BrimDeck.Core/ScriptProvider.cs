@@ -14,15 +14,42 @@ public interface IProviderSecrets
     void Delete(Guid instanceId);
 }
 
+// 和风 API Key 与其它提供方密钥共用 DPAPI 存储：固定的 Guid 区别于每个配置行的随机实例 ID。
+// 密钥不随 settings.json 或配置档案流转；「是否已配置」也由这里回答（HasKey），设置里不再另存一份布尔值。
+public static class WeatherSecrets
+{
+    public static readonly Guid KeyId = new("6f1c9b0e-8a2d-4f57-b3a6-0d5e4a71cf92");
+    private static IProviderSecrets? _store;
+    // 密钥是 DPAPI 密文，每次读都要解密；「有没有 Key」会被反复问到（每个取数域一次、每次保存设置一次），
+    // 这里缓存一次结果，Write 时立即作废，因此设置页里改动永远是最新的。
+    private static bool? _present;
+    public static void Use(IProviderSecrets store) { _store = store; _present = null; }
+    public static string Key => _store?.Read(KeyId) ?? "";
+    public static bool HasKey
+    {
+        get
+        {
+            if (_present is { } known) return known;
+            bool present;
+            // 读不出来（文件损坏、DPAPI 换了账户）时不缓存，交给调用方按「不知道」处理。
+            try { present = Key.Length > 0; } catch { return false; }
+            _present = present;
+            return present;
+        }
+    }
+    public static void Write(string key) { _store?.Write(KeyId, key.Trim()); _present = null; }
+}
+
 public sealed record ProviderTestResult(ProviderSnapshot Snapshot, double Seconds, IReadOnlyList<string> Logs);
 
-internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secret, DateTimeOffset now, CancellationToken cancellation, string? memory = null)
+// secrets gives the sign-ins kept for all rows, which the Volcengine Ark and BytePlus ModelArk rows also read with.
+internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secret, DateTimeOffset now, CancellationToken cancellation, string? memory = null, IProviderSecrets? secrets = null, Func<DateTimeOffset>? clock = null)
 {
     private readonly ConcurrentQueue<string> _logs = new();
     private readonly ConcurrentQueue<int> _statuses = new();
     private readonly SemaphoreSlim _requests = new(4);
     private int _requestCount;
-    public DateTimeOffset? RetryAt { get; private set; }
+    public (DateTimeOffset Read, DateTimeOffset Until)? RetryAt { get; private set; }
     public IReadOnlyList<string> Logs => _logs.ToArray();
     public int? FailureStatus => _statuses.FirstOrDefault(code => code >= 400) is > 0 and var value ? value : null;
     // Whether a request was answered with success: a failure after that lies in what the answer says, not in reaching the service.
@@ -30,7 +57,15 @@ internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secr
     public string Redact(string text)
     {
         var hidden = Loc.T("[密钥已隐藏]", "[key hidden]");
-        if (secret.Length > 0) text = text.Replace(secret, hidden, StringComparison.Ordinal).Replace(Uri.EscapeDataString(secret), hidden, StringComparison.Ordinal);
+        if (secret.Length > 0)
+        {
+            text = text.Replace(secret, hidden, StringComparison.Ordinal).Replace(Uri.EscapeDataString(secret), hidden, StringComparison.Ordinal);
+            if (ProviderCatalog.NeedsAkSk(entry.QuotaSource) && VolcengineArkUsage.ParseStaticSecret(secret) is { } creds)
+            {
+                text = text.Replace(creds.AccessKeyId, hidden, StringComparison.Ordinal).Replace(Uri.EscapeDataString(creds.AccessKeyId), hidden, StringComparison.Ordinal)
+                    .Replace(creds.SecretAccessKey, hidden, StringComparison.Ordinal).Replace(Uri.EscapeDataString(creds.SecretAccessKey), hidden, StringComparison.Ordinal);
+            }
+        }
         return text.Length > 500 ? text[..500] : text;
     }
     public async Task<ProviderResult> RunAsync()
@@ -40,6 +75,7 @@ internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secr
         if (entry.QuotaSource == ProviderId.OpenCodeGo) return await RunOpenCodeGoAsync();
         if (entry.QuotaSource == ProviderId.CommandCodeApi) return await RunCommandCodeAsync();
         if (entry.QuotaSource is ProviderId.MiMoApi or ProviderId.MiMoTokenPlan) return await RunMiMoAsync();
+        if (ProviderCatalog.NeedsAkSk(entry.QuotaSource)) return await RunVolcengineArkAsync();
         using var engine = new Engine(options =>
         {
             options.ExperimentalFeatures = ExperimentalFeature.TaskInterop;
@@ -128,8 +164,14 @@ internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secr
                 _statuses.Enqueue((int)response.StatusCode);
                 if (response.StatusCode == HttpStatusCode.TooManyRequests)
                 {
+                    // A date is the site's own time, so it is measured against the Date the site sent with it: a local clock that
+                    // differs from the site's does not make the wait longer or shorter. As in RateLimitBackoff, a wait longer than
+                    // MaxPlausibleRetryAfter is taken for a mistake (a date far in the future) and the usual minute is waited instead.
+                    var readAt = clock?.Invoke() ?? now;
                     var retry = response.Headers.RetryAfter;
-                    RetryAt = retry?.Date ?? now.Add(retry?.Delta ?? TimeSpan.FromSeconds(60));
+                    var wait = retry?.Delta ?? (retry?.Date is { } until ? until - (response.Headers.Date ?? readAt) : null);
+                    if (wait is not { } told || told > RateLimitBackoff.MaxPlausibleRetryAfter) wait = TimeSpan.FromSeconds(60);
+                    RetryAt = (readAt, readAt + (wait < TimeSpan.Zero ? TimeSpan.Zero : wait.Value));
                 }
                 if ((int)response.StatusCode is >= 300 and < 400)
                     return Error(response.Headers.Location is { IsAbsoluteUri: true } moved
@@ -315,6 +357,45 @@ internal sealed class ScriptSession(HttpClient http, AppEntry entry, string secr
         else warnings.Add(t("本月扣费暂时无法读取", "This month's charges cannot be read right now"));
         return new(metrics, "", "account", [], warnings) { Source = ProviderCatalog.Name(ProviderId.MiMoApi) };
     }
+    // Volcengine Ark / BytePlus ModelArk static AccessKey ID + Secret Access Key (VolcengineArkUsage). Probes personal Coding Plan,
+    // personal Agent Plan, team/enterprise seats, and account balance with Volcengine / BytePlus V4 HMAC-SHA256 signing.
+    private async Task<ProviderResult> RunVolcengineArkAsync()
+    {
+        var edition = VolcengineArkUsage.For(entry.QuotaSource);
+        var name = ProviderCatalog.Name(entry.QuotaSource);
+        // The AccessKey of the row is tried first; the sign-in from settings is used without one, or when the AccessKey is refused.
+        var keys = VolcengineArkUsage.ParseStaticSecret(secret);
+        VolcengineArkUsage.Session? signIn = null;
+        try { signIn = VolcengineArkUsage.Session.Parse(secrets?.Read(edition.SessionKey)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or JsonException or FormatException) { }
+        if (keys is null && signIn is null)
+            throw new InvalidDataException(Loc.T($"请在设置中填写 AccessKey ID 和 Secret Access Key，或登录 {name}。",
+                $"Enter the AccessKey ID and Secret Access Key, or sign in to {name}, in settings."));
+        VolcengineArkUsage.Reading? reading = null;
+        bool refused = false;
+        if (keys is not null)
+        {
+            try { reading = await VolcengineArkUsage.ReadAsync(http, edition, keys, now, cancellation); }
+            catch (VolcengineArkUsage.RejectedException) { refused = true; }
+        }
+        if (reading is null && signIn is not null)
+            reading = await VolcengineArkUsage.ReadSignedInAsync(http, edition, signIn, renewed => secrets?.Write(edition.SessionKey, renewed.Serialize()), now, cancellation);
+        if (reading is null)
+        {
+            _statuses.Enqueue(401);
+            string keyRefused = Loc.T($"{name} 拒绝了这组 AccessKey，请核对 AccessKey ID 与 Secret Access Key 是否正确且未被禁用。",
+                $"{name} rejected this AccessKey pair. Check that both AccessKey ID and Secret Access Key are correct and active.");
+            string expired = Loc.T($"{name} 登录已失效，请在设置中重新登录。", $"The {name} sign-in has expired. Sign in again in settings.");
+            throw new InvalidDataException(refused && signIn is not null ? keyRefused + " " + expired : refused ? keyRefused : expired);
+        }
+        if (reading.Metrics.Count == 0)
+        {
+            if (reading.Warnings.Count > 0) throw new InvalidDataException(string.Join(Loc.T("；", "; "), reading.Warnings));
+            throw new InvalidDataException(Loc.T($"这个 {name} 账户没有生效中的 Coding Plan / Agent Plan，也没有可读取的余额。",
+                $"This {name} account has no active Coding Plan / Agent Plan and no readable balance."));
+        }
+        return new(reading.Metrics, reading.Plan, "account", [], reading.Warnings) { Source = name };
+    }
     private static string Error(string error) => JsonSerializer.Serialize(new { error });
     // pick: { path: "data", fields: ["a", "b"] } keeps only those fields of each object in the array at path; anything else becomes null.
     private static string Pick(byte[] body, JsonElement pick)
@@ -357,7 +438,15 @@ public sealed class ConfiguredProviders : IDisposable
     private readonly SemaphoreSlim _parallel = new(4);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new();
     private readonly ConcurrentDictionary<string, ProviderSnapshot> _lastGood = new();
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _retryAt = new();
+    // When a site's Retry-After was read, and the time it ends. As in RateLimitBackoff, a clock set back since cannot make the wait
+    // longer than the site asked for: what is left is cut to that length from the new time.
+    private readonly ConcurrentDictionary<string, (DateTimeOffset Read, DateTimeOffset Until)> _retryAt = new();
+    private DateTimeOffset? RetryUntil(string requestKey, DateTimeOffset now)
+    {
+        if (!_retryAt.TryGetValue(requestKey, out var pause)) return null;
+        if (now < pause.Read) _retryAt[requestKey] = pause = (now, now + TimeSpan.FromTicks(Math.Max(0, (pause.Until - pause.Read).Ticks)));
+        return now < pause.Until ? pause.Until : null;
+    }
     private readonly ConcurrentDictionary<string, string> _memory = new();
     public ConfiguredProviders(IProviderSecrets? secrets = null, HttpClient? http = null, Func<DateTimeOffset>? clock = null)
     {
@@ -382,6 +471,12 @@ public sealed class ConfiguredProviders : IDisposable
         });
         return (await Task.WhenAll(tasks)).ToList();
     }
+    private bool SignedInToArk(ProviderId id)
+    {
+        try { return VolcengineArkUsage.Session.Parse(_secrets?.Read(VolcengineArkUsage.For(id).SessionKey)) is not null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or JsonException or FormatException)
+        { return false; }
+    }
     private string ReadSecret(AppEntry entry)
     {
         try { return _secrets?.Read(entry.InstanceId) ?? ""; }
@@ -404,12 +499,17 @@ public sealed class ConfiguredProviders : IDisposable
             {
                 var now = _clock(); var timer = Stopwatch.StartNew();
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct); deadline.CancelAfter(TimeSpan.FromSeconds(10));
-                var session = new ScriptSession(_http, entry, secret, now, deadline.Token, _memory.GetValueOrDefault(requestKey));
+                var session = new ScriptSession(_http, entry, secret, now, deadline.Token, _memory.GetValueOrDefault(requestKey), _secrets, _clock);
                 ProviderSnapshot snapshot = new(entry.QuotaSource) { Configurations = [entry.ConfigurationKey], Source = ProviderCatalog.Name(entry.QuotaSource) };
                 try
                 {
-                    if (_retryAt.TryGetValue(requestKey, out var retry) && now < retry) throw new ProviderReadException(Loc.T("请求频繁", "Too many requests"), Loc.T($"站点要求在 {retry.LocalDateTime:HH:mm:ss} 后重试。", $"The site asks to retry after {retry.LocalDateTime:HH:mm:ss}."));
-                    if (secret.Length == 0 && entry.QuotaSource != ProviderId.Custom) throw new ProviderReadException(Loc.T("未配置", "Not configured"), Loc.T("请在设置中填写此来源的 API 密钥。", "Enter this source's API key in settings."));
+                    if (RetryUntil(requestKey, now) is { } retry) throw new ProviderReadException(Loc.T("请求频繁", "Too many requests"), Loc.T($"站点要求在 {retry.LocalDateTime:HH:mm:ss} 后重试。", $"The site asks to retry after {retry.LocalDateTime:HH:mm:ss}."));
+                    // A Volcengine Ark row can read with the sign-in from settings alone (ScriptSession.RunVolcengineArkAsync).
+                    if (secret.Length == 0 && entry.QuotaSource != ProviderId.Custom && !(ProviderCatalog.NeedsAkSk(entry.QuotaSource) && SignedInToArk(entry.QuotaSource)))
+                        throw new ProviderReadException(Loc.T("未配置", "Not configured"), ProviderCatalog.NeedsAkSk(entry.QuotaSource)
+                            ? Loc.T($"请在设置中填写 AccessKey ID 和 Secret Access Key，或登录 {ProviderCatalog.Name(entry.QuotaSource)}。",
+                                $"Enter the AccessKey ID and Secret Access Key, or sign in to {ProviderCatalog.Name(entry.QuotaSource)}, in settings.")
+                            : Loc.T("请在设置中填写此来源的 API 密钥。", "Enter this source's API key in settings."));
                     if (ProviderCatalog.NeedsSite(entry.QuotaSource) && (entry.Site.Length > 0 || entry.QuotaSource != ProviderId.Custom))
                     {
                         // An HTTP address saved by an earlier version, or kept after HTTP was turned off, stops here, before any request.

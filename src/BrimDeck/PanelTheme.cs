@@ -76,13 +76,13 @@ internal static class PanelTheme
 
     public static Color ToColor(ThemeColor color) => Color.FromArgb(color.A, color.R, color.G, color.B);
 
-    // A menu or tooltip takes the text rendering of what it opens from (App.OnStartup): unsmoothed over a pixel theme's panel,
-    // smoothed over the settings, which follow Windows rather than the panel theme, and over the tray. Opened over a panel that
-    // shows another profile, it takes that panel's brushes too, since it is not in the panel's tree to find them.
+    // A menu or tooltip takes the text rendering of what it opens from (App.OnStartup, TextClarity.Follow): unsmoothed over a
+    // pixel theme's panel, ClearType over an opaque one and over the settings, which follow Windows rather than the panel theme.
+    // Opened over a panel that shows another profile, it takes that panel's brushes too, since it is not in the panel's tree to
+    // find them.
     public static void Text(FrameworkElement popup, DependencyObject? from)
     {
-        if (from is not null && TextOptions.GetTextRenderingMode(from) == TextRenderingMode.Aliased) TextOptions.SetTextRenderingMode(popup, TextRenderingMode.Aliased);
-        else popup.ClearValue(TextOptions.TextRenderingModeProperty);
+        TextClarity.Follow(popup, from);
         if (from is not null) PanelLook.Of(from).PublishTo(popup.Resources, onlyOwn: true);
     }
 
@@ -226,7 +226,8 @@ internal sealed class PanelLook
     }
 
     // Everything a palette draws, by value: a file theme is built anew for every reading, so an edit shows as a new signature.
-    private static string Signature(PanelThemeInfo theme, PanelPalette palette)
+    // Internal for the checks that an edit of each part is seen (ThemeLookChecks).
+    internal static string Signature(PanelThemeInfo theme, PanelPalette palette)
     {
         var e = palette.Effects;
         var clock = palette.Clock;
@@ -234,8 +235,10 @@ internal sealed class PanelLook
             string.Join(",", e.SurfaceGradient), string.Join(",", e.RimGradient), FormattableString.Invariant($"{e.RimWidth}/{e.ShadowBlur}/{e.ShadowDepth}/{e.ShadowOpacity}/{e.Scanlines}/{e.Pixel}/{e.Texture}") + DecorKey(e.Decor),
             $"{clock?.Style}/{clock?.Color}/{clock?.Custom}/{string.Join(",", clock?.Gradient ?? [])}",
             string.Join(",", ClockColors.Swatches.Select(palette.ClockPreset)), string.Join(";", palette.ClockGradients.Select(g => g.Name + g.NameEn + string.Join(",", g.Stops))),
-            string.Join(",", palette.Swatches));
+            string.Join(",", palette.Swatches), MotionKey(palette.Motion));
     }
+    // The hover mark: a file that changes only its motion section is a new look too.
+    private static string MotionKey(ThemeMotion m) => FormattableString.Invariant($"{m.Hover}/{m.HoverStrength}/{m.Pace}/{m.Color}/{m.Secondary}");
     private static string DecorKey(PanelDecor? decor) => decor is null ? "" : FormattableString.Invariant(
         $"/{decor.Horizon?.At}/{decor.Horizon?.Sea}/{decor.Horizon?.Line}/{decor.Caustics}/{decor.Palm}");
     private static Dictionary<string, string> Hexes(PanelPalette palette) => palette.Colors.ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
@@ -244,6 +247,8 @@ internal sealed class PanelLook
     public Color ColorOf(string key) => PanelTheme.ToColor(Current[key]);
     // The panel's text and line colors as code draws them (UI's color properties are the main look's).
     public string Accent => Hex("accent");
+    // Reminders and countdowns: an event under way or about to start, a timer's time, a reminder's bell.
+    public string Reminder => Hex("reminder");
     public string Primary => Hex("textPrimary");
     public string Secondary => Hex("textSecondary");
     public string Tertiary => Hex("textTertiary");

@@ -1,11 +1,11 @@
 name: Checks
-# Every pull request into dev, main or a release/<version> branch must build and pass the tests that need no installed
+# Every pull request into dev, main, notice or a release/<version> branch must build and pass the tests that need no installed
 # players or accounts, leave releases/ to the maintainer, and label a new settings migration step with the version its
 # target branch builds.
 # The install, in-app update and uninstall test stays in the release workflow: it installs software and takes minutes.
 on:
   pull_request:
-    branches: [dev, main, 'release/**']
+    branches: [dev, main, notice, 'release/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,6 +57,14 @@ jobs:
         run: |
           dotnet run --project tests/BrimDeck.WindowsTests -c Release --no-build -- --hosted
           if ($LASTEXITCODE -ne 0) { throw 'Windows tests failed.' }
+      # Every part of the collapsed row drawn at 100 to 300 % and each bar size, in Chinese and in English: each piece of text and
+      # each icon must stand on the row's midline (tests/BrimDeck.IslandChecks/CompactLineChecks.cs).
+      # The solution builds this project as x64 (bin/x64/Release), so the run names the platform to find what was built.
+      - name: Collapsed row line
+        timeout-minutes: 10
+        run: |
+          dotnet run --project tests/BrimDeck.IslandChecks -c Release -p:Platform=x64 --no-build -- line
+          if ($LASTEXITCODE -ne 0) { throw 'The collapsed row line check failed.' }
       # Started by hand from the Actions tab: every Windows check, to see which of the left-out ones this runner can answer.
       # It never fails the run; the log is the result.
       - name: Windows tests (everything, for information)

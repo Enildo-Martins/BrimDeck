@@ -8,8 +8,9 @@ namespace BrimDeck.Native;
 
 // AirPods and Beats: each bud's and the case's charge, from Apple's proximity pairing advertisement (AppleAdvert), which they
 // send while out of the case or with its lid open. A passive scan (no requests sent) runs only while the page or the collapsed
-// reading shows and an AirPods or Beats device is connected over Bluetooth; only a strong signal (the buds next to the PC)
-// whose family (AirPods or Beats) matches the connected device's name counts. The advertisement carries no address to match
+// reading shows and an AirPods or Beats device is connected over Bluetooth (by its name, or by Apple's id for one the user
+// renamed: AppleAdvert.Owns); only a strong signal (the buds next to the PC) whose family (AirPods or Beats, when the model is
+// known and the name tells one) matches the connected device's counts. The advertisement carries no address to match
 // (it rotates), so a neighbour's AirPods of the same family right next to the PC could be read instead; the signal threshold
 // keeps that to arm's length. Its entry takes the connected device's key, replacing the single level Windows has for it.
 internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource, IReadOnlyList<DeviceBattery>> report) : IDeviceSource
@@ -22,8 +23,9 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
     private BluetoothLEAdvertisementWatcher? _watcher;
     private DeviceDemand _demand;
     private DeviceBattery? _target;
-    // The parts of earbuds, or the one level of a single-unit model (AirPods Max, the one-piece Beats).
-    private (IReadOnlyList<PartBattery> Parts, BatteryRead? Single, DateTimeOffset At)? _last;
+    // The parts of earbuds, or the one level of a single-unit model (AirPods Max, the one-piece Beats), and the exact AirPods
+    // model (AppleAdvert.Product), shown in place of a plain name such as "AirPods".
+    private (IReadOnlyList<PartBattery> Parts, BatteryRead? Single, string? Product, DateTimeOffset At)? _last;
     private DispatcherTimer? _retry;
     private TimeSpan _backOff = FirstRetry;
 
@@ -42,13 +44,13 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
     // the scan going once they disconnect.
     public void Consider(IReadOnlyList<DeviceBattery> connected)
     {
-        var target = connected.FirstOrDefault(device => device.Address is not null && IsApple(device.Name));
+        // One whose name tells its family first: it is the more certain of two.
+        var target = connected.Where(AppleAdvert.Owns).OrderBy(device => AppleAdvert.Family(device.Name) is null).FirstOrDefault();
         if (target?.Key != _target?.Key) _last = null;
         _target = target is null ? null : target with { Source = DeviceSource.Bluetooth };
         Update();
     }
     private void Expire(object? sender, EventArgs e) { _stale?.Stop(); Publish(); }
-    private static bool IsApple(string name) => name.Contains("AirPods", StringComparison.OrdinalIgnoreCase) || name.Contains("Beats", StringComparison.OrdinalIgnoreCase);
 
     private void Update()
     {
@@ -109,18 +111,22 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
         {
             if (data.CompanyId != AppleAdvert.Company) continue;
             var bytes = data.Data.ToArray();
-            if (AppleAdvert.Parts(bytes) is not { } parts || AppleAdvert.Model(bytes) is not { } model) continue;
+            if (AppleAdvert.Parts(bytes) is not { } parts) continue;
+            // A model not in the table (a newer one) is read all the same, as earbuds, the layout every known model shares.
+            var model = AppleAdvert.Model(bytes);
+            var product = AppleAdvert.Product(bytes);
             var single = AppleAdvert.Single(bytes);
             if (parts.Count == 0 && single is null) continue;
             dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
                 // A scan that hears again has recovered: a later abort starts the back-off from the beginning.
                 _backOff = FirstRetry;
-                // The family must be the connected device's: AirPods for "Koooki's AirPods Pro", Beats for "Powerbeats Pro".
-                string family = model.Contains("Beats", StringComparison.OrdinalIgnoreCase) || model.Contains("beats", StringComparison.Ordinal) ? "beats" : "AirPods";
-                if (_target is not { } target || !target.Name.Contains(family, StringComparison.OrdinalIgnoreCase)) return;
-                bool same = _last is { } last && last.Parts.SequenceEqual(parts) && last.Single == single;
-                _last = (parts, single, DateTimeOffset.UtcNow);
+                if (_target is not { } target) return;
+                // A known model's family must be the one the connected device's name tells: AirPods for "Koooki's AirPods Pro",
+                // Beats for "Powerbeats Pro". An unknown model, or a renamed device found by Apple's id, takes any.
+                if (!AppleAdvert.Fits(model, target.Name)) return;
+                bool same = _last is { } last && last.Parts.SequenceEqual(parts) && last.Single == single && last.Product == product;
+                _last = (parts, single, product, DateTimeOffset.UtcNow);
                 if (!same) Publish();
             });
         }
@@ -137,7 +143,8 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
             _stale.Interval = Fresh - (DateTimeOffset.UtcNow - fresh.At) + TimeSpan.FromMilliseconds(50);
             _stale.Start();
         }
-        if (_target is not { } target || _last is not { } last || DateTimeOffset.UtcNow - last.At > Fresh || _demand != DeviceDemand.Watch) { report(DeviceSource.Apple, []); return; }
+        if (_target is not { } shown || _last is not { } last || DateTimeOffset.UtcNow - last.At > Fresh || _demand != DeviceDemand.Watch) { report(DeviceSource.Apple, []); return; }
+        var target = shown with { Name = AppleAdvert.Shown(shown.Name, last.Product) };
         // A single-unit model shows its one level, without parts.
         if (last.Single is { } single)
         {

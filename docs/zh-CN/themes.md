@@ -50,7 +50,7 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 
 ### 颜色项（colors）
 
-颜色写作 `#RRGGBB` 或 `#AARRGGBB`（AA 为不透明度）。括号中是对比度下限，按 WCAG 2 的算法计算。文字三级、`menuDetail`、`accent` 和 `danger` 要在面板底色（含渐变的每个色标）与弹出层底色上都达标；`liked`、`clock`、`equalizer` 只看面板底色；`onAccent` 看强调色，`indicatorProgress` 看指示条。另外，文字也会落在填充色上：`textPrimary` 在 `fillSelected`、`pressed`、`input`、`rangeFill`、`tooltip`、`bubble` 上，`textSecondary` 在 `fill`、`hover` 上，都需要 4.5:1。
+颜色写作 `#RRGGBB` 或 `#AARRGGBB`（AA 为不透明度）。括号中是对比度下限，按 WCAG 2 的算法计算。文字三级、`menuDetail`、`accent`、`danger`、`success`、`caution`、`working` 和 `reminder` 要在面板底色（含渐变的每个色标）与弹出层底色上都达标；`liked`、`clock`、`equalizer` 只看面板底色；`onAccent` 看强调色，`indicatorProgress` 看指示条。另外，文字也会落在填充色上：`textPrimary` 在 `fillSelected`、`pressed`、`input`、`rangeFill`、`tooltip`、`bubble` 上，`textSecondary` 在 `fill`、`hover`、`pressed` 上，`textTertiary` 在 `fill` 上，都需要 4.5:1。
 
 | 键 | 用途 |
 | --- | --- |
@@ -60,6 +60,9 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 | `textTertiary` | 重置时间、备注等辅助小字（4.5:1） |
 | `accent` / `onAccent` | 键盘焦点、选中的日期（3:1） / 其上的文字，如通知的主按钮（4.5:1） |
 | `danger` | 错误与暂停同步（4.5:1） |
+| `success` `caution` | 通知页的来电与成功、警告（4.5:1）；自定义主题没写时按面板底色自动调到可读 |
+| `working` | Agent 运行中：通知页的状态文字和收起时图标外的转动圆环（4.5:1）；没写时取深色主题的蓝色并调到可读 |
+| `reminder` | 提醒与倒计时：进行中或即将开始的日程（计划页、收起形态及其通知）、计时器的时间、提醒的铃铛（4.5:1）；没写时取深色主题的蓝色并调到可读 |
 | `liked` | 已喜欢的歌曲（3:1） |
 | `clock` | 时间颜色选“主题默认色”时的颜色（4.5:1） |
 | `equalizer` | 律动条不跟随封面时的颜色（3:1） |
@@ -74,7 +77,7 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 
 ### 应用颜色（apps）
 
-配额列、进度条和配额环的默认颜色，键为 `claude`、`codex`、`antigravity`、`cursor`、`zcode`、`dsh`、`grokBot`、`kimi`、`opencode`、`codeagent`、`commandcode`、`workbuddy`、`manual`（所有手动填写的来源）、`other`，以及 `warning`、`critical`（这两种同时也是文字，需 4.5:1）。在“配额与统计”中为某列选过颜色后，该列使用所选颜色。
+配额列、进度条和配额环的默认颜色，键为 `claude`、`codex`、`antigravity`、`cursor`、`zcode`、`dsh`、`grokBot`、`kimi`、`opencode`、`codeagent`、`commandcode`、`workbuddy`、`mimo`、`qoder`、`qwenwork`（千问办公与 QwenWork）、`trae`（TRAE 与 TRAE CN）、`doubao`（豆包与 Dola）、`volcengine`（火山方舟与 BytePlus ModelArk）、`manual`（所有手动填写的来源）、`other`，以及 `warning`、`critical`（这两种同时也是文字，需 4.5:1）。在“配额与统计”中为某列选过颜色后，该列使用所选颜色。
 
 ### 时间（clock）
 
@@ -84,7 +87,7 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 "clock": { "style": "segment", "color": "default", "custom": "#B9A8FF", "gradient": ["#FF79C6", "#BD93F9", "#8BE9FD"] }
 ```
 
-`style` 取 `minimal`、`stacked`、`digits`、`dots`、`segment`、`neon`、`serif`、`wide`、`condensed`、`pixel`（方块点阵，像素方块主题推荐）、`rounded`（圆润的 Fredoka 字体，海岛假日 2 主题推荐）；`color` 取 `default`（即上面的 `clock` 颜色）、`amber`、`cyan`、`pink`、`lime`、`custom`、`gradient`、`cover`。`palette` 给出本主题下“琥珀、青色、粉色、柠檬绿”四个色块的颜色，`gradients` 给出本主题提供的预设渐变（一到八组，每组正好三个颜色），二者都需在底色上达到 4.5:1。切换主题时，正在使用的预设渐变会换成新主题同一位置的那一组。`custom` 在 `color` 为 `custom` 时使用；`gradient` 必须正好三个颜色，在 `color` 为 `gradient` 时使用。浅色主题下霓虹与数码管的辉光会自动减弱，避免数字发虚。
+`style` 取 `minimal`、`digits`、`dots`、`segment`、`neon`、`serif`、`wide`、`condensed`、`pixel`（方块点阵，像素方块主题推荐）、`rounded`（圆润的 Fredoka 字体，海岛假日 2 主题推荐），早期主题文件中的 `stacked`（双行）按 `minimal` 读取；日期不属于主题，在“收起外观”的时间设置中开启；`color` 取 `default`（即上面的 `clock` 颜色）、`amber`、`cyan`、`pink`、`lime`、`custom`、`gradient`、`cover`。`palette` 给出本主题下“琥珀、青色、粉色、柠檬绿”四个色块的颜色，`gradients` 给出本主题提供的预设渐变（一到八组，每组正好三个颜色），二者都需在底色上达到 4.5:1。切换主题时，正在使用的预设渐变会换成新主题同一位置的那一组。`custom` 在 `color` 为 `custom` 时使用；`gradient` 必须正好三个颜色，在 `color` 为 `gradient` 时使用。浅色主题下霓虹与数码管的辉光会自动减弱，避免数字发虚。
 
 ### 颜色选择器预设色（swatches）
 
@@ -102,6 +105,17 @@ One Dark Pro、GitHub Dark、GitHub Light、Dracula Official、Night Owl 移植�
 | `pixel` | 像素风：轮廓的曲线变成这么多 DIP 的阶梯（按整设备像素取整），面板上的圆角变成直角，文字不做平滑；配合 `rimGradient` 时描线变成斜面，第一个颜色照亮朝上和朝左的边，最后一个颜色压暗朝下和朝右的边 | 0，或 1–4 |
 | `texture` | 配合 `pixel`：以像素大小为单位、略亮或略暗于底色的方块，像方块的颗粒。最亮和最暗的方块与渐变色标一样参与对比度检查；没有 `pixel` 时不生效 | 0–0.12 |
 | `decor` | 画在表面里、内容之下的安静图案，每个值分别继承（夜间外观只写 `sea` 时沿用白天的 `at` 与 `line`）：`horizon` 在高度 `at`（未设置时为 0.62）处以下铺一片海（`sea`），沿海平线有一道光（`line`，不透明度不限，同样检查对比度）；`caustics` 是海平线以下柔和的水波光纹（没有海平线时铺满整个表面）；`palm` 是展开面板右上角、海平线以上的棕榈叶影。完全透明的颜色会关掉该部分（例如在夜间外观里）；`sea` 透明时整条海平线都不画，水光随之铺满整个表面。收起的小岛上不画任何图案，海平线不会横穿时间；面板展开时图案渐显。文字对比度按海面（海平线处与最深处）、海平线光带和各图案在其所在区域叠加后的颜色检查 | `at` 0.3–0.9，水光不透明度 ≤ 0.2，叶影不透明度 ≤ 0.12 |
+
+### 悬停标记（motion）
+
+默认关闭，须由主题自行开启：内置主题都没有 `motion` 段，面板上的控件保持各自的悬停样式。写了此段的主题，会在指针所在的控件上画一个标记，但只画在本身没有悬停反馈的控件上；面板上的按钮和音乐控制按钮都已有自己的悬停反馈，所以不会出现标记。每个值分别继承；无法使用的值会在设置页显示为警告，主题其余部分照常加载。BrimDeck 或 Windows 的动画关闭时、以及高对比度下，什么都不画。
+
+| 键 | 作用 | 范围 |
+| --- | --- | --- |
+| `hover` | `none`；`reveal`（淡淡的填充与一道亮边）；`lift`（柔和的阴影，适合浅色主题）；`underline`（填充加一条 2 px 的底线） | |
+| `hoverStrength` | 标记的强度 | 0–0.3 |
+| `pace` | 按比例调整标记出现与消失的时长 | 0.6–1.6 |
+| `color` `secondary` | 标记的主色与第二色：颜色项名或 `#RRGGBB` | |
 
 ### 日夜外观（night、dusk、daylight）
 

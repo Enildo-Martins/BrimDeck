@@ -7,25 +7,98 @@ void Check(string name, bool condition)
     if (!condition) throw new InvalidOperationException("FAIL: " + name);
     Console.WriteLine("PASS: " + name); passed++;
 }
-CopyPreviewTests.Run(Check);
-if (args.Contains("--copy-preview")) return;
 JsonElement Json(string value) { using var doc = JsonDocument.Parse(value); return doc.RootElement.Clone(); }
 DeckSettings Only(params ProviderId[] ids) => new() { Apps = ids.Select(id => new AppEntry { Id = id }).ToList() };
 var root = Path.Combine(Path.GetTempPath(), "BrimDeck-Tests-" + Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(root);
 try
 {
+    LogClockTests.Run(root, Check);
+    Check("One full name keeps every level as returned, including the country",
+        new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Name == "洪山 · 武汉 · 湖北省 · 中国");
+    Check("Compose keeps every level as returned and skips empty ones",
+        City.Compose("天津", "天津市", "中国") == "天津 · 天津市 · 中国"
+        && City.Compose("杭州", "", "浙江省", "中国") == "杭州 · 浙江省 · 中国");
+    Check("Brief shows only the first two levels for the limited island",
+        new City("洪山 · 武汉 · 湖北省 · 中国", 0, 0).Brief == "洪山 · 武汉"
+        && City.BriefOf("杭州 · 浙江省 · 中国") == "杭州 · 浙江省");
+    Check("Geo parts peel the country and expose city plus province for weather APIs",
+        City.GeoPartsOf("洪山 · 武汉 · 湖北省 · 中国") == ("武汉", "湖北省")
+        && City.GeoPartsOf("杭州 · 浙江省 · 中国") == ("杭州", "浙江省")
+        && City.GeoPartsOf("伦敦 · 安大略 · 加拿大") == ("伦敦", "安大略"));
+    // 首尔坐标落在旧的经纬度外包框里，国家码不是 CN，不能加密；港澳台由时区排除。
+    City Seoul(string country) => new("首尔 · 首尔 · 韩国", 37.56, 126.97) { CountryCode = country, TimeZoneId = "Asia/Seoul" };
+    Check("GCJ conversion follows the country, not a latitude-longitude box",
+        !Geo.InMainland(Seoul("KR")) && Geo.ToGcj02(Seoul("KR")) == (37.56, 126.97)
+        && Geo.InMainland(new City("北京 · 北京市 · 中国", 39.90, 116.41) { CountryCode = "CN", TimeZoneId = "Asia/Shanghai" })
+        && !Geo.InMainland(new City("香港 · 香港 · 中国", 22.30, 114.17) { TimeZoneId = "Asia/Hong_Kong", CountryCode = "CN" })
+        && !Geo.InMainland(new City("台北 · 台湾 · 中国", 25.03, 121.56) { TimeZoneId = "Asia/Taipei" }));
     ClipboardSyncTests.Run(Check);
+    await WeatherCacheTests.Run(Check);
+    WeatherPageTests.Run(Check);
+    await PlaceSearchTests.Run(Check);
     await PiUsageTests.Run(root, Check);
+    await HermesUsageTests.Run(root, Check);
     await CodeAgentUsageTests.Run(root, Check);
     await CommandCodeUsageTests.Run(root, Check);
     await WorkBuddyUsageTests.Run(root, Check);
+    await QoderUsageTests.Run(root, Check);
     await MiMoUsageTests.Run(root, Check);
     await MiMoApiTests.Run(root, Check);
+    await QianwenUsageTests.Run(root, Check);
+    await QwenWorkUsageTests.Run(root, Check);
+    await TraeUsageTests.Run(root, Check);
+    await DoubaoQuotaUsageTests.Run(root, Check);
+    await VolcengineArkUsageTests.Run(root, Check);
     MaasPricingTests.Run(root, Check);
+    SeedPricingTests.Run(root, Check);
     ModelUsageTests.Run(Check);
+    await NoticeProtocolTests.Run(Check);
+    NoticeMomentsTests.Run(Check);
+    NoticeAgendaTests.Run(Check);
+    AuditWslTests.Run(Check);
+    await AuditWsl2Tests.Run(Check);
+    await NoticeWslOpsTests.Run(Check);
+    await NoticeWsl2OpsTests.Run(Check);
+    NoticeArchTests.Run(Check);
+    NoticeCoreTests.Run(root, Check);
+    NoticeLevelTests.Run(root, Check);
+    AgentShowTests.Run(Check);
+    NoticeSoundTests.Run(Check);
+    BrimCliTests.Run(Check);
+    AgentHookTests.Run(Check);
+    AgentApprovalButtonsTests.Run(Check);
+    AgentConnectTests.Run(Check);
+    await MailTests.Run(Check);
+    BrimCliTests.Input(Check);
+    CommandPathTests.Run(Check);
+    NoticeCodeTests.Run(root, Check);
+    RowBatchesTests.Run(Check);
+    NoticeWindowsAppTests.Run(Check);
+    NoticeFocusTests.Run(Check);
+    NoticePageFocusTests.Run(Check);
+    NoticeFilterTests.Run(Check);
+    NoticeFlashTests.Run(Check);
+    NoticeDingTalkTests.Run(Check);
+    NoticeFeishuTests.Run(Check);
+    NoticeChatRestoreTests.Run(Check);
+    WeChatTests.Run(Check);
+    NoticeWindowsSyncTests.Run(Check);
+    NoticeTimeTests.Run(Check);
+    AuditFollowupTests.Run(Check);
+    AuditWin2Tests.Run(Check);
+    NoticeEventLogTests.Run(Check);
+    ToastActivationTests.Run(Check);
+    NoticeLoopFollowupTests.Run(Check);
+    NoticeRobustTests.Run(Check);
+    NoticeBannerTests.Run(root, Check);
+    NoticeOpsTests.Run(Check);
+    IslandLiquidTests.Run(Check);
+    NoticeGlyphTests.Run(Check);
     AntigravityUsageTests.Run(root, Check);
     await MusicTests.Run(Check);
+    MusicWashFieldTests.Run(Check);
+    await NeteaseSongDetailsTests.Run(Check);
     await AppleMusicLyricsTests.Run(root, Check);
     await QueMusicLyricsTests.Run(root, Check);
     await KugouTests.Run(Check);
@@ -34,15 +107,20 @@ try
     EqualizerModeTests.Run(root, Check);
     ColorMathTests.Run(Check);
     ShelfTests.Run(Check);
+    ClipboardNoticeTests.Run(Check);
+    HelperLineTests.Run(Check);
     CompactSpacingTests.Run(Check);
     CompactDragTests.Run(Check);
     RingLetterTests.Run(root, Check);
     QuotaRingTests.Run(root, Check);
+    QuotaCountTextTests.Run(Check);
+    NoticeGlowTests.Run(Check);
     PanelThemeTests.Run(root, Check);
     DaylightTests.Run(root, Check);
     PanelThemeEditorTests.Run(root, Check);
     PixelBlocksTests.Run(root, Check);
     ThemeCoverageTests.Run(Check, Environment.GetEnvironmentVariable("BRIMDECK_THEME_REPORT") == "1");
+    NoticeThemeFitTests.Run(Check);
     DisplayLayoutTests.Run(Check);
     ProfileTests.Run(Check);
     MediaAppTargetTests.Run(Check);
@@ -53,6 +131,7 @@ try
     KeyboardResizeTests.Run(Check);
     CollapsedGeometryTests.Run(root, Check);
     PanelHeaderTests.Run(Check);
+    PageSwitchFitTests.Run(Check);
     SystemMonitorTests.Run(Check);
     ExpandedMonitorTests.Run(Check);
     MonitorSpeechTests.Run(Check);
@@ -66,20 +145,37 @@ try
     MonitorStartupTests.Run(Check);
     StripAdmissionTests.Run(Check);
     DevicesTests.Run(Check);
+    DeviceArrivalsTests.Run(Check);
     PhoneLinkCardTests.Run(Check);
     PhoneLinkMergeTests.Run(Check);
+    EncoDeckBatteryTests.Run(Check);
     DeviceProtocolTests.Run(Check);
     DeviceSafetyTests.Run(Check);
+    DevicePollingTests.Run(Check);
+    CompactTextRuleTests.Run(Check);
+    TextClarityTests.Run(Check);
+    OwnerModalTests.Run(Check);
     DeviceReadTests.Run(Check);
     BrandFamilyTests.Run(Check);
     BrandsControllerTests.Run(Check);
+    AppleMagicTests.Run(Check);
     BrandsKeyboardTests.Run(Check);
     BrandsHeadsetTests.Run(Check);
     BrandsMouseTests.Run(Check);
     BrandsGapTests.Run(Check);
+    BrandsReferenceTests.Run(Check);
+    ReferenceRazerTests.Run(Check);
+    ReferenceLogitechTests.Run(Check);
+    ReferenceHeadsetTests.Run(Check);
+    ReferenceKeyboardTests.Run(Check);
+    ReferenceMouseTests.Run(Check);
+    ReferenceMchoseTests.Run(Check);
     BrandsMoreTests.Run(Check);
     BrandsZhuaudioGravaStarTests.Run(Check);
     OfficialDriverTests.Run(Check);
+    XiberiaMouseTests.Run(Check);
+    NinjutsoTests.Run(Check);
+    NuPhyProtocolTests.Run(Check);
     PowerTests.Run(Check);
     DevicesPageTests.Run(Check);
     FrameRateTests.Run(Check);
@@ -91,6 +187,8 @@ try
     SurfaceTransparencyTests.Run(Check);
     ExpandSnapTests.Run(Check);
     MotionReviewTests.Run(Check);
+    ThemeMotionTests.Run(Check);
+    InteractionFxTests.Run(Check);
     IdleCostTests.Run(Check);
     MusicCostTests.Run(Check);
     MusicTitleMarqueeTests.Run(Check);
@@ -106,11 +204,16 @@ try
     await AppUpdateTests.Run(root, Check);
     ReleaseHistoryTests.Run(root, Check);
     await InstallerUpdateTests.Run(root, Check);
+    await DownloadRouteTests.Run(root, Check);
     await PortableUpdateTests.Run(root, Check);
     SettingsMigrationTests.Run(root, Check);
+    SettingsUnavailableTests.Run(root, Check);
+    ConfigBackupTests.Run(root, Check);
     MemoryModeTests.Run(Check);
     OffPeakTests.Run(root, Check);
+    UsageTrendTests.Run(Check);
     FullscreenRuleTests.Run(Check);
+    IndicatorCapsuleTests.Run(Check);
     LanguageTests.Run(root, Check);
     await ConfiguredProviderTests.Run(Check);
     await ZCodeUsageTests.Run(root, Check);
@@ -126,6 +229,10 @@ try
     await CursorUsageTests.Run(root, Check);
     await CursorPricesTests.Run(root, Check);
     PointerMotionTests.Run(Check);
+    AgendaTests.Run(root, Check);
+    AgendaReminderTests.Run(root, Check);
+    AgendaStripTests.Run(Check);
+    AgendaHabitTests.Run(Check);
     var priceTime = DateTimeOffset.UtcNow;
     const string catalogJson = """
         {"data":[
@@ -141,7 +248,7 @@ try
     var priceDirectory = Path.Combine(root, "prices");
     using var pricing = new Pricing(priceDirectory, priceClient, () => priceTime);
     await pricing.RefreshAsync();
-    // DeepSeek's own prices are built in beside the catalog's.
+    // DeepSeek's own prices and Seed 2.1 Pro's are built in beside the catalog's.
     int builtIn = Pricing.BuiltInModels.Count;
     Check("Live catalog loaded without credentials", pricing.ModelCount == 4 + builtIn && handler.Calls == 1 && !handler.SawAuthorization);
     await pricing.RefreshAsync();
@@ -173,6 +280,20 @@ try
         Check("Downloaded catalog survives restart", cached.ModelCount == 4 + builtIn && cached.UpdatedAt == pricing.UpdatedAt);
         await cached.RefreshAsync();
         Check("Restart with a fresh cache sends no request", handler.Calls == 1);
+    }
+    // After the clock was set back the saved catalog lies in the future: it is still used, marked as old, and asked for again at once.
+    var setBackDirectory = Path.Combine(root, "prices-set-back");
+    Directory.CreateDirectory(setBackDirectory);
+    File.Copy(Path.Combine(priceDirectory, "model-prices.json"), Path.Combine(setBackDirectory, "model-prices.json"));
+    using (var setBackHandler = new CatalogHandler(catalogJson) { Fail = true })
+    using (var setBackClient = new HttpClient(setBackHandler))
+    using (var setBack = new Pricing(setBackDirectory, setBackClient, () => priceTime.AddHours(-8)))
+    {
+        Check("A catalog saved before the clock was set back is still used after a restart, marked as old",
+            setBack.ModelCount == 4 + builtIn && setBack.LastError is null && setBack.IsStale);
+        await setBack.RefreshAsync();
+        Check("That catalog is asked for again at once and kept when the request fails",
+            setBackHandler.Calls == 1 && setBack.ModelCount == 4 + builtIn && setBack.LastError is not null);
     }
 
     // The editable layer is independent of downloaded prices and must survive refresh and restart.
@@ -809,6 +930,11 @@ try
     priceTime = priceTime.AddHours(23).AddMinutes(54);
     await pricing.RefreshAsync();
     Check("Next daily catalog refresh recovers", handler.Calls == 4 && pricing.LastError is null);
+    priceTime = priceTime.AddHours(-8);
+    await pricing.RefreshAsync();
+    Check("A clock set back does not hold the daily catalog request until it catches up", handler.Calls == 5 && pricing.LastError is null);
+    await pricing.RefreshAsync();
+    Check("After the clock was set back the daily wait counts from the new time", handler.Calls == 5);
     var cacheBefore = File.ReadAllText(Path.Combine(priceDirectory, "model-prices.json"));
     handler.Json = "{\"data\":[]}";
     await pricing.RefreshAsync(true);
@@ -816,7 +942,7 @@ try
     using (var missing = new Pricing(Path.Combine(root, "no-cache"), priceClient, () => priceTime))
     {
         await missing.RefreshAsync();
-        Check("Offline first start has only DeepSeek's built-in prices", missing.ModelCount == builtIn && missing.Estimate(entry) is null &&
+        Check("Offline first start has only the built-in prices", missing.ModelCount == builtIn && missing.Estimate(entry) is null &&
             missing.Estimate(peakEntry) == 1.506m && missing.LastError is not null);
         Check("Reported costs do not depend on catalog availability", missing.Estimate(eventItem!) == .0345131m);
     }

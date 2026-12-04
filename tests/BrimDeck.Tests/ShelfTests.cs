@@ -6,6 +6,35 @@ internal static class ShelfTests
 {
     internal static void Run(Action<string, bool> check)
     {
+        var failures = new List<string>();
+        foreach (var theme in PanelThemes.BuiltIns)
+        foreach (var look in new[] { DaylightLook.Day, DaylightLook.Dusk, DaylightLook.Night })
+        {
+            if (look == DaylightLook.Dusk && theme.File.Dusk is null || look == DaylightLook.Night && theme.File.Night is null)
+                continue;
+            var palette = PanelThemes.Resolve(theme, look);
+            // Sidebar text sits directly on the theme surface (and its gradient stops composited over surface) at rest,
+            // and over translucent hover / pressed fills when interactive.
+            var surfaces = new List<ThemeColor> { palette.Surface };
+            foreach (var stop in palette.Effects.SurfaceGradient) surfaces.Add(stop.Over(palette.Surface));
+            foreach (var surface in surfaces)
+            {
+                var hover = palette["hover"].Over(surface);
+                var pressed = palette["pressed"].Over(surface);
+                var ratio = new[]
+                {
+                    ThemeColor.Contrast(palette["textSecondary"], surface),
+                    ThemeColor.Contrast(palette["textTertiary"], surface),
+                    ThemeColor.Contrast(palette["textPrimary"], hover),
+                    ThemeColor.Contrast(palette["textSecondary"], hover),
+                    ThemeColor.Contrast(palette["textPrimary"], pressed),
+                    ThemeColor.Contrast(palette["textSecondary"], pressed)
+                }.Min();
+                if (ratio < PanelThemes.TextContrast - .001) failures.Add($"{theme.Id}/{look} {ratio:F2}");
+            }
+        }
+        check("Shelf stacked sidebar text meets theme text contrast at rest and over hover/pressed fills: " + string.Join(", ", failures), failures.Count == 0);
+
         check("Shelf kinds: a single web address is a link, other text is not",
             Shelf.Classify("https://github.com/MoFeng2223/BrimDeck/pull/175") == ClipKind.Link && Shelf.Classify("see https://example.com") == ClipKind.Text
             && Shelf.Classify("ftp://example.com/file") != ClipKind.Link);
@@ -22,6 +51,17 @@ internal static class ShelfTests
         check("Shelf links: the host and the rest are split, www dropped",
             Shelf.SplitLink("https://www.example.com/a/b?c=1") == ("example.com", "/a/b?c=1") && Shelf.SplitLink("https://example.com/") == ("example.com", ""));
         check("Shelf rows: the first line with text and how many follow", Shelf.FirstLine("\n  first\nsecond\n\nthird\n") == ("first", 3) && Shelf.FirstLine("one") == ("one", 0));
+        // A row or block is given the start of a long text only: more than its lines could show in the narrowest letters, so that
+        // it is still cut with "…"; a short text, or one with no room known, is given whole.
+        string longText = new('字', 10_000);
+        string shown = Shelf.Shown(longText, 150, 12.5, 4);
+        check("Shelf rows: a long text is cut to what its lines can show", shown.Length < 600 && longText.StartsWith(shown, StringComparison.Ordinal));
+        check("Shelf rows: the cut text overruns the lines in the narrowest letters", shown.Length * 12.5 * .15 > 150 * 4 + 150);
+        check("Shelf rows: one line is given less than four", Shelf.Shown(longText, 150, 12.5).Length < shown.Length);
+        check("Shelf rows: a short text and a text with no room are given whole",
+            Shelf.Shown("short", 150, 12.5, 4) == "short" && Shelf.Shown(longText, 0, 12.5) == longText && Shelf.Shown(longText, double.PositiveInfinity, 12.5) == longText);
+        string emoji = string.Concat(Enumerable.Repeat("😀", 5_000));
+        check("Shelf rows: a long text is not cut inside an emoji", !char.IsHighSurrogate(Shelf.Shown(emoji, 150, 12.5)[^1]));
 
         // The same text copied again moves up and keeps its categories; pictures are always new entries.
         var data = new ShelfData();
@@ -196,12 +236,12 @@ internal static class ShelfTests
             && ShelfLayout.For(560, 220, 80).ClipColumn == 180 && ShelfLayout.For(440, 140, 10).FileColumn == 170 && ShelfLayout.For(440, 140, 80).FileColumn == 440 - 28 - 24 - 180
             && ShelfLayout.ShareOf(300, 1000) == 30 && ShelfLayout.ShareOf(950, 1000) == 80 && ShelfLayout.ClampShare(double.NaN) == ShelfLayout.DefaultShare);
         var stacked = ShelfLayout.For(620, 220, 40, stacked: true);
-        check("Shelf layout: stacked, the cards reach out past the page's margins so that a column starts where it does side by side",
-            stacked.Stacked && stacked.FileColumn == stacked.ClipColumn && stacked.FileColumn == 620 - 2 * 20 - 50
-            && stacked is { Peek: 50, CardTop: 2, CardBottom: 8, CardPad: 9, CardSide: 10 } && stacked.CardSide + 1 + stacked.CardPad == stacked.Side
-            && ShelfLayout.For(440, 140, 40, stacked: true) is { FileColumn: 440 - 2 * 14 - 44, Peek: 44, CardTop: 2, CardBottom: 6, CardPad: 7, CardSide: 6 }
-            && ShelfLayout.For(860, 320, 40, stacked: true) is { FileColumn: 860 - 2 * 24 - 56, Peek: 56, CardTop: 2, CardBottom: 8, CardPad: 11, CardSide: 12 }
-            && ShelfLayout.For(620, 220) is { Stacked: false, Peek: 0, CardTop: 0, CardBottom: 0, CardPad: 0, CardSide: 0 });
+        check("Shelf layout: stacked reserves a sidebar protruding into the side margin plus hairline divider gaps",
+            stacked.Stacked && stacked.FileColumn == stacked.ClipColumn && stacked.FileColumn == 620 - 2 * 20 - 53
+            && stacked is { Peek: 53, Strip: 36, StripOutset: 8, StripGap: 12 }
+            && ShelfLayout.For(440, 140, 40, stacked: true) is { FileColumn: 440 - 2 * 14 - 47, Peek: 47, Strip: 32, StripOutset: 6, StripGap: 10 }
+            && ShelfLayout.For(860, 320, 40, stacked: true) is { FileColumn: 860 - 2 * 24 - 61, Peek: 61, Strip: 40, StripOutset: 8, StripGap: 14 }
+            && ShelfLayout.For(620, 220) is { Stacked: false, Peek: 0, Strip: 0, StripOutset: 0, StripGap: 0 });
         // One column only: it takes the whole room between the margins, and the page is never stacked.
         check("Shelf layout: one column alone fills the page and is never stacked",
             ShelfLayout.For(620, 220, 40, shown: ShelfShown.Clipboard) is { ClipColumn: 620 - 2 * 20, FileColumn: 0, Stacked: false }
@@ -268,10 +308,11 @@ internal static class ShelfTests
             new DeckSettings() is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two } && oddViews is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two }
             && chosenViews is { ShelfClipView: ClipView.Blocks, ShelfFileView: FileView.Row }
             && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}")! is { ShelfClipView: ClipView.Single, ShelfFileView: FileView.Two });
-        // Stacked, the card in front leaves the other's strip showing, and the other is that strip and what lies under the card in front.
-        check("Shelf deck: the card in front is the page less the strip, the other the strip and 12 more; the two trade widths",
-            ShelfDeck.Widths(ShelfSide.Clipboard, 580, 50) == (530, 62) && ShelfDeck.Widths(ShelfSide.Files, 580, 50) == (62, 530)
-            && ShelfDeck.Widths(ShelfSide.Files, 40, 50) == (0, 0));
+        // Stacked, the divider stands Strip - StripOutset + StripGap inside the content box from whichever side holds the sidebar.
+        check("Shelf deck: left and right divider positions mirror inside the content width",
+            ShelfDeck.Dividers(520, 36, 8, 12) == (40, 479)
+            && ShelfDeck.Dividers(412, 32, 6, 10) == (36, 375)
+            && ShelfDeck.Dividers(60, 36, 8, 12) == (40, 40));
         // A side strip shows what its height has room for under its name: the count goes first, then the icon.
         check("Shelf deck: a side strip too short for all its parts drops its count first, then its icon",
             ShelfDeck.StripParts(148, 19, 7, 16, 56, 15) == (true, true) && ShelfDeck.StripParts(84, 13, 5, 15, 50, 15) == (true, false)
@@ -303,11 +344,11 @@ internal static class ShelfTests
             settings.ShelfArrangement == ShelfArrangement.Split && settings.ShelfFileShare == 40 && arranged.ShelfArrangement == ShelfArrangement.Split
             && arranged.ShelfFileShare == 80 && unsure.ShelfFileShare == 40
             && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{\"ShelfArrangement\":1,\"ShelfFileShare\":35.5}") is { ShelfArrangement: ShelfArrangement.Stacked, ShelfFileShare: 35.5 });
-        check("Shelf settings: stacked quick-switch defaults (middle-click on, hover and swipe off), JSON round-trip and copy",
-            !settings.ShelfHoverSwitch && settings.ShelfMiddleSwitch && !settings.ShelfSwipeSwitch
-            && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}") is { ShelfHoverSwitch: false, ShelfMiddleSwitch: true, ShelfSwipeSwitch: false }
-            && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{\"ShelfHoverSwitch\":true,\"ShelfMiddleSwitch\":false,\"ShelfSwipeSwitch\":true}") is { ShelfHoverSwitch: true, ShelfMiddleSwitch: false, ShelfSwipeSwitch: true }
-            && new DeckSettings { ShelfHoverSwitch = true, ShelfMiddleSwitch = false, ShelfSwipeSwitch = true }.Copy() is { ShelfHoverSwitch: true, ShelfMiddleSwitch: false, ShelfSwipeSwitch: true });
+        check("Shelf settings: stacked quick-switch defaults (middle-click and swipe on, wheel over the strip off), JSON round-trip and copy",
+            !settings.ShelfStripWheelSwitch && settings.ShelfMiddleSwitch && settings.ShelfSwipeSwitch
+            && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}") is { ShelfStripWheelSwitch: false, ShelfMiddleSwitch: true, ShelfSwipeSwitch: true }
+            && System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{\"ShelfStripWheelSwitch\":true,\"ShelfMiddleSwitch\":false,\"ShelfSwipeSwitch\":false}") is { ShelfStripWheelSwitch: true, ShelfMiddleSwitch: false, ShelfSwipeSwitch: false }
+            && new DeckSettings { ShelfStripWheelSwitch = true, ShelfMiddleSwitch = false, ShelfSwipeSwitch = false }.Copy() is { ShelfStripWheelSwitch: true, ShelfMiddleSwitch: false, ShelfSwipeSwitch: false });
         var unknownShown = new DeckSettings { ShelfShown = (ShelfShown)9 };
         var dragDefaults = System.Text.Json.JsonSerializer.Deserialize<DeckSettings>("{}")!;
         check("File drag: old settings keep left copy and optional removal off; a right-button choice saved by a test build is ignored",
@@ -326,12 +367,12 @@ internal static class ShelfTests
             && new DeckSettings { ShelfShown = ShelfShown.Files }.Copy() is { ShelfShown: ShelfShown.Files }
             && new DeckSettings { ShelfArrangement = ShelfArrangement.Stacked }.ShelfStacked()
             && !new DeckSettings { ShelfArrangement = ShelfArrangement.Stacked, ShelfShown = ShelfShown.Clipboard }.ShelfStacked()
-            && !new DeckSettings { ShelfShown = ShelfShown.Clipboard }.ShowsTransfer(CompactStyle.Notch)
-            && new DeckSettings { ShelfShown = ShelfShown.Files }.ShowsTransfer(CompactStyle.Notch));
+            && !new DeckSettings { ShelfShown = ShelfShown.Clipboard, CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule)
+            && new DeckSettings { ShelfShown = ShelfShown.Files, CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule));
         DeckPages.SetSize(settings, DeckPage.Clipboard, 2000, 100);
         check("Shelf settings: the page's size is its own and kept within the limits", DeckPages.Size(settings, DeckPage.Clipboard) == (1200, 140) && settings.MonitorWidth == MonitorSizes.Default.Width);
-        settings.ClipboardPage = false;
-        check("Shelf settings: the file transfer's count needs the page", !settings.ShowsTransfer(CompactStyle.Notch) && new DeckSettings().ShowsTransfer(CompactStyle.Capsule)
+        settings.ClipboardPage = false; settings.NotchTransfer = true;
+        check("Shelf settings: the file transfer's count needs the page", !settings.ShowsTransfer(CompactStyle.Notch) && new DeckSettings { CapsuleTransfer = true }.ShowsTransfer(CompactStyle.Capsule)
             && !new DeckSettings().ShowsTransfer(CompactStyle.Line));
         var normalized = new DeckSettings { ClipboardExcluded = ["KeePass.exe", " keepass ", "", "1Password", @" C:\Apps\Bitwarden.exe ", "bitwarden", @"D:\.exe"], ClipboardWidth = double.NaN };
         normalized.Normalize();
@@ -341,7 +382,7 @@ internal static class ShelfTests
             ClipboardExclusions.Excludes(normalized.ClipboardExcluded, "bitwarden") && ClipboardExclusions.Excludes(normalized.ClipboardExcluded, "KEEPASS")
             && !ClipboardExclusions.Excludes(normalized.ClipboardExcluded, "Bitwarden.exe") && !ClipboardExclusions.Excludes(normalized.ClipboardExcluded, ""));
         check("Shelf settings: the page order of an older file gains the page at the end",
-            DeckPages.Normalize([DeckPage.Monitor, DeckPage.Usage, DeckPage.Music]).SequenceEqual([DeckPage.Monitor, DeckPage.Usage, DeckPage.Music, DeckPage.Clipboard, DeckPage.Devices]));
+            DeckPages.Normalize([DeckPage.Monitor, DeckPage.Usage, DeckPage.Music]).SequenceEqual([DeckPage.Monitor, DeckPage.Usage, DeckPage.Music, DeckPage.Clipboard, DeckPage.Devices, DeckPage.Weather, DeckPage.Notices, DeckPage.Agenda]));
     }
 
 
@@ -356,6 +397,39 @@ internal static class ShelfTests
         var linksAndPictures = new ShelfRule { Conditions = [Kinds(ClipKind.Link, ClipKind.Image)] };
         check("Shelf rules: kinds picked together are either of them",
             ShelfRules.Matches(linksAndPictures, picture) && ShelfRules.Matches(linksAndPictures, Clip("https://example.com/a")) && !ShelfRules.Matches(linksAndPictures, Clip("hello")));
+
+        // Text told apart into emoji, symbols and formulas (ClipContent), each apart from "文字".
+        ContentKind Of(string text) => ClipContent.Of(Clip(text));
+        bool All(ContentKind kind, params string[] texts) => texts.All(text => Of(text) == kind);
+        check("Shelf content: emoji alone, with skin tones, flags, keycaps and joined ones, are emoji",
+            All(ContentKind.Emoji, "😀", "👍🏽", "🇨🇳", "1️⃣", "👨‍👩‍👧", "❤️", "😀 👍 🎉", "🎉→", "  🐱\r\n"));
+        check("Shelf content: emoji among words, and more than 50, are text",
+            All(ContentKind.Text, "好的👍", "😀 hello", string.Concat(Enumerable.Repeat("😀", 51))));
+        check("Shelf content: symbols alone are symbols, ❤ and © drawn as text among them",
+            All(ContentKind.Symbol, "→", "★ ☆ ✓", "℃", "①②③", "±", "≤ ≥ ≠", "©", "❤", "¥ €", "§", "┻━┻"));
+        check("Shelf content: keyboard marks alone, figures and plain words are text, and so are more than 32 symbols",
+            All(ContentKind.Text, "+", "-", "...", "#", "1", "12", "abc", "", "   ", string.Concat(Enumerable.Repeat("★", 33))));
+        check("Shelf content: LaTeX and MathML are formulas, whether read as code or as text",
+            All(ContentKind.Formula, @"\frac{a}{b}", @"$x^2 + y^2 = r^2$", @"$$\int_0^1 x\,dx$$", @"\[ E = mc^2 \]", @"\(a+b\)",
+                "\\begin{align}\na &= b \\\\\nc &= d\n\\end{align}", @"\sum_{i=1}^{n} i", @"\alpha + \beta",
+                "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"><mi>x</mi></math>"));
+        check("Shelf content: formulas written out with mathematical characters are formulas",
+            All(ContentKind.Formula, "E = mc²", "a² + b² = c²", "x = (−b ± √(b²−4ac)) / 2a", "x ≥ 0", "Area = πr²", "sin²θ + cos²θ = 1", "∑xᵢ = n"));
+        check("Shelf content: settings, keyboard-only sums, paths, menus, prose, code and Chinese are not formulas",
+            All(ContentKind.Text, "PORT=8080", "y = 2x + 1", "1 + 1 = 2", @"D:\pi\sum_x\a.txt", "设置 → 显示 = 开", "温度 ≥ 30℃",
+                "The total price ≥ the budget", "$5 and $10", "$HOME", @"C:\Users\alpha\frac", "hello\\nworld")
+            && Of("var a = b ≥ c;") == ContentKind.Code && Of("if (a == b) { x = π; }") != ContentKind.Formula);
+        check("Shelf content: links, colors, code and pictures keep their kinds",
+            Of("https://example.com") == ContentKind.Link && Of("#0A84FF") == ContentKind.Color
+            && Of("var total = items.Sum(item => item.Price);") == ContentKind.Code && ClipContent.Of(picture) == ContentKind.Image);
+        RuleCondition Contents(params ContentKind[] kinds) => new() { Field = RuleField.Kind, Values = [.. kinds.Select(k => k.ToString())] };
+        var emojiRule = new ShelfRule { Conditions = [Contents(ContentKind.Emoji)] };
+        var textRule = new ShelfRule { Conditions = [Kinds(ClipKind.Text)] };
+        check("Shelf rules: emoji, symbols and formulas go by their own kinds, and no longer into a rule for text",
+            ShelfRules.Matches(emojiRule, Clip("😀")) && !ShelfRules.Matches(emojiRule, Clip("好的👍")) && !ShelfRules.Matches(textRule, Clip("😀"))
+            && !ShelfRules.Matches(textRule, Clip("→")) && !ShelfRules.Matches(textRule, Clip("E = mc²")) && ShelfRules.Matches(textRule, Clip("好的👍"))
+            && ShelfRules.Matches(new ShelfRule { Conditions = [Contents(ContentKind.Symbol, ContentKind.Formula)] }, Clip(@"\frac{1}{2}"))
+            && ShelfRules.Summary(new ShelfRule { Conditions = [Contents(ContentKind.Emoji, ContentKind.Formula)] }, ShelfSide.Clipboard) == Loc.T("表情或公式", "Emoji or Formula"));
 
         var repo = new ShelfRule { Match = RuleMatch.All, Conditions = [Kinds(ClipKind.Link),
             new() { Field = RuleField.Site, Value = "github.com" }, new() { Field = RuleField.Source, Value = "chrome, msedge.exe" }] };

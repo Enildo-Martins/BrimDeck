@@ -86,6 +86,63 @@ internal static class ConfiguredProviderTests
         check("Transient errors preserve amounts as stale data without live alerts", stale.Snapshot.IsStale && !stale.Snapshot.LiveQuota && stale.Snapshot.Metrics[0].Amount == 12.4m);
         int calls = handler.Calls.Count; now = now.AddSeconds(60); await providers.TestAsync(entry);
         check("Retry-After suppresses premature manual and scheduled requests", handler.Calls.Count == calls);
+        var setBack = now; now = now.AddHours(-8); await providers.TestAsync(entry);
+        check("With the clock set back, Retry-After still holds requests back", handler.Calls.Count == calls);
+        now = now.AddSeconds(181); await providers.TestAsync(entry);
+        check("With the clock set back, Retry-After holds requests back no longer than the site asked", handler.Calls.Count > calls);
+        // Clock set back mid-request: both absolute HTTP-Date and delta Retry-After still hold back from the read time.
+        handler.Respond = _ =>
+        {
+            now = now.AddHours(-8);
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{}"),
+                Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(now.AddSeconds(180)) }
+            };
+        };
+        now = now.AddSeconds(181); await providers.TestAsync(entry);
+        int midDateCalls = handler.Calls.Count;
+        now = now.AddSeconds(60); await providers.TestAsync(entry);
+        bool heldMidDate = handler.Calls.Count == midDateCalls;
+        now = now.AddSeconds(121);
+        handler.Respond = _ =>
+        {
+            now = now.AddHours(-8);
+            return new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Content = new StringContent("{}"),
+                Headers = { RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.FromSeconds(180)) }
+            };
+        };
+        await providers.TestAsync(entry);
+        int midDeltaCalls = handler.Calls.Count;
+        now = now.AddSeconds(60); await providers.TestAsync(entry);
+        bool heldMidDelta = handler.Calls.Count == midDeltaCalls;
+        now = now.AddSeconds(121); await providers.TestAsync(entry);
+        check("A clock set back during a 429 response keeps both date and delta Retry-After intact",
+            heldMidDate && midDeltaCalls > midDateCalls && heldMidDelta && handler.Calls.Count > midDeltaCalls);
+        // A date is measured against the site's own Date: a site clock eight hours ahead of this one still holds for three minutes.
+        TimeSpan siteAhead = TimeSpan.FromHours(8), dateIn = TimeSpan.FromSeconds(180);
+        handler.Respond = _ => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+        {
+            Content = new StringContent("{}"),
+            Headers = { Date = now + siteAhead, RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(now + siteAhead + dateIn) }
+        };
+        now = now.AddSeconds(181); await providers.TestAsync(entry);
+        int aheadCalls = handler.Calls.Count;
+        now = now.AddSeconds(60); await providers.TestAsync(entry);
+        bool heldAhead = handler.Calls.Count == aheadCalls;
+        now = now.AddSeconds(121); await providers.TestAsync(entry);
+        check("A Retry-After date is counted from the site's own Date, not from this clock", heldAhead && handler.Calls.Count > aheadCalls);
+        // A date more than a week away is taken for a mistake: the usual minute is waited instead.
+        siteAhead = TimeSpan.Zero; dateIn = TimeSpan.FromDays(30);
+        now = now.AddSeconds(181); await providers.TestAsync(entry);
+        int farCalls = handler.Calls.Count;
+        now = now.AddSeconds(30); await providers.TestAsync(entry);
+        bool heldFar = handler.Calls.Count == farCalls;
+        now = now.AddSeconds(31); await providers.TestAsync(entry);
+        check("A Retry-After date more than a week away holds requests for a minute only", heldFar && handler.Calls.Count > farCalls);
+        now = setBack;
         now = now.AddSeconds(121);
         handler.Respond = request => request.RequestUri!.AbsolutePath.EndsWith("/status")
             ? Reply("""{"success":true,"data":{"quota_per_unit":500000,"quota_display_type":"CNY","usd_exchange_rate":7}}""")

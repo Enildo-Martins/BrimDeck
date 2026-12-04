@@ -74,13 +74,54 @@ static class BrandsGapTests
             && Pushes.Battery(Pushes.Kind.RapooKeyboard, Bytes("BD 01 00 07 00 46 00 02 32 00")) == new BatteryRead(50, true)
             && Pushes.Battery(Pushes.Kind.RapooKeyboard, Bytes("BD 01 00 07 00 46 00 00 54 00")) is null && Pushes.Battery(Pushes.Kind.RapooKeyboard, Bytes("BD 02 00 07 00 46 00 01 54 00")) is null
             && Pushes.KindOf(Pushes.Kind.RapooKeyboard) == DeviceKind.Keyboard && Pushes.Battery(Pushes.Kind.Rapoo, Bytes("BD 01 00 07 00 46 00 01 54 00")) is null);
+        check("Rapoo V700DIY-98, 87, 75: the same push as the Long Battery Edition, each named by its receiver and its cable",
+            new[] { 0x1905, 0x4805, 0x1906, 0x4806, 0x1907, 0x4807 }.All(id => Pushes.Find(0x24AE, id, 0xFF00, 0x000E, 1, 20) == Pushes.Kind.RapooKeyboard)
+            && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x1905) == "Rapoo V700DIY-98" && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x4806) == "Rapoo V700DIY-87"
+            && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x1907) == "Rapoo V700DIY-75" && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x4824) == "Rapoo V700DIY-98 Long Battery Edition"
+            && Pushes.Name(Pushes.Kind.RapooKeyboard, null, 0x19FF) == "Rapoo Keyboard");
+        // The general layout: BD 01, then config, effect, brightness, speed, colour, sleep, rate, the level, and the word whose
+        // bits 14 and 15 are the state (byte 11's top two bits).
+        static byte[] Telink(byte level, int state) { var r = new byte[20]; r[0] = 0xBD; r[1] = 0x01; r[9] = level; r[10] = 0x40; r[11] = (byte)(state << 6 | 0x01); return r; }
+        check("Rapoo A83 Air and V700DIY-75 Long Battery Edition: the general layout, states 1 on battery, 2 and 3 charging, 0 none",
+            new[] { 0x1914, 0x4814, 0x7204, 0x6204 }.All(id => Pushes.Find(0x24AE, id, 0xFF00, 0x000E, 1, 20) == Pushes.Kind.RapooTelink)
+            && Pushes.Find(0x24AE, 0x1914, 0xFF00, 0x000E, 1, 9) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 1)) == new BatteryRead(66) && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(40, 2)) == new BatteryRead(40, true)
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(100, 3)) == new BatteryRead(100, true) && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 0)) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(101, 1)) is null && Pushes.Battery(Pushes.Kind.RapooTelink, Telink(66, 1)[..16]) is null
+            && Pushes.Battery(Pushes.Kind.RapooTelink, Bytes("BD 01 00 07 00 46 00 01 54 00")) is null
+            && Pushes.Name(Pushes.Kind.RapooTelink, null, 0x4814) == "Rapoo A83 Air" && Pushes.Name(Pushes.Kind.RapooTelink, null, 0x7204) == "Rapoo V700DIY-75 Long Battery Edition"
+            && Pushes.KindOf(Pushes.Kind.RapooTelink) == DeviceKind.Keyboard);
+        // A GCOME_AP frame as the keyboard sends it: AA, command, key, checksum, length, address, reserved, data; masked from 3 on.
+        static byte[] Gcome(byte key, params byte[] data)
+        {
+            var f = new byte[64]; f[0] = 0xAA; f[1] = 0xA2; f[2] = key; f[4] = (byte)data.Length; data.CopyTo(f, 8);
+            int sum = 0; for (int i = 4; i < 8 + data.Length; i++) sum = (sum + f[i]) & 0xFF;
+            f[3] = (byte)sum;
+            if (key != 0) for (int i = 3; i < 64; i++) f[i] ^= key;
+            return [0x00, .. f];
+        }
+        var vt68Charging = Gcome(0x5A, 0xFA, 0xFB, 0x07, 0x00, 0x01, 0x4B);
+        var broken = (byte[])vt68Charging.Clone(); broken[10] ^= 0x01;
+        check("Rapoo VT68: the GCOME_AP frame unmasked and checked, any charging code but 0 charging, the link report, sent nothing",
+            Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0000, 0, 65) == Pushes.Kind.RapooGcome && Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0006, 0, 65) is null
+            && Pushes.Find(0x24AE, 0x4832, 0x0001, 0x0000, 0, 33) is null
+            && Pushes.Battery(Pushes.Kind.RapooGcome, vt68Charging) == new BatteryRead(75, true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x00, 0xFA, 0xFB, 0x07, 0x00, 0x00, 0x32)) == new BatteryRead(50)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x13, 0xFA, 0xFB, 0x07, 0x00, 0x04, 0x64)) == new BatteryRead(100, true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, broken) is null && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x5A, 0xFA, 0xFB, 0x07, 0x00, 0x05, 0x4B)) is null
+            && Pushes.Apply(Pushes.Kind.RapooGcome, new BatteryRead(60), Gcome(0x22, 0xFA, 0xFB, 0x06, 0x00)) == new BatteryRead(60, Asleep: true)
+            && Pushes.Battery(Pushes.Kind.RapooGcome, Gcome(0x22, 0xFA, 0xFB, 0x06, 0x01)) is null
+            && Pushes.Name(Pushes.Kind.RapooGcome, null, 0x4832) == "Rapoo VT68" && Pushes.KindOf(Pushes.Kind.RapooGcome) == DeviceKind.Keyboard
+            && Dongles.Find(0x24AE, 0x1905, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) is null
+            && Dongles.Find(0x24AE, 0x1914, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) is null
+            && Dongles.Find(0x24AE, 0x1870, 0xFF00, "", 0, 1, 0x0E, 32, 32, 3, new HashSet<byte> { 0xBA }) == Dongles.Protocol.RapooQuery);
     }
 
     private static void Mchose(Action<string, bool> check)
     {
         check("MCHOSE: the headsets' and speakers' kinds, and the keys made before them keep their prefix",
             Dongles.MchoseKind(0x6011, "") == DeviceKind.Headphones && Dongles.MchoseKind(0x6009, "") == DeviceKind.Headphones && Dongles.MchoseKind(0x60C4, "") == DeviceKind.Speaker
-            && Dongles.MchoseKind(0x6011, "", legacy: true) is null && Dongles.MchoseKind(0x6008, "", legacy: true) == DeviceKind.Headphones
+            && Dongles.MchoseKind(0x6011, "", legacy: true) is null && Dongles.MchoseKind(0x600A, "", legacy: true) == DeviceKind.Headphones
             && Dongles.MchoseReads(0x6011, "", 0xFF00, 1, 0, 64).SequenceEqual([Dongles.MchoseRead.Audio, Dongles.MchoseRead.Status]));
         check("MCHOSE G7 on its cable (A8A4:2255): the Gmouse query only to a collection named so, as EWEADN's mice share the id",
             Dongles.Find(0xA8A4, 0x2255, 0xFF01, "MCHOSE G7", 0, 1, 0x0010, 65, 65) == Dongles.Protocol.Gmouse
@@ -90,9 +131,11 @@ static class BrandsGapTests
             Dongles.Find(0x2023, 0xF024, 0xFFFF, "", 65, 2, 0x0001, 0, 0) == Dongles.Protocol.F83 && Dongles.Find(0x2023, 0xF024, 0xFFFF, "", 65, 1, 0x0001, 0, 0) is null
             && Dongles.Find(0x2023, 0xF017, 0xFFFF, "", 65, 2) == Dongles.Protocol.F83 && Dongles.Find(0x2023, 0xF022, 0xFFFF, "", 65, 2) == Dongles.Protocol.F83
             && Dongles.Twins.Contains(("2023:F024", "2023:F026")));
-        var v9 = Shape(0x291D, 0x385D, 0xFF90, 1, 64, 64, [0x55], "MCHOSE V9 PRO");
+        // As Windows lists the collection on a V9 PRO (receiver 0013): input report 0x55, no output report id, 64 bytes each way.
+        var v9 = Shape(0x291D, 0x385D, 0xFF90, 1, 64, 64, [], "MCHOSE V9 PRO") with { InputIds = new HashSet<byte> { 0x55 } };
         check("MCHOSE V9 Pro: the status read on C-Media's 291D:385D, only its 0xFF90 usage 1 collection and only where the product names it",
             BrandFamilies.Find(v9) is { Family.Brand: "MCHOSE V9 Pro" } found && found.Ways.Select(way => way.Name).SequenceEqual(["mchose.v9pro"])
+            && BrandFamilies.Find(Shape(0x291D, 0x385D, 0xFF90, 1, 64, 64, [0x55], "MCHOSE V9 PRO")) is { Ways.Count: 1 }
             && BrandFamilies.Find(Shape(0x291D, 0x385D, 0x90FF, 1, 64, 64, [0x55], "V9 PRO")) is { Family.Brand: "MCHOSE V9 Pro" }
             && BrandFamilies.Find(Shape(0x291D, 0x385D, 0xFF90, 1, 64, 64, [0x55], "MCHOSE S9 PRO")) is null
             && BrandFamilies.Find(Shape(0x291D, 0x385D, 0xFF00, 1, 64, 64, [0x55], "MCHOSE V9 PRO")) is null
@@ -100,17 +143,46 @@ static class BrandsGapTests
             && BrandFamilies.Find(Shape(0x291D, 0x385D, 0xFF90, 2, 64, 64, [0x55], "MCHOSE V9 PRO")) is null
             && BrandFamilies.Find(Shape(0x291D, 0x385D, 0x000C, 1, 64, 64, [0x55], "MCHOSE V9 PRO")) is null
             && MchoseV9Pro.Request().Length == 64 && MchoseV9Pro.Request().Take(3).SequenceEqual(new byte[] { 0x55, 0x65, 0x01 }));
+        var input55 = new HashSet<byte> { 0x55 };
+        check("MCHOSE V9 Pro: sent where 0x55 is listed as input alone, never where no report or another output report is; the G9 PRO only where 0x55 is output",
+            BrandFamilies.Find(v9 with { InputIds = new HashSet<byte>() }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(v9 with { OutputIds = new HashSet<byte> { 0x41 } }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(v9 with { Name = "MCHOSE G9 PRO" }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x291D, 0x385D, 0xFF90, 1, 64, 64, [0x55], "MCHOSE G9 PRO")) is { Ways.Count: 1 });
+        // The same 55 65 frame on other headsets: also sent where Windows lists report 0x55 as input alone, as on the V9 PRO.
+        check("Report 0x55 listed as input alone: ATK, FIFINE, XIBERIA, AULA A9, ZhuAudio's C-Media pairs and MCHOSE 3837 send their 55 65 read; never with another output report or without 0x55 as input",
+            BrandFamilies.Find(Shape(0x373B, 0x1262, 0xFF90, 1, 64, 64, []) with { InputIds = input55 }) is { Family.Brand: "ATK Headset", Ways.Count: 1 }
+            && BrandFamilies.Find(Shape(0x3142, 0x00C3, 0xFF90, 1, 64, 64, []) with { InputIds = input55 }) is { Family.Brand: "FIFINE", Ways.Count: 1 }
+            && BrandFamilies.Find(Shape(0x36F9, 0xF008, 0xFF90, 1, 64, 64, []) with { InputIds = input55 }) is { Family.Brand: "XIBERIA", Ways.Count: 1 }
+            && BrandFamilies.Find(Shape(0x38A6, 0x001D, 0xFF90, 1, 64, 64, [], "AULA-A9") with { InputIds = input55 }) is { Family.Brand: "AULA headset", Ways.Count: 1 }
+            && BrandFamilies.Find(Shape(0x20F8, 0xA962, 0xFF90, 1, 64, 64, []) with { InputIds = input55 }) is { Family.Brand: "ZhuAudio C-Media", Ways.Count: 1 }
+            && BrandFamilies.Find(Shape(0x20F8, 0xA962, 0xFF90, 1, 64, 64, [])) is null
+            && BrandFamilies.Find(Shape(0x36F9, 0xF008, 0xFF90, 1, 64, 64, [0x41]) with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x36F9, 0xF008, 0xFF90, 1, 64, 64, [])) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x3142, 0x00C3, 0xFF90, 1, 64, 64, []) with { InputIds = new HashSet<byte> { 0x41 } }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x373B, 0x1262, 0xFF90, 1, 64, 64, [0x41]) with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x373B, 0x1262, 0xFF90, 1, 64, 64, [])) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x38A6, 0x001D, 0xFF90, 1, 64, 64, [0x41], "AULA-A9") with { InputIds = input55 }) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x38A6, 0x001D, 0xFF90, 1, 64, 64, [], "AULA-A9")) is { Ways.Count: 0 }
+            && BrandFamilies.Find(Shape(0x20F8, 0xA962, 0xFF90, 1, 64, 64, [0x41]) with { InputIds = input55 }) is null
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).SequenceEqual([Dongles.MchoseRead.Audio, Dongles.MchoseRead.Status])
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), new HashSet<byte>()).Count == 0
+            && Dongles.MchoseReads(0x600D, "V9 Turbo", 0xFF00, 1, 0, 64, new HashSet<byte> { 0x41 }, new HashSet<byte>(), input55).Count == 0);
+        check("MCHOSE 3837: report 0x55 listed as input alone opens the status read to headsets only, never to a mouse or a keyboard",
+            Dongles.MchoseReads(0x4011, "MCHOSE K99 Keyboard", 0xFF70, 0x71, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).Count == 0
+            && Dongles.MchoseReads(0x100B, "MCHOSE A7 V2 Ultra Mouse", 0xFF01, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).Count == 0
+            && Dongles.MchoseReads(0x100B, "2.4G Receiver", 0xFF01, 1, 0, 64, new HashSet<byte>(), new HashSet<byte>(), input55).SequenceEqual([Dongles.MchoseRead.Audio]));
         // HaloBattery's 60 % on the cable (00) and rafagfran's 20 % on battery (02); vigil-watt's 100 % (55 65 64 02); M HUB's 03
         // charging, 04 full and 1A asleep (aipno/mchose-linux); 0 the receiver's answer while the headset sleeps (vigil-watt).
         check("MCHOSE V9 Pro: every state: on the cable, on battery, charging, full; asleep (1A) and level 0 asleep, never a level",
-            MchoseV9Pro.Battery(Bytes("55 65 3C 00")) == new BatteryRead(60, true) && MchoseV9Pro.Battery(Bytes("55 65 14 02")) == new BatteryRead(20)
-            && MchoseV9Pro.Battery(Bytes("55 65 64 02 00 00")) == new BatteryRead(100) && MchoseV9Pro.Battery(Bytes("55 65 55 03")) == new BatteryRead(85, true)
-            && MchoseV9Pro.Battery(Bytes("55 65 64 04")) == new BatteryRead(100)
-            && MchoseV9Pro.Battery(Bytes("55 65 50 1A")) == new BatteryRead(null, Asleep: true) && MchoseV9Pro.Battery(Bytes("55 65 00 1A")) == new BatteryRead(null, Asleep: true)
-            && MchoseV9Pro.Battery(Bytes("55 65 00 02")) == new BatteryRead(null, Asleep: true) && MchoseV9Pro.Battery(Bytes("55 65 00 00")) == new BatteryRead(null, Asleep: true));
+            MchoseV9Pro.Battery(Bytes("55 65 3C 00"), true) == new BatteryRead(60, true) && MchoseV9Pro.Battery(Bytes("55 65 14 02"), true) == new BatteryRead(20)
+            && MchoseV9Pro.Battery(Bytes("55 65 64 02 00 00"), true) == new BatteryRead(100) && MchoseV9Pro.Battery(Bytes("55 65 55 03"), true) == new BatteryRead(null, true)
+            && MchoseV9Pro.Battery(Bytes("55 65 64 04"), true) == new BatteryRead(100)
+            && MchoseV9Pro.Battery(Bytes("55 65 50 1A"), true) == new BatteryRead(null, Asleep: true) && MchoseV9Pro.Battery(Bytes("55 65 00 1A"), true) == new BatteryRead(null, Asleep: true)
+            && MchoseV9Pro.Battery(Bytes("55 65 00 02"), true) == new BatteryRead(null, Asleep: true) && MchoseV9Pro.Battery(Bytes("55 65 00 00"), true) == new BatteryRead(null, Asleep: true));
         check("MCHOSE V9 Pro: the request read back, a state no source documents, a level out of range and another command are none",
-            MchoseV9Pro.Battery(MchoseV9Pro.Request()) is null && MchoseV9Pro.Battery(Bytes("55 65 50 01")) is null && MchoseV9Pro.Battery(Bytes("55 65 50 0A")) is null
-            && MchoseV9Pro.Battery(Bytes("55 65 65 02")) is null && MchoseV9Pro.Battery(Bytes("55 11 14 02")) is null && MchoseV9Pro.Battery(Bytes("55 65 14")) is null);
+            MchoseV9Pro.Battery(MchoseV9Pro.Request(), true) is null && MchoseV9Pro.Battery(Bytes("55 65 50 01"), true) is null && MchoseV9Pro.Battery(Bytes("55 65 50 0A"), true) is null
+            && MchoseV9Pro.Battery(Bytes("55 65 65 02"), true) is null && MchoseV9Pro.Battery(Bytes("55 11 14 02"), true) is null && MchoseV9Pro.Battery(Bytes("55 65 14"), true) is null);
         static byte[] Keyboard(params byte[] head)
         {
             var frame = new byte[20]; head.CopyTo(frame, 0);
@@ -119,8 +191,8 @@ static class BrandsGapTests
             return frame;
         }
         check("MCHOSE 41E4 keyboards: the high nibble of the byte after the level is charging (10 on the cable), the low one (full) is not",
-            Dongles.MchoseKeyboardBattery(Keyboard(0x13, 0x4A, 0x01, 0x00, 0x02, 0x34, 0x10)) == new BatteryRead(52, true)
-            && Dongles.MchoseKeyboardBattery(Keyboard(0x13, 0x4A, 0x01, 0x00, 0x02, 0x64, 0x01)) == new BatteryRead(100));
+            Dongles.MchoseKeyboardBattery(Keyboard(0x13, 0x4A, 0x01, 0x00, 0x02, 0x34, 0x10), true) == new BatteryRead(52, true)
+            && Dongles.MchoseKeyboardBattery(Keyboard(0x13, 0x4A, 0x01, 0x00, 0x02, 0x64, 0x01), true) == new BatteryRead(100));
     }
 
     private static void Fa09Receiver(Action<string, bool> check)
@@ -134,27 +206,22 @@ static class BrandsGapTests
             && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x01, 0x58, 0x01)) == "AULA F99 Pro"
             && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x01, 0x15, 0x01)) == "MCHOSE G75 Pro"
             && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x06, 0x03, 0x00, 0x00, 0x00, 0x01, 0x44)) == "KZZI K75 Lite"
+            && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x00, 0xCD)) == "AULA F75"
             && Dongles.AulaModel(Fa09(0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x09, 0x99)) is null
             && Dongles.AulaModel([0x13, 0x05, 0x01, 0x00, 0x0A, 0x03, 0x00, 0x00, 0x00, 0x02, 0x12, 0x01, 0, 0, 0, 0, 0, 0, 0, 0x00]) is null);
         check("3554:FA09: the 0x0A push (the K98's 100 % with 01) and the 0x4A answer, charging by the high nibble",
-            Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x64, 0x01)) == new BatteryRead(100)
-            && Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x0A, 0x10)) == new BatteryRead(10, true)
-            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x55, 0x00)) == new BatteryRead(85)
-            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x65, 0x00)) is null && Dongles.AulaBattery(Dongles.AulaRequest(0x4A)) is null);
+            Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x64, 0x01), "MCHOSE G75 Pro") == new BatteryRead(100)
+            && Dongles.AulaBattery(Fa09(0x13, 0x0A, 0x01, 0x00, 0x04, 0x05, 0x0A, 0x10), "MCHOSE G75 Pro") == new BatteryRead(10, true)
+            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x55, 0x00), "MCHOSE G75 Pro") == new BatteryRead(85)
+            && Dongles.AulaBattery(Fa09(0x13, 0x4A, 0x01, 0x00, 0x02, 0x65, 0x00), "MCHOSE G75 Pro") is null && Dongles.AulaBattery(Dongles.AulaRequest(0x4A), "MCHOSE G75 Pro") is null);
     }
 
     private static void Logitech(Action<string, bool> check)
     {
         check("Logitech headsets: the 0xFF43 / 0x0202 collection with the long report is HID++'s, either byte order; nothing else",
-            Hidpp.HeadsetCollection(0xFF43, 0x0202, 20, new HashSet<byte> { 0x10, 0x11 }) && Hidpp.HeadsetCollection(0x43FF, 0x0202, 20, new HashSet<byte> { 0x11 })
-            && !Hidpp.HeadsetCollection(0xFF43, 0x0202, 20, new HashSet<byte> { 0x10 }) && !Hidpp.HeadsetCollection(0xFF43, 0x0202, 7, new HashSet<byte> { 0x11 })
-            && !Hidpp.HeadsetCollection(0x000C, 0x0001, 20, new HashSet<byte> { 0x11 }) && !Hidpp.HeadsetCollection(0xFF00, 0x0002, 20, new HashSet<byte> { 0x11 }));
-        check("Logitech G535: register 0x0D asked long, the voltage on its curve and 03 charging; another register is none",
-            Hidpp.HeadsetRegisterRequest(0xFF, 0x0D).SequenceEqual(new byte[] { 0x11, 0xFF, 0x05, 0x0D, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 })
-            && Hidpp.G535Battery(Bytes("10 FF 05 0D 10 4F 01"), 0xFF) is { Percent: 100, Charging: false, Accuracy: BatteryAccuracy.Voltage }
-            && Hidpp.G535Battery(Bytes("11 FF 05 0D 0E E9 03 00"), 0xFF) is { Percent: 50, Charging: true }
-            && Hidpp.G535Battery(Bytes("10 FF 05 0C 0E E9 01"), 0xFF) is null && Hidpp.G535Battery(Bytes("10 FF 05 0D 00 00 01"), 0xFF) is null
-            && Hidpp.G535Battery(Bytes("10 01 05 0D 0E E9 01"), 0xFF) is null);
+            Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 20, new HashSet<byte> { 0x10, 0x11 }) && Hidpp.HeadsetCollection(0x0A87, 0x43FF, 0x0202, 20, new HashSet<byte> { 0x11 })
+            && !Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 20, new HashSet<byte> { 0x10 }) && !Hidpp.HeadsetCollection(0x0A87, 0xFF43, 0x0202, 7, new HashSet<byte> { 0x11 })
+            && !Hidpp.HeadsetCollection(0x0A87, 0x000C, 0x0001, 20, new HashSet<byte> { 0x11 }) && !Hidpp.HeadsetCollection(0x0A87, 0xFF00, 0x0002, 20, new HashSet<byte> { 0x11 }));
         var centurion = Shape(0x046D, 0x0AF7, 0xFFA0, 1, 64, 64, [0x51]);
         check("Logitech PRO X 2 LIGHTSPEED: the legacy request on its 0xFFA0 collection (the page as measured on Windows); 51 0B with 04 at 8; a power notice with 00 at 6 the headset off, any other notice, the acknowledgement and the request read back none",
             BrandFamilies.Find(centurion) is { Family.Brand: "Logitech Centurion", Ways.Count: 1 }
@@ -186,7 +253,7 @@ static class BrandsGapTests
             Razer.Find(0x00A4) is { Transaction: 0x1F, Interface: -1 } && Razer.Find(0x027B) is { Transaction: 0x9F, Kind: DeviceKind.Keyboard });
         var kingston = Headsets.Kind.CloudIIKingston;
         check("HyperX Cloud II Wireless (Kingston 0951:1718): its 62-byte exchange on 0xFF13 and the 0x0B answers",
-            Headsets.Find(0x0951, 0x1718) == kingston && Headsets.Channel(kingston) == (-1, 0xFF13) && Headsets.Request(kingston).Length == 62
+            Headsets.Find(0x0951, 0x1718) == kingston && Headsets.Reads(kingston, -1, 0xFF13, 1) && !Headsets.Reads(kingston, -1, 0xFF00, 1) && Headsets.Request(kingston).Length == 62
             && Headsets.Request(kingston).Take(17).SequenceEqual(Bytes("06 00 02 00 9A 00 00 68 4A 8E 0A 00 00 00 BB 02 00"))
             && Headsets.ChargingRequest(kingston)![15] == 0x03
             && Headsets.Battery(kingston, Bytes("0B 00 BB 02 00 0F 50 4B")) == new BatteryRead(75) && Headsets.Battery(kingston, Bytes("0B 00 BB 03 00 0F 50 4B")) is null

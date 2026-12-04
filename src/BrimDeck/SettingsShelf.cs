@@ -50,18 +50,10 @@ public partial class SettingsWindow
         var length = MusicChoice(Loc.T("保存时长", "Keep for"), S.ClipboardKeepFor, [.. Enum.GetValues<HistoryLength>().Select(value => (value, LengthName(value)))],
             value => { Change(s => s.ClipboardKeepFor = value); ShowPage(_page); }, enabled: S.ClipboardKeepHistory, width: 216,
             help: Loc.T("从最后一次复制起计算。", "Counted from the last copy."));
-        var preview = Toggle(Loc.T("复制时在岛上提示", "Preview copies on the island"), S.ClipboardPreview,
-            value => Change(s => s.ClipboardPreview = value),
-            help: Loc.T("需要开启记录剪贴板；岛收起时短暂显示，连续复制只显示最新一条。", "Requires clipboard recording. Briefly shows the latest copy while the island is collapsed."));
-        var content = Toggle(Loc.T("提示中显示复制内容", "Show copied content in previews"), S.ClipboardPreviewContent,
-            value => Change(s => s.ClipboardPreviewContent = value),
-            help: Loc.T("关闭后只显示“复制成功”。", "When off, only shows Copied."));
-        var maxLength = SliderRow(Loc.T("最长显示字数", "Maximum preview characters"), S.ClipboardPreviewMaxLength,
-            CopyPreviewText.MinimumLength, CopyPreviewText.MaximumLength, 1, Loc.T("字", "characters"),
-            value => Change(s => s.ClipboardPreviewMaxLength = (int)value));
-        maxLength.ToolTip = Loc.T("只计算复制正文，空格计入，组合表情算一个字。岛宽随实际文字变化，仅超出屏幕可用宽度时提前省略。", "Counts copied text only, including spaces; combined emoji count as one character. The island fits the text; only the available screen width can truncate it earlier.");
-        Group(preview, content, maxLength);
         Group(record, _excludedHost = new Border { Child = ExcludedAppsContent() }, keep, length);
+        Group(Toggle(Loc.T("复制时在岛上提示", "Notify on the island when copying"), S.ClipboardCopyNotice, value => Change(s => s.ClipboardCopyNotice = value), enabled: S.ClipboardRecord,
+            help: Loc.T("复制文字或图片后，以通知形式在岛上短暂显示内容摘要，不进入通知记录。需要开启记录剪贴板，通知未开启时不提示。",
+                "Briefly shows a summary on the island as a notice after copying text or an image; not kept in notice history. Requires clipboard recording; nothing shows while notices are off.")));
         Group(Toggle(Loc.T("单击只复制，不粘贴", "Click copies only"), S.ClipboardClickCopyOnly, value => Change(s => s.ClipboardClickCopyOnly = value),
             help: Loc.T("开启后，单击一条记录只复制，不粘贴到当前窗口。右键菜单仍可粘贴。",
                 "On, clicking an entry only copies it, without pasting it into the current window. Its right-click menu can still paste.")));
@@ -198,10 +190,19 @@ public partial class SettingsWindow
         AutomationProperties.SetName(add, side == ShelfSide.Clipboard ? Loc.T("新建剪贴板分类", "New clipboard category") : Loc.T("新建文件中转分类", "New file transfer category"));
         Target.Children.Add(add);
     }
-    private string CountText(ShelfSide side, Guid id)
+    // A category's count in its row. Up to 999 it is the number; above, "999+" and the number in the tooltip. The cell also lays
+    // out, hidden, the widest it can be ("999+"), so it is as wide in every row and the labels before it stay in one column.
+    private const int CountShown = 999;
+    private Grid CountCell(ShelfSide side, Guid id)
     {
         int count = side == ShelfSide.Clipboard ? ShelfData.Clips.Count(clip => clip.Categories.Contains(id)) : ShelfData.Files.Count(file => file.Categories.Contains(id));
-        return side == ShelfSide.Clipboard ? Loc.T($"{count} 条", count == 1 ? "1 entry" : $"{count} entries") : Loc.T($"{count} 个", count == 1 ? "1 file" : $"{count} files");
+        string Words(string number, bool one) => side == ShelfSide.Clipboard ? Loc.T($"{number} 条", one ? "1 entry" : $"{number} entries") : Loc.T($"{number} 个", one ? "1 file" : $"{number} files");
+        string most = CountShown.ToString(CultureInfo.InvariantCulture) + "+";
+        var shown = TextLine(count > CountShown ? Words(most, false) : Words(count.ToString(CultureInfo.InvariantCulture), count == 1), 12, TextTertiary);
+        shown.HorizontalAlignment = HorizontalAlignment.Right;
+        if (count > CountShown) shown.ToolTip = Words(count.ToString("N0", CultureInfo.CurrentCulture), false);
+        var widest = TextLine(Words(most, false), 12, TextTertiary); widest.Visibility = Visibility.Hidden;
+        return new Grid { Children = { widest, shown }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
     }
     // "常用": no handle, no color and no delete; it is always first.
     private Grid FavoritesRow()
@@ -214,7 +215,7 @@ public partial class SettingsWindow
         Grid.SetColumn(name, 2); Grid.SetColumnSpan(name, 2); row.Children.Add(name);
         var always = AlwaysKept();
         Grid.SetColumn(always, 4); row.Children.Add(always);
-        var count = TextLine(CountText(ShelfSide.Clipboard, ShelfData.Favorites), 12, TextTertiary); count.VerticalAlignment = VerticalAlignment.Center; count.Margin = new Thickness(12, 0, 0, 0);
+        var count = CountCell(ShelfSide.Clipboard, ShelfData.Favorites);
         Grid.SetColumn(count, 5); row.Children.Add(count);
         return row;
     }
@@ -271,7 +272,7 @@ public partial class SettingsWindow
             var keep = KeepSwitch(category);
             Grid.SetColumn(keep, 4); row.Children.Add(keep);
         }
-        var count = TextLine(CountText(side, category.Id), 12, TextTertiary); count.VerticalAlignment = VerticalAlignment.Center; count.Margin = new Thickness(12, 0, 0, 0);
+        var count = CountCell(side, category.Id);
         Grid.SetColumn(count, 5); row.Children.Add(count);
         bool open = _openCategory == category.Id;
         var options = CategoryOptionsButton(side, category, open);

@@ -39,6 +39,8 @@ public partial class MainWindow
     private (ScreenEdge Edge, bool OverTaskbar) Dock(CompactStyle style)
     {
         if (_dockOverride is { } dragged && _moveOverlay is not null && style == _moveStyle) return dragged;
+        // The notch the line opens into hangs where the line does (MainWindow.Peek.cs).
+        if (style == CompactStyle.Notch && NotchFromLine) return Settings.Dock(CompactStyle.Line);
         return style == CompactStyle.Capsule && CapsuleBottomDock() is { } bottom ? bottom : Settings.Dock(style);
     }
     private void ReportMoveShape()
@@ -59,6 +61,8 @@ public partial class MainWindow
     private void EnterMoveMode()
     {
         _moveArmed = true; _movePressed = false; _moveAway = 0; _moveStyle = EffectiveStyle;
+        // A notice that shows on the island leaves it and waits for the move to end (HoldsNotices), as one that arrives meanwhile does.
+        if (_noticeWindow?.Item is { } shown) { _noticeWindow.HandOver(); ShowAfterBoot(shown); }
         _hover.Stop(); _pointerInside = false;
         SetHoverEdge(ResizeEdges.None);
         _grips.Cursor = Cursors.SizeAll;
@@ -92,7 +96,7 @@ public partial class MainWindow
     }
 
     // The panel opened, hid, turned into another form or became a preview: move mode gives way.
-    private bool MoveOvertaken => _expanded || _preview || ClickThrough || IsSuppressed || !IsVisible || _poweringOff || EffectiveStyle != _moveStyle || _alert is not null && _moveOverlay is null;
+    private bool MoveOvertaken => _expanded || _preview || ClickThrough || IsSuppressed || !IsVisible || _poweringOff || EffectiveStyle != _moveStyle;
     private void CheckMoveOvertaken() { if (_moveArmed && MoveOvertaken) CancelMove(); }
 
     // The outline the highlight follows: the island's own at rest.
@@ -235,7 +239,7 @@ public partial class MainWindow
     // dragged or resized are left alone.
     internal void MoveFromKeyboard(int arrow)
     {
-        if (_expanded || _preview || !IsVisible || IsSuppressed || _poweringOff || Resizing || _moveOverlay is not null) return;
+        if (_expanded || _preview || !IsVisible || IsSuppressed || _poweringOff || Resizing || _moveOverlay is not null || IslandFromLine) return;
         var style = EffectiveStyle;
         var (along, down) = KeyboardMove.Delta(arrow, style, _frame.Edge);
         double height = style switch { CompactStyle.Capsule => Settings.CapsuleHeight, CompactStyle.Line => Settings.LineThickness, _ => Settings.NotchHeight };
