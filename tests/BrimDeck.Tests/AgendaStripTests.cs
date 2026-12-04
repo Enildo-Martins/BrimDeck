@@ -185,10 +185,9 @@ static class AgendaStripTests
 
     private static void CalendarAndImport(Action<string, bool> check)
     {
-        check("Planner calendar: Sunday week start, month rows, NewEventEnd (including cross-midnight and fallback), and default snooze",
+        check("Planner calendar: Sunday week start, NewEventEnd (including cross-midnight and fallback), and default snooze",
             AgendaCalendar.WeekStart(Today, AgendaWeekStart.Sunday) == Today && AgendaCalendar.WeekStart(D("2026-11-21"), AgendaWeekStart.Sunday) == D("2026-11-15")
             && AgendaCalendar.FirstShown(2026, 11, AgendaWeekStart.Sunday) == D("2026-11-01")
-            && AgendaCalendar.Rows(2026, 11, AgendaWeekStart.Sunday) == 5 && AgendaCalendar.Rows(2026, 2, AgendaWeekStart.Sunday) == 4 && AgendaCalendar.Rows(2026, 8, AgendaWeekStart.Sunday) == 6
             && AgendaCalendar.Weekdays(AgendaWeekStart.Sunday)[0] == DayOfWeek.Sunday
             && AgendaCalendar.NewEventEnd(T("2026-11-22 14:30"), 30) == T("2026-11-22 15:00") && AgendaCalendar.NewEventEnd(T("2026-11-22 14:30"), 7) == T("2026-11-22 15:30")
             && AgendaCalendar.NewEventEnd(T("2026-11-22 23:00"), 90) == T("2026-11-23 00:30")

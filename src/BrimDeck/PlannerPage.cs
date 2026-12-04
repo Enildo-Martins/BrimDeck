@@ -474,9 +474,9 @@ internal sealed partial class PlannerPage : Grid
             if (_weekdaysDrawn != weekKey) { FillWeekdays(_weekdays, weekStart); _weekdaysDrawn = weekKey; }
         }
         var first = AgendaCalendar.FirstShown(_month.Year, _month.Month, weekStart);
-        int rows = AgendaCalendar.Rows(_month.Year, _month.Month, weekStart);
-        var marks = Book.Marks(first, rows * 7);
-        for (int i = 0; i < rows * 7; i++)
+        // Always six weeks, the month's days padded with the days before and after it, so every month fills the column alike.
+        var marks = Book.Marks(first, 42);
+        for (int i = 0; i < 42; i++)
         {
             var cell = DayCell(marks[i], marks[i].Day.Month == _month.Month, _cell, week: false);
             Grid.SetRow(cell, i / 7); Grid.SetColumn(cell, i % 7);

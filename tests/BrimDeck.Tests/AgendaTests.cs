@@ -415,9 +415,8 @@ static class AgendaTests
         Event(book, "晚饭", "2026-11-28 20:00", "2026-11-28 21:00");
         Event(book, "早班", "2026-12-01 07:30", "2026-12-01 08:00");
         Event(book, "午夜后", "2026-12-02 00:30", "2026-12-02 01:00");
-        check("Agenda calendar: week/month rows (4/5/6), panel layout modes, NewEventStart, and OpeningMinute bounds",
+        check("Agenda calendar: week start, panel layout modes, NewEventStart, and OpeningMinute bounds",
             AgendaCalendar.WeekStart(Today) == D("2026-11-16") && AgendaCalendar.FirstShown(2026, 11) == D("2026-10-26")
-            && AgendaCalendar.Rows(2026, 11) == 6 && AgendaCalendar.Rows(2026, 12) == 5 && AgendaCalendar.Rows(2027, 2) == 4
             && AgendaCalendar.LayoutFor(760, 276) == AgendaLayout.Wide && AgendaCalendar.LayoutFor(460, 230) == AgendaLayout.Narrow && AgendaCalendar.LayoutFor(440, 155) == AgendaLayout.Short
             && AgendaCalendar.NewEventStart(Today, Now) == T("2026-11-22 14:30") && AgendaCalendar.NewEventStart(Today, T("2026-11-22 23:40")) == T("2026-11-22 23:00")
             && AgendaCalendar.NewEventStart(D("2026-11-25"), Now) == T("2026-11-25 09:00")
