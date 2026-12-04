@@ -335,7 +335,7 @@ internal sealed class ResizeGripLayer : FrameworkElement
         drawing.PushTransform(new MatrixTransform(upright.M11, upright.M12, upright.M21, upright.M22,
             centre.X - (centre.X * upright.M11 + centre.Y * upright.M21), centre.Y - (centre.X * upright.M12 + centre.Y * upright.M22)));
         drawing.PushOpacity(opacity);
-        drawing.DrawRoundedRectangle(UI.Brush(Look.Hex("tooltip")), new Pen(UI.Brush(Look.Hex("tooltipBorder")), 1), box, height / 2, height / 2);
+        drawing.DrawRoundedRectangle(UI.Brush(Look.Glass("tooltip")), new Pen(UI.Brush(Look.Hex("tooltipBorder")), 1), box, height / 2, height / 2);
         drawing.DrawText(text, new Point(box.X + 8, box.Y + (height - text.Height) / 2));
         drawing.Pop(); drawing.Pop();
     }

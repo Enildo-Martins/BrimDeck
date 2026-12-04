@@ -840,7 +840,7 @@ internal sealed partial class WeatherView
         if (hour.PrecipMm is { } amount && amount > 0) rest.Add(amount.ToString("0.#", CultureInfo.InvariantCulture) + " mm");
         // Readings that would not fit in the chart's width are left out from the end.
         // 24 high, the words centred in it by their ink.
-        var tip = new Border { Background = UI.Brush(Look.Hex("tooltip")), BorderBrush = UI.Brush(Look.Hex("tooltipBorder")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Look.Corner(6)), Padding = new Thickness(8, 0, 8, 0), Height = 24, Child = new WeatherInkText(line) };
+        var tip = new Border { Background = UI.Brush(Look.Glass("tooltip")), BorderBrush = UI.Brush(Look.Hex("tooltipBorder")), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(Look.Corner(6)), Padding = new Thickness(8, 0, 8, 0), Height = 24, Child = new WeatherInkText(line) };
         Run? extra = null;
         while (true)
         {

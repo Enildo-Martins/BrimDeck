@@ -1256,7 +1256,7 @@ public partial class MainWindow
             _shelfNoticeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(3) };
             _shelfNoticeTimer.Tick += (_, _) => { _shelfNoticeTimer!.Stop(); _shelfNotice!.Visibility = Visibility.Collapsed; };
         }
-        _shelfNotice.Background = UI.Brush(Look.Hex("popup")); _shelfNotice.BorderBrush = UI.Brush(Look.Hex("popupBorder"));
+        _shelfNotice.Background = UI.Brush(Look.Glass("popup")); _shelfNotice.BorderBrush = UI.Brush(Look.Hex("popupBorder"));
         var line = (TextBlock)_shelfNotice.Child; line.Text = text; line.Foreground = UI.Brush(Look.Primary);
         AutomationProperties.SetLiveSetting(_shelfNotice, AutomationLiveSetting.Polite); AutomationProperties.SetName(_shelfNotice, text);
         _shelfNotice.Visibility = Visibility.Visible;

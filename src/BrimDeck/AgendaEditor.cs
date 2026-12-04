@@ -60,7 +60,9 @@ internal sealed class AgendaEditor : Grid
         bool delete = false, bool convert = false, Func<FrameworkElement>? source = null)
     {
         _look = look; _heading = heading; _submitEvent = submitEvent; _submitTodo = submitTodo;
-        Background = UI.Brush(look.Hex("surface"));
+        // Over a see-through surface the editor has no fill of its own: the page cuts away what lies under it instead
+        // (PlannerPage.CutUnderEditor), so the panel's surface shows through it as through the rest of the panel.
+        Background = look.Translucent ? Brushes.Transparent : UI.Brush(look.Hex("surface"));
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
 
@@ -368,10 +370,13 @@ internal sealed class AgendaEditor : Grid
     // Shrinks back to the rectangle given (the row saved), then done.
     public void Shrink(Func<Rect> to, bool animate, Action done) => Sweep(to, false, animate, done);
 
+    // Raised when the part of the editor that shows changes: a sweep begins (Clip is the moving rectangle) or ends.
+    public event Action? Swept;
+
     // The rectangle is asked for once the editor is laid out, in its own coordinates; an empty one moves nothing.
     private void Sweep(Func<Rect> place, bool open, bool animate, Action? done)
     {
-        if (!animate) { Clip = null; done?.Invoke(); return; }
+        if (!animate) { Clip = null; Swept?.Invoke(); done?.Invoke(); return; }
         if (ActualWidth > 0 && ActualHeight > 0) { Start(); return; }
         void Sized(object sender, SizeChangedEventArgs e) { SizeChanged -= Sized; Start(); }
         SizeChanged += Sized;
@@ -379,19 +384,20 @@ internal sealed class AgendaEditor : Grid
         void Start()
         {
             var rect = place();
-            if (rect.IsEmpty || rect.Width <= 0) { Clip = null; done?.Invoke(); return; }
+            if (rect.IsEmpty || rect.Width <= 0) { Clip = null; Swept?.Invoke(); done?.Invoke(); return; }
             var whole = new Rect(0, 0, ActualWidth, ActualHeight);
             double radius = _look.Corner(8);
             var clip = new RectangleGeometry(open ? rect : whole, radius, radius);
             Clip = clip;
             IsHitTestVisible = open;
+            Swept?.Invoke();
             var motion = new RectAnimation(open ? rect : whole, open ? whole : rect, TimeSpan.FromMilliseconds(Motion))
             {
                 EasingFunction = new CubicEase { EasingMode = open ? EasingMode.EaseOut : EasingMode.EaseInOut }
             };
             motion.Completed += (_, _) =>
             {
-                if (open) { Clip = null; IsHitTestVisible = true; }
+                if (open) { Clip = null; IsHitTestVisible = true; Swept?.Invoke(); }
                 done?.Invoke();
             };
             clip.BeginAnimation(RectangleGeometry.RectProperty, motion);

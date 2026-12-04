@@ -420,7 +420,7 @@ internal sealed class ProcessCard : Border
     {
         var Look = look ?? PanelTheme.Main;
         Width = 248; Padding = new Thickness(14, 12, 14, 12); CornerRadius = new CornerRadius(Look.Corner(12));
-        Background = UI.Brush(Look.Hex("popup")); BorderBrush = UI.Brush(Look.Hex("popupBorder")); BorderThickness = new Thickness(1);
+        Background = UI.Brush(Look.Glass("popup")); BorderBrush = UI.Brush(Look.Hex("popupBorder")); BorderThickness = new Thickness(1);
         Cursor = Cursors.Hand; AutomationProperties.SetName(this, Loc.T("进程详情", "Process details"));
         var stack = new StackPanel();
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 10) };

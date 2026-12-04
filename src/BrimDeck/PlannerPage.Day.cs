@@ -593,6 +593,11 @@ internal sealed partial class PlannerPage
         editor.Cancelled += () => { if (ReferenceEquals(_editor, editor)) CloseEditor(null); };
         editor.Deleted += scope => DeleteEditor(editor, scope);
         _editor = editor; _editorFor = what;
+        if (Look.Translucent)
+        {
+            editor.Swept += CutUnderEditorSoon;
+            editor.SizeChanged += (_, _) => CutUnderEditorSoon();
+        }
         PlannerTrace.FormOpened(what);
         PlaceEditor();
         editor.Grow(() => InEditor(editor, origin), !origin.IsEmpty && Soft.For(_deck.PanelSettings));
@@ -613,6 +618,8 @@ internal sealed partial class PlannerPage
             Grid.SetColumn(each, beside ? 2 : 0);
             Grid.SetColumnSpan(each, beside ? 1 : Math.Max(1, ColumnDefinitions.Count));
         }
+        // The page's children may have been made again for another layout.
+        if (Look.Translucent && (_editor ?? _closing) is not null) CutUnderEditorSoon();
     }
 
     private Rect Bounds(FrameworkElement element) => element.TransformToAncestor(this).TransformBounds(new Rect(element.RenderSize));
@@ -717,6 +724,7 @@ internal sealed partial class PlannerPage
         editor.ClosePopups();
         _editor = null; _editorFor = null;
         Detach(editor);
+        CutUnderEditor();
         if (typing) _deck.AgendaEndTyping();
     }
 
@@ -726,6 +734,34 @@ internal sealed partial class PlannerPage
         if (_closing is not { } closing) return;
         _closing = null;
         Detach(closing);
+        CutUnderEditor();
+    }
+
+    // Over a see-through surface the editor has no fill (AgendaEditor): the page's other children are cut away where the editor
+    // shows, following its sweep as it grows and shrinks, so it covers them as an opaque editor does. Worked out once the page is
+    // laid out, as the children's places are needed.
+    private bool _cutPending;
+    private void CutUnderEditorSoon()
+    {
+        if (_cutPending) return;
+        _cutPending = true;
+        Dispatcher.BeginInvoke(() => { _cutPending = false; CutUnderEditor(); }, System.Windows.Threading.DispatcherPriority.Loaded);
+    }
+    private void CutUnderEditor()
+    {
+        var editor = _editor ?? _closing;
+        bool cut = editor is not null && Look.Translucent && ReferenceEquals(editor.Parent, this) && editor.ActualWidth > 0 && editor.ActualHeight > 0;
+        foreach (UIElement child in Children)
+        {
+            if (child is AgendaEditor) continue;
+            if (!cut || child is not FrameworkElement element) { child.ClearValue(UIElement.ClipProperty); continue; }
+            // The part of the editor that shows: the rectangle of its sweep (animated, so the cut moves with it), else all of it.
+            Geometry shown = editor!.Clip as RectangleGeometry ?? new RectangleGeometry(new Rect(0, 0, editor.ActualWidth, editor.ActualHeight));
+            var at = editor.TranslatePoint(new Point(), element);
+            var under = new GeometryGroup { Children = { shown }, Transform = new TranslateTransform(at.X, at.Y) };
+            var whole = new RectangleGeometry(new Rect(-4096, -4096, 8192 + element.ActualWidth, 8192 + element.ActualHeight));
+            element.Clip = new CombinedGeometry(GeometryCombineMode.Exclude, whole, under);
+        }
     }
 
     // ---- To-dos ----
@@ -792,8 +828,13 @@ internal sealed partial class PlannerPage
         var remove = AgendaDraw.IconButton(Look, "M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2M10 11v6M14 11v6", Loc.T("删除", "Delete"), () => Book.RemoveTodo(id));
         remove.Margin = new Thickness(2, 0, 0, 0);
         actions.Children.Add(remove);
-        var cover = new Border { Background = UI.Brush(Look.Hex("hover")), Padding = new Thickness(8, 0, 0, 0), Child = actions };
-        var shield = new Border { Background = UI.Brush(Look.Hex("surface")), Child = cover, Visibility = Visibility.Collapsed };
+        // Over a see-through surface an opaque shield would show as a block of the surface's full color, and a see-through one would
+        // let the words show through: there the actions have no fill of their own, the row's hover fill shows under them, and the
+        // words are cut away where they lie (CutUnder).
+        bool clear = Look.Translucent;
+        var cover = new Border { Background = clear ? null : UI.Brush(Look.Hex("hover")), Padding = new Thickness(8, 0, 0, 0), Child = actions };
+        var shield = new Border { Background = clear ? Brushes.Transparent : UI.Brush(Look.Hex("surface")), Child = cover, Visibility = Visibility.Collapsed };
+        if (clear) text.SizeChanged += (_, _) => CutUnder(text, shield);
         // The actions (20 tall, a pixel above the line's top) take no height of the row: taller than the line of words (18), they
         // made the row, and every row under it, move down by two pixels while the pointer was on it.
         var over = new PlannerOverlay { Child = shield, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -1, 0, 0) };
@@ -808,6 +849,7 @@ internal sealed partial class PlannerPage
             bool shown = over || _dayFor == id;
             row.Background = UI.Brush(shown ? Look.Hex("hover") : rest);
             shield.Visibility = shown && _editingTodo != id ? Visibility.Visible : Visibility.Collapsed;
+            if (clear) CutUnder(text, shield);
         }
         row.MouseEnter += (_, _) => Paint(true);
         row.MouseLeave += (_, _) => Paint(false);
@@ -816,6 +858,23 @@ internal sealed partial class PlannerPage
         _rows[todo.Id] = row;
         if (marked) RevealMarked(row);
         return row;
+    }
+
+    // The to-do's words, less the room its actions take at the end of the first line while they show (the shield lies at the
+    // column's right edge, a pixel above the words' top: TodoRow).
+    // Measured here rather than read from the last layout, as it is called when the shield has just been shown.
+    private static void CutUnder(FrameworkElement words, FrameworkElement shield)
+    {
+        if (shield.Visibility != Visibility.Visible) { words.ClearValue(UIElement.ClipProperty); return; }
+        shield.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double width = shield.DesiredSize.Width, height = shield.DesiredSize.Height;
+        if (width <= 0 || height <= 0) { words.ClearValue(UIElement.ClipProperty); return; }
+        double all = words.ActualWidth, tall = words.ActualHeight;
+        var whole = new RectangleGeometry(new Rect(-4, -4, all + 8, tall + 8));
+        var under = new RectangleGeometry(new Rect(all - width, -1, width, height));
+        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, whole, under);
+        clip.Freeze();
+        words.Clip = clip;
     }
 
     // An action at the end of a to-do's row: its words, a fill under the pointer.

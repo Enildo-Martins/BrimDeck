@@ -484,7 +484,7 @@ internal sealed class AgendaDatePopup
     public AgendaDatePopup(PanelLook look)
     {
         _look = look;
-        _frame = new Border { Background = UI.Brush(look.Hex("popup")), BorderBrush = UI.Brush(look.Hex("popupBorder")), BorderThickness = new Thickness(1),
+        _frame = new Border { Background = UI.Brush(look.Glass("popup")), BorderBrush = UI.Brush(look.Hex("popupBorder")), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(look.Corner(10)), Padding = new Thickness(8, 6, 8, 8), Width = 224 };
         _popup = new OpenerPopup { Child = _frame };
         _popup.Closed += (_, _) => Closed?.Invoke();
@@ -505,6 +505,7 @@ internal sealed class AgendaDatePopup
         _month = new DateOnly(month.Year, month.Month, 1);
         PanelTheme.Text(_frame, target);
         Build();
+        _frame.Background = UI.Brush(_look.Glass("popup"));
         _popup.Open(target);
     }
 
@@ -580,7 +581,7 @@ internal sealed class AgendaChoicePopup
     public AgendaChoicePopup(PanelLook look)
     {
         _look = look;
-        _frame = new Border { Background = UI.Brush(look.Hex("popup")), BorderBrush = UI.Brush(look.Hex("popupBorder")), BorderThickness = new Thickness(1),
+        _frame = new Border { Background = UI.Brush(look.Glass("popup")), BorderBrush = UI.Brush(look.Hex("popupBorder")), BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(look.Corner(10)), Padding = new Thickness(4) };
         _popup = new OpenerPopup { Child = _frame };
     }
@@ -614,6 +615,7 @@ internal sealed class AgendaChoicePopup
         }
         _frame.Child = stack;
         PanelTheme.Text(_frame, target);
+        _frame.Background = UI.Brush(_look.Glass("popup"));
         _popup.Open(target);
     }
 

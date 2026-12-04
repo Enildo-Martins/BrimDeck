@@ -232,7 +232,7 @@ public partial class MainWindow
             { ToggleModelApp(app); button.Tag = _modelApps.Contains(app) ? "Selected" : null; }, _modelApps.Contains(app), toolTip: false);
             button.Margin = new Thickness(0, 3, 0, 3); stack.Children.Add(button);
         }
-        popup.Content = new Border { Child = stack, Background = UI.Brush(Look.Hex("popup")), CornerRadius = new CornerRadius(Look.Corner(10)), Padding = new Thickness(8), BorderBrush = UI.Brush(Look.Hex("popupBorder")), BorderThickness = new Thickness(1) };
+        popup.Content = new Border { Child = stack, Background = UI.Brush(Look.Glass("popup")), CornerRadius = new CornerRadius(Look.Corner(10)), Padding = new Thickness(8), BorderBrush = UI.Brush(Look.Hex("popupBorder")), BorderThickness = new Thickness(1) };
         ShowModelPopup(popup, ModelToolbar);
     }
 
@@ -243,8 +243,9 @@ public partial class MainWindow
         // Drawn at the panel's scale, as the panel it opens from.
         if (popup.Content is FrameworkElement scaled) UI.Scale(scaled, _scale);
         if (double.IsFinite(popup.Width)) popup.Width *= _scale;
-        // A layered window renders grayscale text unless told otherwise; its rounded background is opaque, so ClearType is safe.
-        TextClarity.SetClearType(popup, true);
+        // A layered window renders grayscale text unless told otherwise; ClearType is safe over its rounded background only while
+        // that is opaque (it is as see-through as the panel's surface).
+        Look.GlassText(popup);
         var point = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
         var transform = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice ?? Matrix.Identity;
         point = transform.Transform(point);

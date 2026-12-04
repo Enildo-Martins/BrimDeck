@@ -498,8 +498,9 @@ internal sealed partial class IslandNotice : Window
         if (smoothing == TextRenderingMode.Auto) _stage.ClearValue(TextOptions.TextRenderingModeProperty);
         else TextOptions.SetTextRenderingMode(_stage, smoothing);
         _fill = null; _rim = null; _edgeBrushes = null; _rimBrush = null; _gradient = null;
+        _surfaceOpacity = _deck.Island is { } shown ? Math.Clamp(shown.SurfaceOpacity, 0, 1) : 1;
         // The island's shadow, from a copy of its body behind it; a see-through surface would show that copy, so it has none.
-        _shadow.Effect = _look.ShadowOpacity <= 0 || _look.HighContrast || _look.Surface.A < 255 ? null : new DropShadowEffect
+        _shadow.Effect = _look.ShadowOpacity <= 0 || _look.HighContrast || SeeThrough ? null : new DropShadowEffect
         {
             Color = _look.Shadow, BlurRadius = Math.Max(0, _look.ShadowBlur), ShadowDepth = _look.ShadowDepth, Direction = 270,
             Opacity = _look.ShadowOpacity, RenderingBias = RenderingBias.Performance
@@ -653,6 +654,14 @@ internal sealed partial class IslandNotice : Window
     private Brush? _fill, _rim, _gradient, _rimBrush;
 
     private Brush Fill => _fill ??= Freeze(new SolidColorBrush(_look.Surface));
+    // How opaque the island's material is drawn: the island's own (MainWindow.ApplySurface, DeckSettings.SurfaceTransparency), so the
+    // notice is as see-through as the island it covers. The rim, the light and the content keep their strength, as on the island.
+    private double _surfaceOpacity = 1;
+    // Whether the desktop shows through the material: a see-through setting or a theme whose surface color is.
+    private bool SeeThrough => _look.Surface.A < 255 || _surfaceOpacity < 1;
+    // Draws the material (the base color and the theme's layers) as see-through as the island's surface.
+    private void PushMaterial(DrawingContext drawing) { if (_surfaceOpacity < 1) drawing.PushOpacity(_surfaceOpacity); }
+    private void PopMaterial(DrawingContext drawing) { if (_surfaceOpacity < 1) drawing.Pop(); }
     private Brush Rim => _rim ??= Freeze(_look.Rim.Clone());
 
     // The island at rest, kept until the island changes.
@@ -781,9 +790,11 @@ internal sealed partial class IslandNotice : Window
         var body = RestOutline();
         // In a part's place only that part of the island is drawn, over the part the island shows there.
         if (_part is { } part) drawing.PushClip(new RectangleGeometry(part));
+        PushMaterial(drawing);
         drawing.DrawGeometry(Fill, null, body);
         if (_look.Gradient is { } gradient) drawing.DrawGeometry(gradient, null, body);
         if (_look.Pattern is { } pattern) drawing.DrawGeometry(pattern, null, body);
+        PopMaterial(drawing);
         if (_look.RimWidth > 0)
         {
             // Clipped to the body, the outer half of the stroke goes, so the pen is twice the rim's width (as IslandBorder's).
@@ -921,7 +932,7 @@ internal sealed partial class IslandNotice : Window
         if (_liquid is not { Liquid: true } || Form == IslandForm.Line || _part is not null) return;
         Sample();
         // A see-through surface drawn twice would show darker: there the stretch begins at the edge itself.
-        double rim = _look.RimWidth, seam = _look.Surface.A < 255 ? 0 : Math.Max(1, rim + .5) / _k;
+        double rim = _look.RimWidth, seam = SeeThrough ? 0 : Math.Max(1, rim + .5) / _k;
         const double Least = .04;
         StreamGeometry? swells = null, rims = null;
         StreamGeometryContext? g = null, r = null;
@@ -952,9 +963,11 @@ internal sealed partial class IslandNotice : Window
         if (swells is not null)
         {
             swells.Freeze();
+            PushMaterial(drawing);
             drawing.DrawGeometry(Fill, null, swells);
             if (_look.Gradient is { } gradient) drawing.DrawGeometry(_gradient ??= OnIsland(gradient), null, swells);
             if (_look.Pattern is { } pattern) drawing.DrawGeometry(pattern, null, swells);
+            PopMaterial(drawing);
             if (rims is not null)
             {
                 rims.Freeze();
@@ -974,7 +987,9 @@ internal sealed partial class IslandNotice : Window
         using (var b = beads.Open())
             foreach (var c in _circles) Circle(b, _island.X + c.X * _k, _island.Y + c.Y * _k, c.R * _k);
         beads.Freeze();
+        PushMaterial(drawing);
         drawing.DrawGeometry(Fill, null, beads);
+        PopMaterial(drawing);
         _partsDrawn = true;
     }
 
@@ -998,7 +1013,13 @@ internal sealed partial class IslandNotice : Window
         var lit = LineColor();
         _lineDrawn = (_liquid is { Liquid: true }, lit);
         // Without the liquid the thread keeps its shape, the one it has at rest: only its color changes.
-        if (_liquid is not { Liquid: true } liquid) { drawing.DrawGeometry(Freeze(new SolidColorBrush(lit)), null, RestOutline()); return; }
+        if (_liquid is not { Liquid: true } liquid)
+        {
+            PushMaterial(drawing);
+            drawing.DrawGeometry(Freeze(new SolidColorBrush(lit)), null, RestOutline());
+            PopMaterial(drawing);
+            return;
+        }
         double cx = _island.X + _island.Width / 2, cy = _island.Y + _island.Height / 2, h0 = liquid.Height / 2;
         double left = -liquid.LineEnd(_t, -1) + h0, right = liquid.LineEnd(_t, 1) - h0;
         var geometry = new StreamGeometry { FillRule = FillRule.Nonzero };
@@ -1016,7 +1037,9 @@ internal sealed partial class IslandNotice : Window
             foreach (var neck in _necks) NeckFigure(g, neck, cx, cy);
         }
         geometry.Freeze();
+        PushMaterial(drawing);
         drawing.DrawGeometry(Freeze(new SolidColorBrush(lit)), null, geometry);
+        PopMaterial(drawing);
     }
 
     // The capsule's and the notch's backlight: behind the island, so the liquid shows dark against it. wide: the blurred outer
