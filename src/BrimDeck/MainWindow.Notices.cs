@@ -2120,10 +2120,8 @@ public partial class MainWindow
                 bool clear = Look.Translucent;
                 if (clear)
                 {
-                    var cut = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-4, -4, size + 8, size + 8)),
-                        new RectangleGeometry(new Rect(size - 20, size - 20, 24, 24), 8, 8));
-                    cut.Freeze();
-                    face.Clip = cut;
+                    face.Clip = StreamedGeometry.From(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-4, -4, size + 8, size + 8)),
+                        new RectangleGeometry(new Rect(size - 20, size - 20, 24, 24), 8, 8)));
                 }
                 var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = clear ? null : UI.Brush(PanelTheme.Hex("surface")), Padding = new Thickness(2),
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -4, -4), Child = small };

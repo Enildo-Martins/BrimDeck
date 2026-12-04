@@ -247,8 +247,7 @@ internal static class AgendaStripView
         double angle = share * 2 * Math.PI;
         var end = new Point(centre + radius * Math.Sin(angle), centre - radius * Math.Cos(angle));
         var arc = new PathGeometry([new PathFigure(new Point(centre, centre - radius), [new ArcSegment(end, new Size(radius, radius), 0, share > .5, SweepDirection.Clockwise, true)], false)]);
-        arc.Freeze();
-        ring.Children.Add(new Path { Data = arc, Stroke = UI.Brush(accent), StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+        ring.Children.Add(new Path { Data = StreamedGeometry.From(arc), Stroke = UI.Brush(accent), StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
         return ring;
     }
 }

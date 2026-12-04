@@ -66,6 +66,7 @@ internal static class Program
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: window capture (not yet known to work on a virtual display).");
             else CaptureChecks.Run(Check);
             CheckSettledClip();
+            CheckStreamedGeometry();
             CheckDockedTopRim();
             CheckPageToolTips();
             NoticeProtectionTests.Run(Check);
@@ -194,6 +195,39 @@ internal static class Program
             && (gpu.UsageSource is null || gpu.EngineUsage > 0)));
     }
     private static string Gigabytes(Reading<ulong> bytes) => bytes.TryGet(out var value) ? $"{value / 1e9:0.00} GB" : "?";
+
+    // A text outline (a group of glyph paths, moved by a transform as NoticeLetter's is) and a cut-out clip (CompactStacks.Without)
+    // made into stream geometry draw the same pixels, with the same bounds, as the geometry they were made from.
+    private static void CheckStreamedGeometry()
+    {
+        var text = new System.Windows.Media.FormattedText("永A9g", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
+            new System.Windows.Media.Typeface("Microsoft YaHei UI"), 13.5, System.Windows.Media.Brushes.White, 1.5);
+        var outline = text.BuildGeometry(new Point(2.25, 3.5));
+        outline.Transform = new System.Windows.Media.TranslateTransform(1.75, -.5);
+        outline.Freeze();
+        var hole = new System.Windows.Media.GeometryGroup { Children = { new System.Windows.Media.EllipseGeometry(new Point(30, 12), 9, 9), new System.Windows.Media.EllipseGeometry(new Point(44, 12), 9, 9) } };
+        var clip = new System.Windows.Media.CombinedGeometry(System.Windows.Media.GeometryCombineMode.Exclude, new System.Windows.Media.RectangleGeometry(new Rect(-20, -20, 120, 60)), hole);
+        clip.Freeze();
+        foreach (var (name, original) in new (string, System.Windows.Media.Geometry)[] { ("text outline", outline), ("cut-out clip", clip) })
+        {
+            var streamed = BrimDeck.StreamedGeometry.From(original);
+            var pen = new System.Windows.Media.Pen(System.Windows.Media.Brushes.White, .6);
+            byte[] Draw(System.Windows.Media.Geometry geometry)
+            {
+                var visual = new System.Windows.Media.DrawingVisual();
+                using (var context = visual.RenderOpen()) context.DrawGeometry(System.Windows.Media.Brushes.White, pen, geometry);
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(150, 60, 144, 144, System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new byte[150 * 60 * 4];
+                bitmap.CopyPixels(pixels, 150 * 4, 0);
+                return pixels;
+            }
+            Check($"stream geometry of the {name} is a frozen StreamGeometry", streamed is System.Windows.Media.StreamGeometry { IsFrozen: true });
+            Check($"stream geometry of the {name} keeps its bounds", Math.Abs(streamed.Bounds.Left - original.Bounds.Left) < 1e-6 && Math.Abs(streamed.Bounds.Top - original.Bounds.Top) < 1e-6
+                && Math.Abs(streamed.Bounds.Width - original.Bounds.Width) < 1e-6 && Math.Abs(streamed.Bounds.Height - original.Bounds.Height) < 1e-6);
+            Check($"stream geometry of the {name} draws the same pixels", Draw(streamed).AsSpan().SequenceEqual(Draw(original)));
+        }
+    }
 
     // The collapsed island at rest clips to a rectangle (IslandBorder.SettledClip): nothing of it, its rim included, may then reach
     // past the rounded outline it shows with the rounded clip, at the notch's shoulders or the capsule's ends.

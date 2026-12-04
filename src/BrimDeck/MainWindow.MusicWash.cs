@@ -84,6 +84,9 @@ public partial class MainWindow
         if (_musicWash.Height != h) _musicWash.Height = h;
         var clip = Island.SurfaceClip();
         if (!ReferenceEquals(_musicWash.Clip, clip)) _musicWash.Clip = clip.IsEmpty() ? null : clip;
+        // The outline lies within the wash, which is the island's size. Clipped to its bounds as well, WPF intersected the two in a
+        // CombinedGeometry that it combined afresh on every frame in which the wash changed.
+        _musicWash.ClipToBounds = _musicWash.Clip is null;
     }
     // The cover's colour field (MusicVisuals.CoverField) scaled from its centre to fill the panel. The field is already blurred,
     // so the layer has no effect and no bitmap cache.

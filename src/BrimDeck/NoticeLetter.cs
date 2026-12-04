@@ -106,7 +106,7 @@ internal static class NoticeLetter
         var outline = text.BuildGeometry(new Point(0, 0));
         var bounds = outline.Bounds;
         if (!bounds.IsEmpty) outline.Transform = new TranslateTransform(size / 2 - (bounds.X + bounds.Width / 2), size / 2 - (bounds.Y + bounds.Height / 2));
-        outline.Freeze();
+        outline = StreamedGeometry.From(outline);
         // The applications' letters at the few sizes in use are a few hundred at most; a run that somehow made far more starts over.
         if (Outlines.Count >= 1024) Outlines.Clear();
         Outlines[key] = outline;

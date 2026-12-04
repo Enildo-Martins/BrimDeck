@@ -239,7 +239,7 @@ internal static class CompactStacks
             double r = (whole - stroke) / 2, c = whole / 2;
             var arc = new PathGeometry([new PathFigure(new Point(c, c - r), [new ArcSegment(new Point(c + r, c), new Size(r, r), 0, false, SweepDirection.Clockwise, true)], false)]);
             var turn = new RotateTransform(0, c, c);
-            var spinner = new Path { Data = arc, Stroke = brush, StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransform = turn };
+            var spinner = new Path { Data = StreamedGeometry.From(arc), Stroke = brush, StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransform = turn };
             body.Children.Add(spinner);
             if (animate) motion = new(spinner, () => turn.BeginAnimation(RotateTransform.AngleProperty, Paced(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever })),
                 () => turn.BeginAnimation(RotateTransform.AngleProperty, null));
@@ -317,12 +317,11 @@ internal static class CompactStacks
         return badge;
     }
 
-    // The element's box (and well beyond it) less the given shape, as a clip; frozen, as it never moves.
+    // The element's box (and well beyond it) less the given shape, as a clip; frozen, as it never moves, and combined once
+    // (StreamedGeometry): a CombinedGeometry is combined afresh on every render pass that asks for its bounds.
     private static Geometry Without(double width, double height, Geometry hole)
     {
-        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-width, -height, 3 * width, 3 * height)), hole);
-        clip.Freeze();
-        return clip;
+        return StreamedGeometry.From(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-width, -height, 3 * width, 3 * height)), hole));
     }
 
     // The ring's and the badge's motion at 30 frames a second: it is small, and it runs as long as a session works.

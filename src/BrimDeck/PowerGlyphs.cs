@@ -215,8 +215,8 @@ internal static class PowerGlyphs
         if (Plugs.TryGetValue((place, gap, around), out var known)) return known;
         var plug = PowerMarks.PlugIn(place);
         var room = Geometry.Combine(plug, plug.GetWidenedPathGeometry(new Pen(Brushes.Black, gap * 2) { LineJoin = PenLineJoin.Round }), GeometryCombineMode.Union, null);
-        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(around), room);
-        clip.Freeze();
+        // Combined once (StreamedGeometry): a CombinedGeometry is combined afresh whenever the row's bounds are worked out.
+        var clip = StreamedGeometry.From(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(around), room));
         if (Plugs.Count > 48) Plugs.Clear();
         return Plugs[(place, gap, around)] = (plug, clip);
     }
@@ -235,8 +235,7 @@ internal static class PowerGlyphs
         var figure = new PathFigure(new Point(r.X + cut, r.Y), [], true);
         foreach (var p in new[] { new Point(r.Right, r.Y), new Point(r.Right, r.Bottom - cut), new Point(r.Right - cut, r.Bottom), new Point(r.X, r.Bottom), new Point(r.X, r.Y + cut) })
             figure.Segments.Add(new LineSegment(p, true));
-        var geometry = new PathGeometry([figure]); geometry.Freeze();
-        return geometry;
+        return StreamedGeometry.From(new PathGeometry([figure]));
     }
 
     // Black or white, whichever reads on the color.

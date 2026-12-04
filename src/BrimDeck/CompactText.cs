@@ -162,8 +162,7 @@ internal static class CompactText
         var geomKey = (piece, face, size, dpi, at.X, at.Y);
         if (!PaintedGeometries.TryGetValue(geomKey, out var glyphs))
         {
-            glyphs = text.BuildGeometry(at);
-            if (glyphs.CanFreeze) glyphs.Freeze();
+            glyphs = StreamedGeometry.From(text.BuildGeometry(at));
             if (PaintedGeometries.Count >= 128) PaintedGeometries.Clear();
             PaintedGeometries[geomKey] = glyphs;
         }
@@ -246,8 +245,7 @@ internal static class CompactText
             if (!outline) context.DrawText(text, new Point(0, top));
             else
             {
-                var glyphs = text.BuildGeometry(new Point(0, top));
-                if (glyphs.CanFreeze) glyphs.Freeze();
+                var glyphs = StreamedGeometry.From(text.BuildGeometry(new Point(0, top)));
                 context.DrawGeometry(brush, Weight(brush, size, dpi), glyphs);
             }
         }

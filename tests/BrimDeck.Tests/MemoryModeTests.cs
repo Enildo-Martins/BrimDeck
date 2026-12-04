@@ -33,6 +33,8 @@ internal static class MemoryModeTests
             && saver.ReleaseAfter >= TimeSpan.FromSeconds(30) && saver.ReleaseAfter < balanced.ReleaseAfter && balanced.ReleaseAfter < fluent.ReleaseAfter
             && saver.MediaLinger == TimeSpan.Zero && saver.MediaLinger < balanced.MediaLinger && balanced.MediaLinger < fluent.MediaLinger
             && saver.RecentCovers < balanced.RecentCovers && balanced.RecentCovers < fluent.RecentCovers);
+        check("Memory modes: only Smooth, which does not trim, checks the heap for unused room while collapsed",
+            fluent.TidyEvery is { } tidy && tidy > TimeSpan.Zero && saver.TidyEvery is null && balanced.TidyEvery is null);
 
         // TrimDue schedule: initial startup trim in all modes, smooth stops after, quiet stretch after use, periodic repeat when idle.
         var used = new DateTime(2026, 11, 10, 9, 0, 0, DateTimeKind.Utc);

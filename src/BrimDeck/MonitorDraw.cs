@@ -151,7 +151,7 @@ internal static class MonitorDraw
         var key = (letter, letterSize, ppd, color);
         if (!Letters.TryGetValue(key, out var made))
         {
-            var outline = text.BuildGeometry(new Point()); outline.Freeze();
+            var outline = StreamedGeometry.From(text.BuildGeometry(new Point()));
             double pixels = letterSize * ppd;
             var stroke = new Pen(UI.Brush(color), Math.Min(.06 * pixels, .17 * Math.Sqrt(pixels)) / ppd) { LineJoin = PenLineJoin.Round };
             stroke.Freeze();

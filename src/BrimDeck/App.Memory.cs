@@ -20,9 +20,11 @@ namespace BrimDeck;
 // unless memory runs low.
 // What a page switched off in the settings built and read with is let go a while after the switch (ReleaseUnused), in every mode.
 // With the display off, the repeated clean-up stops after the first one (DisplayPowerTrim).
+// The smooth mode still has its heap compacted while collapsed once enough of it is no longer used (Tidy), which leaves the pages
+// still used in the working set.
 public partial class App
 {
-    private DispatcherTimer? _trim, _release;
+    private DispatcherTimer? _trim, _release, _tidy;
     // When something was last used, and when memory was last given back (null: a clean-up is owed, MemoryPlan.TrimDue).
     private DateTime _usedAt = DateTime.UtcNow;
     private DateTime? _trimmedAt;
@@ -34,7 +36,7 @@ public partial class App
     // Called whenever a panel collapses, when the settings window closes and when the mode changes: a use, which the clean-up waits
     // a quiet stretch after. What BrimDeck does on its own (reading the usage every minute) is not one: counted as a use, it put
     // the balanced mode's clean-up off for good.
-    internal void RequestTrim() { _usedAt = DateTime.UtcNow; ScheduleTrim(); }
+    internal void RequestTrim() { _usedAt = DateTime.UtcNow; ScheduleTrim(); TidySoon(); }
 
     internal void WeatherReleased()
     {
@@ -109,6 +111,42 @@ public partial class App
         ScheduleTrim();
     }
 
+    // The check of the heap in a mode that does not clean up (MemoryPlan.TidyEvery): TidyAfterUse after a panel collapses, as
+    // opening a panel and its pages is what leaves most behind (measured at 230 MB 30 seconds after a round of the pages, 2026-12-05),
+    // and every TidyEvery while the panels sit collapsed. What the heap holds beyond what the last full collection found in use is what died in
+    // its old generations since and the room left free: once that is TidyAbove or more, the heap is compacted and the room handed
+    // back to Windows. The collection touches every page still used, so they stay in the working set and nothing opens more slowly.
+    private void ScheduleTidy()
+    {
+        if (Exiting || MemoryPlan.TidyEvery is not { } every) { _tidy?.Stop(); return; }
+        if (_tidy is null)
+        {
+            _tidy = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher);
+            _tidy.Tick += (_, _) => Tidy();
+        }
+        if (_tidy.Interval != every) _tidy.Interval = every;
+        if (!_tidy.IsEnabled) _tidy.Start();
+    }
+
+    private static readonly TimeSpan TidyAfterUse = TimeSpan.FromSeconds(5);
+    private void TidySoon()
+    {
+        if (Exiting || MemoryPlan.TidyEvery is null) return;
+        ScheduleTidy();
+        _tidy!.Stop(); _tidy.Interval = TidyAfterUse; _tidy.Start();
+    }
+
+    private void Tidy()
+    {
+        if (Exiting || MemoryPlan.TidyEvery is not { } every) { _tidy?.Stop(); return; }
+        if (_tidy!.Interval != every) _tidy.Interval = every;
+        if (Decks.Any(deck => deck.IsExpanded || deck.IsResizing) || _settingsWindow is { WindowState: not WindowState.Minimized }) return;
+        long used = GC.GetGCMemoryInfo(GCKind.FullBlocking).PromotedBytes;
+        if (used > 0 && GC.GetGCMemoryInfo().TotalCommittedBytes - used < MemoryPlan.TidyAbove) return;
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+    }
+
     // The display went off or came back on. With it off nobody looks at the figure, and a clean-up every TrimEvery only wakes the
     // process to compact a heap that has barely changed, so after the one that falls due no more follow. Back on, the next one is
     // TrimEvery later, not at once: the readings and the user come back then, and would bring the pages straight back in.
@@ -139,6 +177,7 @@ public partial class App
         if (plan.WarmAtStart) { WarmMonitor(); WarmPowerIfNeeded(); PageWarm.Start(Dispatcher, Settings); }
         UpdateCollectionLatency();
         RequestTrim();
+        ScheduleTidy();
     }
 
     private static void UseMediaPlan(MediaSessions media, MemoryPlan plan) { media.MeterLinger = plan.MediaLinger; media.RecentCoverCount = plan.RecentCovers; }

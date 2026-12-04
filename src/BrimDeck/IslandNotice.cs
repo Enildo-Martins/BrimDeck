@@ -63,7 +63,9 @@ internal sealed partial class IslandNotice : Window
     // Back to front (see the constructor).
     private Layer[] Layers => _layers ??= [_shadow, _shade, _glowWide, _glowCore, _bloomWide, _bloomMiddle, _bloomSmall, _body, _parts, _edge, _beads];
     private readonly Border _hit = new() { Background = Brushes.Transparent, Cursor = Cursors.Hand };
-    private readonly Canvas _content = new() { IsHitTestVisible = false, ClipToBounds = true, RenderTransformOrigin = new Point(.5, .5) };
+    // Clipped to the island's outline (Dress), which lies within its bounds. Not ClipToBounds as well: WPF then intersects the two in a
+    // CombinedGeometry that it combines afresh on every frame in which the content or the light changes.
+    private readonly Canvas _content = new() { IsHitTestVisible = false, RenderTransformOrigin = new Point(.5, .5) };
     // The notice's buttons (BuildButtons), inside the pointer's area: the pointer on one is still on the notice.
     private readonly Canvas _buttons = new() { RenderTransformOrigin = new Point(.5, .5) };
     private readonly PromptTimer _hoverOpen, _replay;
@@ -436,7 +438,7 @@ internal sealed partial class IslandNotice : Window
         // The content lies over the whole island and is clipped to its outline, and in a part's place to the part as well.
         Canvas.SetLeft(_content, _island.X); Canvas.SetTop(_content, _island.Y); _content.Width = _island.Width; _content.Height = _island.Height;
         var outline = IslandBorder.BuildOutline(_island.Width, _island.Height, _shape.Shoulder, new CornerRadius(_shape.TopRadius, _shape.TopRadius, _shape.BottomRadius, _shape.BottomRadius));
-        var clip = _part is { } area ? Geometry.Combine(outline, new RectangleGeometry(new Rect(area.X - _island.X, area.Y - _island.Y, area.Width, area.Height)), GeometryCombineMode.Intersect, null) : outline;
+        var clip = _part is { } area ? StreamedGeometry.From(Geometry.Combine(outline, new RectangleGeometry(new Rect(area.X - _island.X, area.Y - _island.Y, area.Width, area.Height)), GeometryCombineMode.Intersect, null)) : outline;
         // The clip lies under the content's own mirroring, so it is mirrored as well to keep the island's outline.
         if (mirrored) { clip = clip.Clone(); clip.Transform = new ScaleTransform(1, -1, 0, _island.Height / 2); }
         _content.Clip = clip;

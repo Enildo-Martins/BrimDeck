@@ -540,6 +540,14 @@ internal sealed class MusicMarquee : FrameworkElement
     protected override Visual GetVisualChild(int index) => _glyphs ?? throw new ArgumentOutOfRangeException(nameof(index));
     protected override Size MeasureOverride(Size availableSize) { _glyphs?.Measure(availableSize); return default; }
     protected override Size ArrangeOverride(Size finalSize) { _glyphs?.Arrange(new Rect(finalSize)); return finalSize; }
+    // The layout's clip of a title clipped to its bounds and to a slot narrower than it is a CombinedGeometry, which WPF combined
+    // afresh whenever the title's bounds were worked out: every frame while it scrolls. Made into one stream geometry as the layout
+    // gives it (StreamedGeometry); the clip is the same.
+    protected override Geometry? GetLayoutClip(Size layoutSlotSize)
+    {
+        var clip = base.GetLayoutClip(layoutSlotSize);
+        return clip is CombinedGeometry ? StreamedGeometry.From(clip) : clip;
+    }
     private Brush? _tailInk;
     // The line's words and how far it is sung (Karaoke): the part still to come is drawn faded below the line's color, and the
     // sweep between the two crosses each character from left to right as it is sung (SoftEdge). The player reports

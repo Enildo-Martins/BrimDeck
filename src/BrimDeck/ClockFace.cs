@@ -496,8 +496,7 @@ internal sealed class ClockFace : FrameworkElement
         var key = (text, run.Face, run.Size, PixelsPerDip);
         if (GlyphCache.TryGetValue(key, out var cached)) return cached;
         var formatted = Text(text, run, Brushes.White);
-        var outline = formatted.BuildGeometry(new Point());
-        outline.Freeze();
+        var outline = StreamedGeometry.From(formatted.BuildGeometry(new Point()));
         if (GlyphCache.Count >= 512) GlyphCache.Clear();
         return GlyphCache[key] = (formatted.WidthIncludingTrailingWhitespace, formatted.Baseline, outline);
     }
