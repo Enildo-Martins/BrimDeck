@@ -49,6 +49,12 @@
     <RuntimeHostConfigurationOption Include="System.GC.Gen0MaxBudget" Value="4194304" />
   </ItemGroup>
 
+  <!-- A test build for one report passes -p:PlannerTrace=true: PlannerTrace then writes planner-trace.log. Without it (every release)
+       its calls are not compiled in. -->
+  <PropertyGroup Condition="'$(PlannerTrace)' == 'true'">
+    <DefineConstants>$(DefineConstants);PLANNER_TRACE</DefineConstants>
+  </PropertyGroup>
+
   <Import Project="ReleaseVersion.targets" />
 
   <!-- The release build publishes the sensor service first and passes its SHA-256 here: the copy downloaded when the user turns

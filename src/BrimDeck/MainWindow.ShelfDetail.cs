@@ -4,6 +4,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using BrimDeck.Core;
@@ -183,7 +184,15 @@ public partial class MainWindow
         var foreground = PasteInput.Foreground;
         if (PasteInput.IsOther(foreground)) _app.Shelf.TypingTarget = foreground;
         Activate();
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => { box.Focus(); Keyboard.Focus(box); if (box is TextBox text) text.CaretIndex = text.Text.Length; });
+        // Before the clicked box's own focusing (TakeKeyboardOnClick runs ahead of it), and again in case the activation came later.
+        HoldKeyboard();
+        TraceTyping(box, foreground);
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => { HoldKeyboard(); box.Focus(); Keyboard.Focus(box); if (box is TextBox text) text.CaretIndex = text.Text.Length; });
+    }
+    // The panel in front with no window of this thread holding the keyboard takes it, or no box of it could (ThreadFocus).
+    private void HoldKeyboard()
+    {
+        if (ThreadFocus.Restore(new WindowInteropHelper(this).Handle)) PlannerTrace.Note("keyboard focus was with no window; given to the panel");
     }
     // The panel opens without taking the keyboard, so a box that lost it (the panel closed and opened again, or another window was
     // used) takes it back when it is clicked.

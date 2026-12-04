@@ -33,6 +33,7 @@ public partial class MainWindow
 
     private void InitializeAgenda()
     {
+        TracePlanner();
         if (_app.Agenda is not { } agenda) return;
         agenda.Changed += AgendaChanged;
         agenda.RevealRequested += AgendaRevealRequested;
@@ -41,7 +42,7 @@ public partial class MainWindow
         // was typed.
         PreviewMouseLeftButtonDown += (_, e) =>
         {
-            PlannerTrace.Note($"press on {e.OriginalSource?.GetType().Name}, clicks {e.ClickCount}");
+            TracePress(e);
             if (PanelKeys.Holding) return;
             if (CurrentPage == DeckPage.Agenda) _agenda?.PressedAt(e.OriginalSource);
             else if (CurrentPage == DeckPage.Notices) NoticeFormPressedAt(e.OriginalSource);
@@ -59,6 +60,13 @@ public partial class MainWindow
             _agenda?.Closed();
         };
     }
+
+    // Issue 326's diagnostic log (MainWindow.PlannerTrace.cs), only in the test build made for it (PLANNER_TRACE). In every other
+    // build these are not implemented, so their calls, arguments included, are not compiled in.
+    partial void TracePlanner();
+    partial void TracePress(MouseButtonEventArgs e);
+    partial void TraceTyping(Control box, IntPtr foregroundBefore);
+    partial void TraceSettings();
 
     // RenderUsage on the planner page.
     private void RenderAgendaPage()
