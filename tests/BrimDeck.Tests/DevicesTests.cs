@@ -81,6 +81,10 @@ static class DevicesTests
         var chain = DeviceRoster.Merge([Bt("AA", null), new DeviceBattery("logitech:1", "M", DeviceKind.Mouse, DeviceSource.Logitech, 50) { Address = "AA" },
             new DeviceBattery("logitech:1", "M", DeviceKind.Mouse, DeviceSource.Hid, 49)]);
         check("Devices: entries linked through another are one, under the Bluetooth key", chain.Count == 1 && chain[0].Key == "bt:AA" && chain[0].Percent == 50);
+        var charge = new DeviceBattery("hid:m", "M", DeviceKind.Mouse, DeviceSource.Hid, null) { Address = "AA", Charging = true };
+        check("Devices: a current HID charging flag can accompany the same device's Bluetooth level",
+            DeviceRoster.Merge([Bt("AA", 57), charge]) is [{ Percent: 57, Charging: true }]
+            && DeviceRoster.Merge([Bt("AA", 57), charge with { Asleep = true }]) is [{ Percent: 57, Charging: false }]);
         check("Devices: a source that empties leaves the others", roster.All.Single(d => d.Key == "bt:AA").Source == DeviceSource.Bluetooth);
         var parts = new DeviceBattery("bt:DD", "AirPods", DeviceKind.Earbuds, DeviceSource.Apple, 90)
         { Parts = [new(BatteryPart.Left, 80, false), new(BatteryPart.Right, 60, false), new(BatteryPart.Case, 10, false)] };

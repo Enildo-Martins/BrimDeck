@@ -118,7 +118,7 @@ static class BrandsKeyboardTests
         {
             (0x3151, 0x5026, "MonsGeek", ["monsgeek.status"], "MonsGeek FUN60 Pro"),
             (0x3151, 0x5038, "MonsGeek", ["monsgeek.status"], "MonsGeek M2 V5 HE"),
-            (0x3151, 0x4011, "AJAZZ", ["ajazz.status", "ajazz.status-bare"], "AJAZZ AK870"),
+            (0x3151, 0x4011, "AJAZZ", ["ajazz.status", "ajazz.status-bare"], "2.4G keyboard receiver"),
             (0x38A9, 0x0002, "FL·ESPORTS", ["flesports.status", "flesports.status-sum"], "FL·ESPORTS 2.4G receiver"),
             (0x391D, 0x2A05, "VGN", ["vgn.status"], "VGN Neon75 Air"),
             (0x3151, 0x502B, "CAROTMAS", ["carotmas.status"], "CAROTMAS Mars68"),
@@ -144,7 +144,7 @@ static class BrandsKeyboardTests
             && ajazz.Ways[1].Parse(Padded(65, "00 00 4C 00 01 01 01 01")) == new BatteryRead(null, Asleep: true)
             && ajazz.Ways[1].Parse(bare) is null
             && ajazz.Family.DisplayName(config with { Product = 0x4011, Name = "FL-ESPORTS MK870 2.4G" }) is null
-            && ajazz.Family.DisplayName(config with { Product = 0x4011, Name = "   " }) == "AJAZZ AK870");
+            && ajazz.Family.DisplayName(config with { Product = 0x4011, Name = "   " }) == "2.4G keyboard receiver");
         var flDongle = config with { Vendor = RongyuanStatus.FlEsportsVendor, Product = RongyuanStatus.FlEsportsReceiver };
         check("Rongyuan FL·ESPORTS: 38A9:0002 takes bare F7 then checksummed F7 and preserves product string; wired 38A9 and 05AC:024F are excluded",
             BrandFamilies.Find(flDongle) is { } fl && fl.Family.Brand == "FL·ESPORTS" && fl.Family.Prefix == "flesports"

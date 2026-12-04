@@ -13,15 +13,20 @@ namespace BrimDeck.Native;
 // handed over without it, as hidapi does, so the byte offsets the vendors' protocols are documented with apply as written;
 // the battery usages' value capabilities are read too (HidBattery).
 
+internal enum BatteryReportType { Input = 0, Feature = 2 }
+internal readonly record struct HidBatteryField(BatteryReportType Type, byte ReportId, ushort Page, ushort Usage, ushort Link, int Min, int Max, bool Button = false)
+{
+    public bool Charging => Page == 0x85 && Usage == 0x44;
+}
+
 // One HID collection.
 internal sealed class HidInfo
 {
     public required string Path;
     public int Vendor, Product, UsagePage, Usage, InputLength, OutputLength, FeatureLength;
     public string ProductName = "", Serial = "";
-    // The battery usages the collection's feature reports carry (HidBattery.IsBattery): report id, page, usage, link collection
-    // and logical range.
-    public List<(byte ReportId, ushort Page, ushort Usage, ushort Link, int Min, int Max)> FeatureBatteries = [];
+    public List<HidBatteryField> BatteryFields = [];
+    public bool HasStandardBattery => BatteryFields.Count > 0 && !Bluetooth && UsagePage is not (0x84 or 0x85);
     // The ids of the input, output and feature reports the collection declares (0 where it numbers none).
     public HashSet<byte> InputIds = [], OutputIds = [], FeatureIds = [];
     // Each feature report's length in bytes, its id included, where the descriptor makes it plain (FeatureReportSizes); null
@@ -114,10 +119,10 @@ internal static class Hid
                     var caps = new ushort[32];
                     HidP_GetCaps(preparsed, caps);
                     info.Usage = caps[0]; info.UsagePage = caps[1]; info.InputLength = caps[2]; info.OutputLength = caps[3]; info.FeatureLength = caps[4];
-                    if (batteries && caps[30] > 0) info.FeatureBatteries = Batteries(preparsed, caps[30]);
-                    info.InputIds = ReportIds(preparsed, 0, caps[23], caps[24]);
+                    var fields = batteries ? info.BatteryFields : null;
+                    info.FeatureIds = ReportIds(preparsed, 2, caps[29], caps[30], fields);
+                    info.InputIds = ReportIds(preparsed, 0, caps[23], caps[24], fields);
                     info.OutputIds = ReportIds(preparsed, 1, caps[26], caps[27]);
-                    info.FeatureIds = ReportIds(preparsed, 2, caps[29], caps[30]);
                     info.FeatureSizes = FeatureReportSizes(preparsed, caps[29], caps[30], caps[4]);
                 }
                 finally { HidD_FreePreparsedData(preparsed); }
@@ -131,38 +136,38 @@ internal static class Hid
 
     // HIDP_VALUE_CAPS is 72 bytes: the page at 0, the report id at 2, the link collection at 6, IsRange at 12, the logical
     // minimum and maximum at 40 and 44, and the usage (or the first of a range) at 56.
-    private static List<(byte, ushort, ushort, ushort, int, int)> Batteries(IntPtr preparsed, int count)
+    internal static void AddBatteryFields(ReadOnlySpan<byte> cap, BatteryReportType type, List<HidBatteryField> found, bool button = false)
     {
-        var found = new List<(byte, ushort, ushort, ushort, int, int)>();
-        var buffer = new byte[72 * count];
-        ushort length = (ushort)count;
-        if (HidP_GetValueCaps(2, buffer, ref length, preparsed) != HIDP_STATUS_SUCCESS) return found;
-        for (int i = 0; i < length; i++)
-        {
-            int at = i * 72;
-            ushort page = BitConverter.ToUInt16(buffer, at), usage = BitConverter.ToUInt16(buffer, at + 56);
-            if (!Core.HidBattery.IsBattery(page, usage)) continue;
-            found.Add((buffer[at + 2], page, usage, BitConverter.ToUInt16(buffer, at + 6), BitConverter.ToInt32(buffer, at + 40), BitConverter.ToInt32(buffer, at + 44)));
-        }
-        return found;
+        ushort page = BitConverter.ToUInt16(cap);
+        ushort first = BitConverter.ToUInt16(cap[56..]), last = cap[12] != 0 ? BitConverter.ToUInt16(cap[58..]) : first;
+        if (page == 0x85 && first <= 0x44 && last >= 0x44)
+            found.Add(new(type, cap[2], page, 0x44, BitConverter.ToUInt16(cap[6..]), 0, 1, button));
+        if (button) return;
+        foreach (ushort usage in Core.HidBattery.Usages(page))
+            if (first <= usage && usage <= last)
+                found.Add(new(type, cap[2], page, usage, BitConverter.ToUInt16(cap[6..]), BitConverter.ToInt32(cap[40..]), BitConverter.ToInt32(cap[44..])));
     }
 
     // The report ids of one report type (0 input, 1 output, 2 feature), from its button and value capabilities. HIDP_BUTTON_CAPS and
     // HIDP_VALUE_CAPS are both 72 bytes with the report id at 2.
-    private static HashSet<byte> ReportIds(IntPtr preparsed, int type, int buttons, int values)
+    private static HashSet<byte> ReportIds(IntPtr preparsed, int type, int buttons, int values, List<HidBatteryField>? fields = null)
     {
         var ids = new HashSet<byte>();
-        foreach (var (count, read) in new (int, Func<byte[], ushort, (int, ushort)>)[]
+        foreach (var (count, button, read) in new (int, bool, Func<byte[], ushort, (int, ushort)>)[]
         {
-            (buttons, (buffer, length) => (HidP_GetButtonCaps(type, buffer, ref length, preparsed), length)),
-            (values, (buffer, length) => (HidP_GetValueCaps(type, buffer, ref length, preparsed), length)),
+            (buttons, true, (buffer, length) => (HidP_GetButtonCaps(type, buffer, ref length, preparsed), length)),
+            (values, false, (buffer, length) => (HidP_GetValueCaps(type, buffer, ref length, preparsed), length)),
         })
         {
             if (count <= 0) continue;
             var buffer = new byte[72 * count];
             var (status, length) = read(buffer, (ushort)count);
             if (status != HIDP_STATUS_SUCCESS) continue;
-            for (int i = 0; i < length; i++) ids.Add(buffer[i * 72 + 2]);
+            for (int i = 0; i < length; i++)
+            {
+                ids.Add(buffer[i * 72 + 2]);
+                if (fields is not null) AddBatteryFields(buffer.AsSpan(i * 72, 72), (BatteryReportType)type, fields, button);
+            }
         }
         return ids;
     }
@@ -207,15 +212,42 @@ internal static class Hid
         return id.Replace('#', '\\');
     }
 
-    // A battery usage's value from a feature report read on the collection.
-    public static int? FeatureValue(HidDevice device, (byte ReportId, ushort Page, ushort Usage, ushort Link, int Min, int Max) battery, int length)
+    public static int? BatteryValue(HidDevice device, HidBatteryField battery, HidInfo info)
     {
-        var report = device.GetFeature(battery.ReportId, length, timeoutMs: 300);
-        if (report is null) return null;
+        var report = device.GetBatteryReport(battery, info, out int received);
+        if (report is null || report[0] != battery.ReportId) return null;
         IntPtr handle = device.Handle;
         if (!HidD_GetPreparsedData(handle, out var preparsed)) return null;
-        try { return HidP_GetUsageValue(2, battery.Page, battery.Link, battery.Usage, out uint value, preparsed, report, (uint)report.Length) == HIDP_STATUS_SUCCESS ? (int)value : null; }
+        try
+        {
+            if (battery.Button)
+            {
+                int maximum = HidP_MaxUsageListLength((int)battery.Type, battery.Page, preparsed);
+                if (maximum <= 0) return null;
+                var usages = new ushort[maximum];
+                return ReceivedValue(report, received, data =>
+                {
+                    int count = usages.Length;
+                    if (HidP_GetUsages((int)battery.Type, battery.Page, battery.Link, usages, ref count, preparsed, data, data.Length) != HIDP_STATUS_SUCCESS) return null;
+                    return usages.AsSpan(0, count).Contains(battery.Usage) ? 1 : 0;
+                });
+            }
+            return ReceivedValue(report, received, data => HidP_GetUsageValue((int)battery.Type, battery.Page, battery.Link, battery.Usage,
+                out uint value, preparsed, data, (uint)data.Length) == HIDP_STATUS_SUCCESS ? (int)value : null);
+        }
         finally { HidD_FreePreparsedData(preparsed); }
+    }
+
+    // HidP needs the collection's maximum report length even when this report ID is shorter. In a short
+    // transfer accept the field only if none of its bits depend on the padding after the returned bytes.
+    internal static int? ReceivedValue(byte[] report, int received, Func<byte[], int?> parse)
+    {
+        if (received < 2) return null;
+        if (received >= report.Length) return parse(report);
+        report.AsSpan(received).Clear();
+        var value = parse(report);
+        report.AsSpan(received).Fill(0xFF);
+        return value.HasValue && parse(report) == value ? value : null;
     }
 
     private delegate bool StringReader(IntPtr handle, byte[] buffer, int length);
@@ -275,6 +307,8 @@ internal static class Hid
     [DllImport("hid.dll")] private static extern int HidP_GetValueCaps(int reportType, [Out] byte[] caps, ref ushort length, IntPtr data);
     [DllImport("hid.dll")] private static extern int HidP_GetButtonCaps(int reportType, [Out] byte[] caps, ref ushort length, IntPtr data);
     [DllImport("hid.dll")] private static extern int HidP_GetUsageValue(int reportType, ushort page, ushort link, ushort usage, out uint value, IntPtr data, byte[] report, uint length);
+    [DllImport("hid.dll")] private static extern int HidP_MaxUsageListLength(int reportType, ushort page, IntPtr data);
+    [DllImport("hid.dll")] private static extern int HidP_GetUsages(int reportType, ushort page, ushort link, [Out] ushort[] usages, ref int count, IntPtr data, byte[] report, int length);
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] internal static extern bool HidD_FlushQueue(IntPtr handle);
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] private static extern bool HidD_GetProductString(IntPtr handle, byte[] buffer, int length);
     [DllImport("hid.dll")] [return: MarshalAs(UnmanagedType.U1)] private static extern bool HidD_GetSerialNumberString(IntPtr handle, byte[] buffer, int length);
@@ -391,13 +425,13 @@ internal sealed class HidDevice : IDisposable
     {
         var buffer = new byte[Math.Max(length, 2)];
         buffer[0] = reportId;
-        return Control(IOCTL_HID_GET_FEATURE, buffer, output: true, timeoutMs) ? buffer : null;
+        return Control(IOCTL_HID_GET_FEATURE, buffer, output: true, timeoutMs, out _) ? buffer : null;
     }
     public bool SetFeature(byte[] data, int timeoutMs = 500)
     {
         var buffer = new byte[Math.Max(FeatureLength, data.Length)];
         Array.Copy(data, buffer, data.Length);
-        return Control(IOCTL_HID_SET_FEATURE, buffer, output: false, timeoutMs);
+        return Control(IOCTL_HID_SET_FEATURE, buffer, output: false, timeoutMs, out _);
     }
     // An input report got on request (HidD_GetInputReport's IOCTL, with the same timeout), for a device that answers through
     // the report it holds rather than by sending one (Rapoo's first generation).
@@ -405,11 +439,25 @@ internal sealed class HidDevice : IDisposable
     {
         var buffer = new byte[Math.Max(length, 2)];
         buffer[0] = reportId;
-        return Control(IOCTL_HID_GET_INPUT_REPORT, buffer, output: true, timeoutMs) ? buffer : null;
+        return Control(IOCTL_HID_GET_INPUT_REPORT, buffer, output: true, timeoutMs, out _) ? buffer : null;
     }
     private const uint IOCTL_HID_SET_FEATURE = 0xB0191, IOCTL_HID_GET_FEATURE = 0xB0192, IOCTL_HID_GET_INPUT_REPORT = 0xB01A2;
-    private bool Control(uint code, byte[] buffer, bool output, int timeoutMs)
+    public byte[]? GetBatteryReport(HidBatteryField field, HidInfo info, out int received)
     {
+        bool input = field.Type == BatteryReportType.Input;
+        int length = input ? info.InputLength : info.FeatureLength;
+        received = 0;
+        if (length < 2) return null;
+        var buffer = new byte[length];
+        buffer[0] = field.ReportId;
+        if (!Control(input ? IOCTL_HID_GET_INPUT_REPORT : IOCTL_HID_GET_FEATURE, buffer, output: true, 300, out received)) return null;
+        // Windows omits the leading report ID slot from its byte count for unnumbered reports (hidapi's hid_get_report).
+        if (field.ReportId == 0 && received < length) received++;
+        return buffer;
+    }
+    private bool Control(uint code, byte[] buffer, bool output, int timeoutMs, out int transferred)
+    {
+        transferred = 0;
         if (_abandoned) throw new IOException("A cancelled read is still pending.");
         IntPtr overlapped = Hid.NewOverlapped(), memory = Marshal.AllocHGlobal(buffer.Length);
         try
@@ -430,7 +478,7 @@ internal sealed class HidDevice : IDisposable
                     throw new TimeoutException();
                 }
             }
-            if (!Hid.GetOverlappedResult(_handle, overlapped, out _, true)) return false;
+            if (!Hid.GetOverlappedResult(_handle, overlapped, out transferred, true)) return false;
             if (output) Marshal.Copy(memory, buffer, 0, buffer.Length);
             return true;
         }

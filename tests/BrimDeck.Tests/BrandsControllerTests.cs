@@ -159,11 +159,15 @@ static class BrandsControllerTests
             shield is { Family.Brand: "NVIDIA" } && Names(shield).SequenceEqual(["shield.battery"])
             && shield.Value.Ways[0].Request.SequenceEqual(BrandFamilies.Frame(33, 0x04, 0x07, 0x00)) && shield.Value.Ways[0].Request.Length == 33);
         check("SHIELD: not another NVIDIA product, its consumer or keyboard collection, or one without report 0x04",
-            BrandFamilies.Find(Shape(0x0955, 0x7210, 0x01, 5, outputIds: [0x04])) is null && BrandFamilies.Find(Shape(0x0955, 0x7214, 0x0C, 1, outputIds: [0x04])) is null
+            BrandFamilies.Find(Shape(0x0955, 0x7211, 0x01, 5, outputIds: [0x04])) is null && BrandFamilies.Find(Shape(0x0955, 0x7214, 0x0C, 1, outputIds: [0x04])) is null
             && BrandFamilies.Find(Shape(0x0955, 0x7214, 0x01, 6, outputIds: [0x04])) is null
             && BrandFamilies.Find(Shape(0x0955, 0x7214, 0x01, 5, outputIds: [0x01])) is { Ways.Count: 0 });
         // 03 07 00, voltages (average, thermistor, minimum, boot, present), then the percent at 14.
         var reply = Frame(65, (0, 0x03), (1, 0x07), (3, 0x0E), (4, 0x10), (6, 0x40), (7, 0x02), (8, 0xC4), (9, 0x0E), (10, 0x22), (11, 0x10), (12, 0x0E), (13, 0x10), (14, 73));
+        var legacy = BrandFamilies.Find(Shape(0x0955, 0x7210, 0x01, 5, input: 65, output: 33, outputIds: [0x04]));
+        check("SHIELD 2015: SDL battery step at byte 5, regardless of the 2017 percent field",
+            legacy is { Ways.Count: 1 } old && old.Ways[0].Parse([.. reply[..5], 3, .. reply[6..]]) == new BatteryRead(60, Accuracy: BatteryAccuracy.Steps)
+            && old.Ways[0].Parse([.. reply[..5], 6]) is null && old.Ways[0].Parse(reply[..5]) is null);
         check("SHIELD: the answer's percent at byte 14; another command's or another transaction's answer, the request read back, zeros and over 100 are none",
             BrimDeck.Core.NvidiaShield.Battery(reply) == new BatteryRead(73) && BrimDeck.Core.NvidiaShield.Battery(reply[..33]) == new BatteryRead(73)
             && BrimDeck.Core.NvidiaShield.Battery([0x03, 0x07, 0x05, .. reply[3..]]) is null
@@ -177,10 +181,10 @@ static class BrandsControllerTests
         check("XInput: the Xbox 360 receiver's slots are product 0 with the wireless flag",
             XInputBattery.Receiver360Slot(0, 0x0002) && XInputBattery.Receiver360Slot(0, 0x000F) && !XInputBattery.Receiver360Slot(0, 0x0000)
             && !XInputBattery.Receiver360Slot(0x0B13, 0x0002));
-        check("XInput: four levels as SDL takes them, coarse; wired is charging without a level; no level for unknown or out of range; nothing for an empty slot",
+        check("XInput: four levels as SDL takes them, coarse; wired gives no charging state or level; no level for unknown or out of range; nothing for an empty slot",
             XInputBattery.Battery(0x02, 0) == new BatteryRead(5, Accuracy: BatteryAccuracy.Steps) && XInputBattery.Battery(0x03, 1) == new BatteryRead(30, Accuracy: BatteryAccuracy.Steps)
             && XInputBattery.Battery(0x03, 2) == new BatteryRead(65, Accuracy: BatteryAccuracy.Steps) && XInputBattery.Battery(0x02, 3) == new BatteryRead(100, Accuracy: BatteryAccuracy.Steps)
-            && XInputBattery.Battery(0x01, 3) == new BatteryRead(null, Charging: true) && XInputBattery.Battery(0x01, 0) == new BatteryRead(null, Charging: true)
+            && XInputBattery.Battery(0x01, 3) == new BatteryRead(null) && XInputBattery.Battery(0x01, 0) == new BatteryRead(null)
             && XInputBattery.Battery(0xFF, 1) == new BatteryRead(null)
             && XInputBattery.Battery(0x03, 4) == new BatteryRead(null) && XInputBattery.Battery(0x00, 3) is null);
     }

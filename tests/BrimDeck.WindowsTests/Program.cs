@@ -18,6 +18,7 @@ internal static class Program
         {
             // "--only power": just the power and battery checks, for a quick look at what this machine reports.
             if (args is ["--only", "power"]) { PowerChecks.Run(Check); return Finish(); }
+            if (args is ["--only", "usb-batteries"]) { DeviceChecks.UsbBatteryReports(Check); return Finish(); }
             if (args is ["--only", "cpu"]) { CpuProviderChecks.Run(Check); return Finish(); }
             if (args is ["--only", "gpu"]) { CheckGpus(); return Finish(); }
             if (args is ["--only", "capture"]) { CaptureChecks.Run(Check); return Finish(); }
@@ -91,6 +92,7 @@ internal static class Program
             BrimDeck.MainWindow.CheckPageCapsuleStretch(Check);
             BrimDeck.MainWindow.CheckShadowLifetime();
             DeviceChecks.PushedNames(Check);
+            DeviceChecks.UsbBatteryReports(Check);
             ProviderSecretsChecks.Run(Check);
             if (hosted) Console.WriteLine("EXCLUDED on a hosted runner: GPU, display, maximized settings window, frame rate, temperature, device battery and power readings, and the application identity the shell resolves (they read this machine or its shell).");
             else

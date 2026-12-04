@@ -485,7 +485,9 @@ public sealed class DeviceRoster
             // Bluetooth source lists it now, so a device switched off in the settings stays off.
             string key = group.Select(AddressOf).FirstOrDefault(address => address is not null) is { } address ? "bt:" + address : best.Key;
             var kind = best.Kind != DeviceKind.Other ? best.Kind : group.Select(device => device.Kind).FirstOrDefault(kind => kind != DeviceKind.Other, DeviceKind.Other);
-            result.Add(best with { Key = key, Kind = kind, Charging = group.Any(device => device.Charging && device.Percent is not null || device == best && best.Charging) });
+            bool charging = best.Charging || group.Any(device => device.Charging && (device.Percent is not null
+                || device is { Source: DeviceSource.Hid, Earlier: false, Asleep: false }));
+            result.Add(best with { Key = key, Kind = kind, Charging = charging });
         }
         result.Sort(Devices.Order);
         return result;

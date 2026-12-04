@@ -197,8 +197,9 @@ static class BrandsMouseTests
     private static void Aula(Action<string, bool> check)
     {
         var sc380 = Shape(0x258A, 0x0138, 0xFF02, 0x02, input: 0, output: 0, feature: 520, featureIds: [0x09]);
-        check("AULA: the SC380 Pro receiver's 0xFF02 / 2 collection takes the battery read; its untested cable is not asked",
-            Named(sc380, "AULA mouse", "aula.sc380") && Untaken(Shape(0x258A, 0x0136, 0xFF02, 0x02, feature: 520, featureIds: [0x09]))
+        check("AULA: SC380 Pro battery query on the receiver and the cable's 520-byte configuration collection",
+            Named(sc380, "AULA mouse", "aula.sc380") && Named(sc380 with { Product = 0x0136 }, "AULA mouse", "aula.sc380")
+            && Untaken(sc380 with { Product = 0x0136, FeatureLength = 65 })
             && Untaken(Shape(0x258A, 0x0138, 0xFF01, 0x01, feature: 520, featureIds: [0x09])));
         check("AULA: the SC380 Pro request is 09 0C 09 01 01 00 01 00 (the checksum the sum of the bytes after it), read back at its full length",
             AulaMice.Sc380Request().SequenceEqual(Hex("09 0C 09 01 01 00 01 00")) && Way(sc380, "aula.sc380").FeatureLength == 0);

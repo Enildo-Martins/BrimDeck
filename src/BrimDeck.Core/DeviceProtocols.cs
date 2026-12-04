@@ -2564,7 +2564,11 @@ public static class HidBattery
 {
     // 0x85/0x64 is the Battery System page's RelativeStateOfCharge (a percent), which myfinder-device-battery's standardhid.py
     // also reads.
-    public static bool IsBattery(int page, int usage) => (page, usage) is (0x06, 0x20) or (0x0D, 0x3B) or (0x85, 0x64) or (0x85, 0x65) or (0x85, 0x66);
+    public static ReadOnlySpan<ushort> Usages(int page) => page switch
+    {
+        0x06 => [0x20], 0x0D => [0x3B], 0x85 => [0x64, 0x65, 0x66], _ => [],
+    };
+    public static bool IsBattery(int page, int usage) => usage is >= 0 and <= ushort.MaxValue && Usages(page).Contains((ushort)usage);
     public static int? Percent(int value, int logicalMin, int logicalMax)
     {
         if (logicalMax <= logicalMin) logicalMax = logicalMin + 100;

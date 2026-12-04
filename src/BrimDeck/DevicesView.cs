@@ -303,7 +303,7 @@ internal sealed class DevicesView : FrameworkElement
         var center = new Point(cx, r.Y + t.Ring / 2);
         Ring(drawing, center, t.Ring, t.Stroke, device.Lowest is null ? null : Math.Clamp(card.Fill.At(now), 0, 1), ring, look: Look);
         DeviceGlyphs.Draw(drawing, device.Kind, new Rect(cx - t.Icon / 2, center.Y - t.Icon / 2, t.Icon, t.Icon), device.Lowest is null ? Look.Tertiary : Look.Primary);
-        if (device.Charging && device.Lowest is not null) Badge(drawing, center, (t.Ring - t.Stroke) / 2, Math.Round(t.Ring * .28), ring, look: Look);
+        if (device.Charging) Badge(drawing, center, (t.Ring - t.Stroke) / 2, Math.Round(t.Ring * .28), ring, look: Look);
         double top = r.Y + t.Ring + t.Gap;
         Figure(drawing, device, accent, cx, top, t.Figure, t.FigureLine, t.Unit, ppd, centered: true);
         top += t.FigureLine + DeviceTileStep.NameGap;
@@ -323,7 +323,7 @@ internal sealed class DevicesView : FrameworkElement
         var center = new Point(r.X + s.Ring / 2, r.Y + s.Ring / 2);
         Ring(drawing, center, s.Ring, s.Stroke, device.Lowest is null ? null : Math.Clamp(card.Fill.At(now), 0, 1), ring, look: Look);
         DeviceGlyphs.Draw(drawing, device.Kind, new Rect(center.X - s.Icon / 2, center.Y - s.Icon / 2, s.Icon, s.Icon), device.Lowest is null ? Look.Tertiary : Look.Primary);
-        if (device.Charging && device.Lowest is not null) Badge(drawing, center, (s.Ring - s.Stroke) / 2, Math.Round(s.Ring * .22), ring, look: Look);
+        if (device.Charging) Badge(drawing, center, (s.Ring - s.Stroke) / 2, Math.Round(s.Ring * .22), ring, look: Look);
         double x = r.X + s.Ring + s.Gap, width = Math.Max(10, r.Right - x);
         string what = string.Join(" · ", new[] { Devices.KindName(device.Kind), Detail(device, _inks.Level(device)) }.Distinct());
         var (name, detail) = Texts(card, device.Name, what, width, s.Name, s.Detail, Look.Primary, _inks.Detail(device), ppd);
@@ -346,7 +346,7 @@ internal sealed class DevicesView : FrameworkElement
         double figureRight = r.Right, ringX = figureRight - figureColumn - 6 - ringSize;
         var center = new Point(ringX + ringSize / 2, middle);
         Ring(drawing, center, ringSize, 2.5, device.Lowest is null ? null : Math.Clamp(card.Fill.At(now), 0, 1), ring, look: Look);
-        if (device.Charging && device.Lowest is not null) DeviceGlyphs.Bolt(drawing, new Rect(center.X - 5, center.Y - 5, 10, 10), ring);
+        if (device.Charging) DeviceGlyphs.Bolt(drawing, new Rect(center.X - 5, center.Y - 5, 10, 10), ring);
         // The figure, right-aligned in its column.
         var number = MonitorDraw.Text(device.Lowest is { } p ? Devices.Clamp(p).ToString(System.Globalization.CultureInfo.InvariantCulture) : "—", 15,
             device.Lowest is null ? Look.Tertiary : accent, ppd, display: true);
@@ -474,13 +474,12 @@ internal sealed class DeviceInks(MonitorColors colors, IReadOnlyList<DeviceChoic
     public string Key => string.Join("|", warning, low, colors.Warning, colors.Critical, Look.Generation, SystemParameters.HighContrast,
         string.Join(",", choices.Select(choice => $"{choice.Key}:{choice.Color}:{choice.ChargeColor}:{choice.WarningColor}:{choice.CriticalColor}")));
     public MemoryLevel Level(DeviceBattery device) => Devices.Level(device.Lowest, device.Charging, warning, low);
-    private static bool Charging(DeviceBattery device) => device.Charging && device.Lowest is not null;
 
     public string Ring(DeviceBattery device)
     {
         if (SystemParameters.HighContrast) return SystemColors.HighlightColor.ToString();
         var own = DeviceLists.Find(choices, device.Key);
-        if (Charging(device)) return Graphic(own?.ChargeColor) ?? DevicesView.ChargingOn(Look);
+        if (device.Charging) return Graphic(own?.ChargeColor) ?? DevicesView.ChargingOn(Look);
         return Level(device) switch
         {
             MemoryLevel.Critical => Graphic(own?.CriticalColor) ?? colors.Critical,
@@ -491,12 +490,12 @@ internal sealed class DeviceInks(MonitorColors colors, IReadOnlyList<DeviceChoic
     public string Figure(DeviceBattery device)
     {
         if (SystemParameters.HighContrast) return SystemColors.WindowTextColor.ToString();
-        return Charging(device) || Level(device) == MemoryLevel.Normal ? Look.Primary : Text(Ring(device));
+        return device.Charging || Level(device) == MemoryLevel.Normal ? Look.Primary : Text(Ring(device));
     }
     public string Detail(DeviceBattery device)
     {
         if (SystemParameters.HighContrast) return SystemColors.WindowTextColor.ToString();
-        return Charging(device) || Level(device) == MemoryLevel.Critical ? Text(Ring(device)) : Look.Tertiary;
+        return device.Charging || Level(device) == MemoryLevel.Critical ? Text(Ring(device)) : Look.Tertiary;
     }
 
     private string? Graphic(string? color) => color is null ? null : Look.Readable(color);

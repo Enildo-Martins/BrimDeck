@@ -17,6 +17,8 @@ BrimDeck only reads batteries: it never pairs, disconnects or changes any device
 
 HID devices that carry the standard battery report are shown too.
 
+A tri-mode FL·ESPORTS MK870 connected by USB appears in the device list. BrimDeck shows the percentage when available and displays “Charging” whenever the keyboard reports that it is charging, even without a percentage. If neither is available, it displays “No battery reported”. Several keyboards share its USB ID, so the model name comes from the device.
+
 ## Supported brands
 
 "Whole brand" means devices are recognized by the brand's protocol, not only known models; the others are known models.

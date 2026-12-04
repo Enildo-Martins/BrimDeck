@@ -37,9 +37,17 @@ static class BrandFamilyTests
             && MachenikeMice.G7Battery(answer[..3]) is null && MachenikeMice.G7Battery(Dongles.VgnRequest()) is null
             && BrandFamilies.Find(g7 with { Product = 0x226F }) is null && BrandFamilies.Find(g7 with { UsagePage = 0xFF1D }) is null);
         var l7Mix8K = Shape(0x0BDA, 0xFFE6, 0xFFC1, 1, 1, 64, 64, outputIds: [0xB3]);
-        check("Machenike L7 Mix 8K: its receiver takes Keychron's B3 06, its cable does not",
+        check("Machenike L7 Mix 8K: B3 06 on the receiver and the cable's status interface",
             BrandFamilies.Find(l7Mix8K) is { Family.Brand: "Machenike 8K mouse" } m && m.Ways.Select(way => way.Name).SequenceEqual(["machenike.status"])
-            && m.Family.DisplayName(l7Mix8K) == "Machenike L7 Mix 8K" && BrandFamilies.Find(l7Mix8K with { Product = 0xFFD4 }) is null);
+            && m.Family.DisplayName(l7Mix8K) == "Machenike L7 Mix 8K"
+            && BrandFamilies.Find(l7Mix8K with { Product = 0xFFD4, Interface = 2 }) is { Ways.Count: 1 } cable
+            && cable.Ways[0].Request.SequenceEqual(KeychronMice.Request())
+            && BrandFamilies.Find(l7Mix8K with { Product = 0xFFD4, Interface = 1 }) is null);
+        var vgnCable = l7Mix8K with { Vendor = 0x391D, Interface = 2 };
+        int[] cableIds = [0x1023, 0x1024, 0x1025, 0x1026, 0x103C, 0x103D, 0x1042, 0x1043, 0x1045];
+        check("VGN HUB: the nine kc2 cables take B3 06 on interface 2",
+            cableIds.All(id => BrandFamilies.Find(vgnCable with { Product = id }) is { Ways.Count: 1 } vgn && vgn.Ways[0].Name == "vgn.b3")
+            && BrandFamilies.Find(vgnCable with { Product = 0x1023, Interface = 1 }) is null);
         var hub = Shape(0x089D, 0x062F, 0xFF01, 0x10, -1, 33, 33, outputIds: [0x00]);
         var info10 = new byte[32]; info10[0] = 0x10; "M603"u8.ToArray().CopyTo(info10, 4); info10[12] = 1; info10[13] = 64; info10[14] = 1;
         var off = (byte[])info10.Clone(); off[14] = 0;

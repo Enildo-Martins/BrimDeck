@@ -88,12 +88,12 @@ internal sealed class DeviceStrip : FrameworkElement
             : device.Level == MemoryLevel.Critical ? Loc.T("，低电量", ", low") : device.Level == MemoryLevel.Elevated ? Loc.T("，电量偏低", ", getting low") : ""))));
 }
 
-// A device as the collapsed row shows it: its name (spoken only), its kind for the icon, its lowest charge, whether it charges (only
-// with a charge), its level, its ring's and figure's colors (DeviceInks), and whether the reading is the last time's.
+// A device as the collapsed row shows it: its name (spoken only), its kind for the icon, its lowest charge, whether it is charging,
+// its level, its ring's and figure's colors (DeviceInks), and whether the reading is the last time's.
 internal readonly record struct StripDevice(string Name, DeviceKind Kind, int? Percent, bool Charging, MemoryLevel Level, string Ring, string Figure, bool Earlier = false)
 {
     public static StripDevice Of(DeviceBattery device, DeviceInks inks)
-        => new(device.Name, device.Kind, device.Lowest, device.Charging && device.Lowest is not null, inks.Level(device), inks.Ring(device), inks.Figure(device), device.Earlier);
+        => new(device.Name, device.Kind, device.Lowest, device.Charging, inks.Level(device), inks.Ring(device), inks.Figure(device), device.Earlier);
 }
 // The devices the collapsed row shows, and whether each shows its figure after its ring.
 internal sealed record StripDevices(IReadOnlyList<StripDevice> Devices, bool Figures)

@@ -96,7 +96,7 @@ internal sealed class DeviceNoticeMark : FrameworkElement
         if (percent is null) drawing.PushOpacity(.5);
         DeviceGlyphs.Draw(drawing, _device.Kind, new Rect(middle.X - icon / 2, middle.Y - icon / 2, icon, icon), _look.Primary);
         if (percent is null) drawing.Pop();
-        if (_device.Charging && percent is not null)
+        if (_device.Charging)
             DevicesView.Badge(drawing, middle, (ring - stroke) / 2, Math.Round(7.5 * _scale * grow, MidpointRounding.AwayFromZero), _ring, look: _look);
     }
 }

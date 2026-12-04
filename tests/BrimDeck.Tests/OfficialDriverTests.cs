@@ -187,9 +187,11 @@ static class OfficialDriverTests
             && Dongles.AtkKeyboardBattery(Padded(64, "04 00 00 1A 06 00 00 00 00 00")) is null
             && Dongles.EvisionKeyboardBattery(Padded(64, "04 00 00 1A 06 00 00 00 5C 01")) == new BatteryRead(92, true));
         var n9 = Shape(0x373B, 0x12D6, 0xFF90, 1, input: 64, output: 64, outputIds: [0x55]);
-        check("ATK N9 V2 ULTRA: its dongle takes the Ultimate's read, named by model; the N9 V2 PRO's dongle (12D4) and the cables not",
+        check("ATK N9 V2: Pro, Ultra and Ultimate status collections on the dongle and cable",
             Family(n9) == "ATK Headset" && BrandFamilies.Find(n9)!.Value.Family.DisplayName(n9) == "ATK N9 V2 ULTRA"
-            && Family(n9 with { Product = 0x12D4 }) is null && Family(n9 with { Product = 0x12D3 }) is null);
+            && new[] { 0x12D3, 0x12D4, 0x12D5, 0x1261 }.All(pid => BrandFamilies.Find(n9 with { Product = pid }) is { Ways.Count: 1 } match
+                && match.Ways[0].Name == "atk-headset.state")
+            && Family(n9 with { Product = 0x12D4, UsagePage = 0xFF82 }) is null);
         var hfd = Shape(0x373B, 0x1152, 0xFF60, 0x61, input: 33, output: 33, outputIds: [0x00]);
         check("ATK HFD keyboards: id_get_keyboard_value for the battery on the VIA collection, the answer echoed, an echo of the request none",
             Family(hfd) == "ATK HFD keyboard" && Family(hfd with { UsagePage = 0xFF00, Usage = 1 }) is null && Family(hfd with { Product = 0x1153 }) is null

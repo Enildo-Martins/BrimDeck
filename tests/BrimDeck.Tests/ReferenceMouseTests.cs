@@ -167,10 +167,10 @@ static class ReferenceMouseTests
 
     private static void XInput(Action<string, bool> check)
     {
-        check("XInput: alkaline and NiMH levels as 5, 30, 65 and 100 %; wired charging without a level; unknown no level; disconnected nothing",
+        check("XInput: alkaline and NiMH levels as 5, 30, 65 and 100 %; wired gives no charging state or level; unknown no level; disconnected nothing",
             XInputBattery.Battery(0x02, 0) == new BatteryRead(5, Accuracy: BatteryAccuracy.Steps) && XInputBattery.Battery(0x03, 1) == new BatteryRead(30, Accuracy: BatteryAccuracy.Steps)
             && XInputBattery.Battery(0x02, 2) == new BatteryRead(65, Accuracy: BatteryAccuracy.Steps) && XInputBattery.Battery(0x03, 3) == new BatteryRead(100, Accuracy: BatteryAccuracy.Steps)
-            && XInputBattery.Battery(0x01, 3) == new BatteryRead(null, Charging: true) && XInputBattery.Battery(0x01, 0) is { Percent: null, Charging: true }
+            && XInputBattery.Battery(0x01, 3) == new BatteryRead(null) && XInputBattery.Battery(0x01, 0) is { Percent: null, Charging: false }
             && XInputBattery.Battery(0xFF, 2) == new BatteryRead(null) && XInputBattery.Battery(0x04, 2) == new BatteryRead(null)
             && XInputBattery.Battery(0x02, 4) == new BatteryRead(null) && XInputBattery.Battery(0x00, 3) is null);
     }
