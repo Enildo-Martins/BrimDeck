@@ -223,11 +223,11 @@ static class BrandFamilyTests
 
     private static void Betop(Action<string, bool> check)
     {
-        var receiver = Shape(0x20BC, 0x5073, 0x00FF, 3, 1, outputIds: [0x02]);
+        var receiver = Shape(0x20BC, 0x5987, 0x00FF, 3, 1, outputIds: [0x02]);
         var found = BrandFamilies.Find(receiver);
-        check("BETOP: any 20BC receiver's vendor collection (the Kunpeng 70's id is not known) takes the status read, its page as Windows reports it or as written",
-            found is { Family.Brand: "BETOP" } && found.Value.Ways.Select(way => way.Name).SequenceEqual(["betop.status"])
-            && BrandFamilies.Find(Shape(0x20BC, 0x5192, 0xFF00, 3, 1, outputIds: [0x02])) is { Ways.Count: 1 }
+        check("BETOP: an unlisted receiver tries the plain, scrambled and legacy reads on its vendor collection",
+            found is { Family.Brand: "BETOP" } && found.Value.Ways.Select(way => way.Name).SequenceEqual(["betop.status", "betop.status.scrambled", "betop.base.common"])
+            && BrandFamilies.Find(receiver with { UsagePage = 0xFF00 }) is { Ways.Count: 3 }
             && BrandFamilies.Find(Shape(0x20BD, 0x5191, 0x00FF, 3, outputIds: [0x02])) is null);
         check("BETOP: never the receiver's mouse, keyboard or gamepad collections, nor another usage on its vendor page",
             BrandFamilies.Find(Shape(0x20BC, 0x5192, 0x0001, 2, outputIds: [0x02])) is null && BrandFamilies.Find(Shape(0x20BC, 0x5192, 0x0001, 6, outputIds: [0x02])) is null
@@ -250,10 +250,11 @@ static class BrandFamilyTests
             && BrandFamilies.Find(Shape(0x20BC, 0x5126, 0x00FF, 3, outputIds: [0x02])) is { } cable && cable.Ways.Select(way => way.Name).SequenceEqual(["betop.status.scrambled"])
             && BrandFamilies.Find(Shape(0x20BC, 0x5127, 0x00FF, 3, outputIds: [0x02])) is { } both && both.Ways.Select(way => way.Name).SequenceEqual(["betop.status.scrambled", "betop.status"])
             && BrandFamilies.Find(Shape(0x20BC, 0x515C, 0x00FF, 3, outputIds: [0x02])) is { } plain && plain.Ways.Select(way => way.Name).SequenceEqual(["betop.status"]));
-        check("BETOP: 0x20DD only for the products BETOP's client lists",
+        check("BETOP: a secondary vendor ID requires a registered product or a BETOP product string",
             BrandFamilies.Find(Shape(0x20DD, 0x5128, 0x00FF, 3, outputIds: [0x02])) is { Family.Brand: "BETOP", Ways.Count: 1 }
             && BrandFamilies.Find(Shape(0x20DD, 0x5130, 0x00FF, 3, outputIds: [0x02])) is { Family.Brand: "BETOP", Ways.Count: 1 }
-            && BrandFamilies.Find(Shape(0x20DD, 0x1234, 0x00FF, 3, outputIds: [0x02])) is null);
+            && BrandFamilies.Find(Shape(0x20DD, 0x1234, 0x00FF, 3, outputIds: [0x02])) is null
+            && BrandFamilies.Find(receiver with { Vendor = 0x20DD, Name = "BEITONG Gamepad" }) is { Ways.Count: 3 });
         check("BETOP: the scrambling table, its inverse, and the KP20's scrambled status request",
             BrimDeck.Core.Betop.Scramble(0x15) == 0xAD && BrimDeck.Core.Betop.Scramble(0x00) == 0x08 && BrimDeck.Core.Betop.Scramble(0x55) == 0xCD
             && BrimDeck.Core.Betop.Scramble(0x64) == 0x2C && BrimDeck.Core.Betop.Scramble(0x51) == 0xC9
@@ -268,5 +269,38 @@ static class BrandFamilyTests
             && BrimDeck.Core.Betop.ScrambledBattery([0x02, 0xCD, 0x09, 0x0A, 0x08]) is null
             && BrimDeck.Core.Betop.ScrambledBattery([0x02, 0xAD, 0x08, 0x08, 0x08]) is null
             && BrimDeck.Core.Betop.ScrambledBattery([0x02, 0x15, 0x64, 0x00, 0x50]) is null);
+
+        BrandWay Read(int product) => BrandFamilies.Find(receiver with { Product = product })!.Value.Ways[0];
+        var reply = Bytes("02 00 00 10 01 03 2A 48 00");
+        check("BETOP: Sparta 2, Asura 2/Pro and Asura 3S read the later field, NS and NearLink the earlier one",
+            new[] { 0x501B, 0x503B, 0x504C, 0x505B, 0x5064, 0x5066, 0x506C }.All(id =>
+                Read(id).Request.SequenceEqual(Bytes("02 00 00 10")) && Read(id).Parse(reply) == new BatteryRead(72))
+            && new[] { 0x505C, 0x5063, 0x507E, 0x511B, 0x511C, 0x0719 }.All(id => Read(id).Parse(reply) == new BatteryRead(42))
+            && Read(0x507F).Request.SequenceEqual(Bytes("02 90 00 00 10"))
+            && Read(0x507F).Parse(Bytes("02 90 00 00 10 01 03 2A 00")) == new BatteryRead(42)
+            && Read(0x507F).Parse(reply) is null && Read(0x501B).Parse(reply[..6]) is null);
+        var unknown = found!.Value.Ways[2];
+        check("BETOP: legacy probing rejects ambiguous levels, echoes, other commands and out-of-range replies",
+            unknown.Parse(reply) is null && unknown.Parse(Bytes("02 00 00 10 01 03 48 48 00")) == new BatteryRead(72)
+            && unknown.Parse(Bytes("02 00 00 10 01 03 FE 48 00")) == new BatteryRead(72)
+            && unknown.Parse(Bytes("02 00 00 10 00 00 00 00 00")) is null
+            && unknown.Parse(Bytes("02 00 00 11 01 03 48 48 00")) is null && Read(0x501B).Parse(Bytes("02 00 00 10 01 03 01 FF 00")) is null);
+        check("BETOP: Pangu and Honghu status reports put battery at different offsets on different collections",
+            BrandFamilies.Find(receiver with { Product = 0x5162, UsagePage = 0xFF80, Usage = 1 }) is { } pangu
+            && pangu.Ways.Single().Parse(Bytes("02 15 48 00 01 04")) == new BatteryRead(72, true)
+            && BrandFamilies.Find(receiver with { Product = 0x2104, UsagePage = 0xFF7A, Usage = 1 }) is { } honghu
+            && honghu.Ways.Single().Parse(Bytes("02 15 48 00 01 04")) == new BatteryRead(4));
+        var zeus = receiver with { Product = 0x5073, Usage = 2, InputLength = 24, InputIds = new HashSet<byte> { 4 } };
+        var status = new byte[24]; status[0] = 4; status[1] = 2; status[23] = 0x48;
+        var listen = BrandFamilies.Find(zeus)!.Value.Ways.Single();
+        check("BETOP: Zeus listens for extended input and reports coarse levels only while connected",
+            listen.Transport == WayTransport.Listen && listen.Request.Length == 0
+            && listen.Parse(status) == new BatteryRead(80, Accuracy: BatteryAccuracy.Steps)
+            && BrandFamilies.Find(zeus with { Usage = 3 }) is null && BrandFamilies.Find(zeus with { UsagePage = 1 }) is null
+            && BrandFamilies.Find(zeus with { InputIds = new HashSet<byte> { 1 } }) is null);
+        status[23] = 0xC8;
+        check("BETOP: a Zeus shell report is not a battery", listen.Parse(status) is null);
+        status[23] = 0;
+        check("BETOP: an unlinked Zeus receiver does not report the last level", listen.Parse(status) is null);
     }
 }

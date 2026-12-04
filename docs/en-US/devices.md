@@ -52,6 +52,7 @@ HID devices that carry the standard battery report are shown too.
 | PlayStation (DualSense, DualSense Edge, DualShock 4), Steam Controller, NVIDIA SHIELD, Xbox 360 wireless receiver | Known models |
 
 - Many models are implemented from public protocol notes and have not been checked on real hardware. If a battery does not show or reads wrong, please report the model, and the receiver's hardware ID from Device Manager, in [Issues](https://github.com/MoFeng2223/BrimDeck/issues).
+- Battery reads for BETOP Sparta 2, Asura 2 series, Asura 3S, PanGu and Zeus controllers follow BETOP’s driver and await hardware verification. Zeus Pro and Zeus 2 report battery steps. Unlisted BETOP controllers are also probed on compatible interfaces. If a legacy reply could give either a battery level or a firmware version, the page shows “No battery reported”.
 - Flydigi controllers, the Xbox 360 wireless receiver and some headsets report only a few steps; their level shows as an estimate.
 - While a device sleeps or is out of range, the last level is shown.
 
