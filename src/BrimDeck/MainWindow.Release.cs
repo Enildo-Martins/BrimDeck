@@ -23,6 +23,7 @@ public partial class MainWindow
                     held |= _usageBuilt is not null;
                     ModelToolbar.Children.Clear(); ApplicationPages.Children.Clear();
                     _usageBuilt = null; _usageForm = ""; _modelScroll = null;
+                    ReleaseUsagePageState();
                     break;
                 case DeckPage.Music:
                     _musicControls = null; _musicFullControl = null; _musicSmtcHint = null; _musicControlButtons.Clear();
@@ -31,6 +32,7 @@ public partial class MainWindow
                     _lyricRest = null; _lyricShift = null; _lyricCurrShift = null; _lyricRestShift = null; _lyricMeetsBars = null;
                     _musicSplitInfo = null; _musicSplitLyrics = null; _musicSplitGrip = null; _musicSplitTitles = null;
                     _musicRenderKey = ""; _musicSong = null; _musicForm = ""; _musicCoverShown = null; _coverFadeAt = 0; _coverFadeUnder = null; _musicHadLyrics = false;
+                    ReleaseMusicPageState();
                     break;
                 case DeckPage.Monitor:
                     held |= _monitorView is not null;
@@ -51,13 +53,14 @@ public partial class MainWindow
                         ContentCanvas.Children.Remove(shelfNotice);
                     }
                     _shelfBuilt = null; _shelfStale = true;
+                    ReleaseShelfPageState();
                     break;
                 case DeckPage.Weather:
                     held |= ReleaseWeatherView();
                     break;
                 case DeckPage.Agenda:
                     held |= _agenda is not null;
-                    ReleaseAgenda();
+                    ReleaseAgendaPage();
                     break;
                 case DeckPage.Notices:
                     held |= _pageRows.Count > 0 || _pageEmpty is not null;
@@ -67,10 +70,12 @@ public partial class MainWindow
                     _agendaReads.Clear(); _agendaAdded = null; _stripChip = null;
                     NoticeToolbar.Children.Clear(); _noticeSearchHost = null; _noticeSearchBox = null; _noticeSearchHint = null; _noticeSearchClear = null; _noticeFilter = null; _noticeFilterKey = "";
                     ReleaseNoticeFilterMeasurements();
+                    ReleaseNoticePageState();
                     break;
             }
             released |= held;
         }
+        ReleaseNoticeWindowIfDisabled();
         // A picture of a page that was leaving is not kept either.
         if (released) _handover.Drop();
         return released;

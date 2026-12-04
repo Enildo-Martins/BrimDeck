@@ -28,6 +28,12 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
     private (IReadOnlyList<PartBattery> Parts, BatteryRead? Single, string? Product, DateTimeOffset At)? _last;
     private DispatcherTimer? _retry;
     private TimeSpan _backOff = FirstRetry;
+    // Deduplicates identical raw BLE payloads on the watcher thread before parsing or marshaling to the UI thread;
+    // still forwards at least every RefreshMs (< Fresh) so the freshness deadline keeps advancing.
+    private const long RefreshMs = 10_000;
+    private readonly object _bleGate = new();
+    private byte[]? _lastRawBytes;
+    private long _lastDispatchedAt;
 
     // It adds to what the Bluetooth source lists; it never lists a device of its own.
     public bool Listed => true;
@@ -46,7 +52,11 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
     {
         // One whose name tells its family first: it is the more certain of two.
         var target = connected.Where(AppleAdvert.Owns).OrderBy(device => AppleAdvert.Family(device.Name) is null).FirstOrDefault();
-        if (target?.Key != _target?.Key) _last = null;
+        if (target?.Key != _target?.Key)
+        {
+            _last = null;
+            lock (_bleGate) { _lastRawBytes = null; _lastDispatchedAt = 0; }
+        }
         _target = target is null ? null : target with { Source = DeviceSource.Bluetooth };
         Update();
     }
@@ -84,6 +94,7 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
         _watcher.Stopped -= Stopped;
         try { _watcher.Stop(); } catch { }
         _watcher = null;
+        lock (_bleGate) { _lastRawBytes = null; _lastDispatchedAt = 0; }
     }
 
     // Stopped by the stack rather than by Drop: started again after a while (Update), while it is still wanted.
@@ -111,12 +122,19 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
         {
             if (data.CompanyId != AppleAdvert.Company) continue;
             var bytes = data.Data.ToArray();
+            long now = Environment.TickCount64;
+            lock (_bleGate)
+            {
+                if (_lastRawBytes is { } prev && prev.AsSpan().SequenceEqual(bytes) && now - _lastDispatchedAt < RefreshMs)
+                    continue;
+            }
             if (AppleAdvert.Parts(bytes) is not { } parts) continue;
             // A model not in the table (a newer one) is read all the same, as earbuds, the layout every known model shares.
             var model = AppleAdvert.Model(bytes);
             var product = AppleAdvert.Product(bytes);
             var single = AppleAdvert.Single(bytes);
             if (parts.Count == 0 && single is null) continue;
+            lock (_bleGate) { _lastRawBytes = bytes; _lastDispatchedAt = now; }
             dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
             {
                 // A scan that hears again has recovered: a later abort starts the back-off from the beginning.

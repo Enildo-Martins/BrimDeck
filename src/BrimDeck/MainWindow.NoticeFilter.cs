@@ -410,12 +410,7 @@ public partial class MainWindow
         if (center is null || CurrentPage != DeckPage.Notices || !_expanded && !_preview) return;
         if (!inPlace) { RenderNotices(); return; }
         var old = NoticesContent.Children[1];
-        foreach (var reference in _waitingPlates.Keys.ToList())
-        {
-            var plates = _waitingPlates[reference];
-            plates.RemoveAll(p => p.Plate.IsDescendantOf(old));
-            if (plates.Count == 0) _waitingPlates.Remove(reference);
-        }
+        ForgetPageParts(old);
         _pageRows.Clear(); _noticeBatches?.Cancel(); _noticeBatches = null; _scrollToFocusPending = false;
         _noticesPrebuilt = false;
         var list = ListColumn(center, _rowsFocus!, DateTimeOffset.UtcNow, null, restoreScroll: false);

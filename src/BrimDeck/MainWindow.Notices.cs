@@ -19,7 +19,17 @@ namespace BrimDeck;
 public partial class MainWindow
 {
     private static readonly TimeSpan TrackNoticeTime = TimeSpan.FromSeconds(4);
+    internal static readonly ControlTemplate NoticeButtonTemplate = BuildNoticeButtonTemplate();
+    private static readonly FontFamily NoticeIconFont = new("Segoe Fluent Icons, Segoe MDL2 Assets");
     private IslandNotice? _noticeWindow;
+    private System.Windows.Threading.DispatcherTimer? _prepareNoticeTimer;
+
+    private static ControlTemplate BuildNoticeButtonTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+        template.Seal();
+        return template;
+    }
     private bool _noticesSubscribed, _noticesRenderQueued, _keepPageOnOpen;
     // Notices unread when the page came into view, and those that arrived unread while it shows; each keeps its dot until it is
     // shown in the focus (_readOnPage).
@@ -72,14 +82,44 @@ public partial class MainWindow
     // ones). It is built a few seconds after the panel has started, while nothing moves, with no window shown.
     private void PrepareNoticeWindow()
     {
-        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromSeconds(6) };
+        if (!Settings.NoticesEnabled || !Settings.NoticeIsland || !_app.MemoryPlan.WarmAtStart) return;
+        _prepareNoticeTimer?.Stop();
+        var timer = _prepareNoticeTimer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromSeconds(6) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (_noticesSubscribed && _noticeWindow is null && !_expanded && !_booting && !_bootWaiting && CanShowNotices && Settings.NoticeIsland) (_noticeWindow = new IslandNotice(this, _app)).Prepare();
+            if (ReferenceEquals(_prepareNoticeTimer, timer)) _prepareNoticeTimer = null;
+            if (_noticesSubscribed && _noticeWindow is null && !_expanded && !_booting && !_bootWaiting && CanShowNotices && Settings.NoticesEnabled && Settings.NoticeIsland && _app.MemoryPlan.WarmAtStart)
+                (_noticeWindow = new IslandNotice(this, _app)).Prepare();
         };
         timer.Start();
     }
+
+    internal void ReleaseNoticePageState()
+    {
+        _questionForms.Clear();
+        _replies.Clear();
+        _noticeForm = null;
+        _freshNotices.Clear();
+        _readOnPage.Clear();
+        _noticePrebuild?.Stop();
+        _noticePrebuildAt = 0;
+        _noticesPrebuilt = false;
+        _noticeSyncTimer?.Stop();
+        _noticeBadgeState = null;
+        _noticeStripIcons.Clear();
+        _agentStripIcons.Clear();
+    }
+
+    internal void ReleaseNoticeWindowIfDisabled()
+    {
+        bool needed = Settings.NoticesEnabled && Settings.NoticeIsland || Settings.MusicTrackNotice && !TrackInPartPossible;
+        if (needed) return;
+        _prepareNoticeTimer?.Stop(); _prepareNoticeTimer = null;
+        if (_noticeWindow is { Item: null } window) { window.Close(); _noticeWindow = null; }
+    }
+
+    internal void TrimNoticeWindowGpuCaches() => _noticeWindow?.ReleaseGpuCaches();
 
     private void CloseNotices()
     {
@@ -91,6 +131,7 @@ public partial class MainWindow
             AgentHookPresence.Changed -= NoticesChanged;
         }
         _noticesSubscribed = false;
+        _prepareNoticeTimer?.Stop(); _prepareNoticeTimer = null;
         ReleaseNoticeFilterMeasurements();
         UnsubscribeAgenda();
         UnsubscribeAgents();
@@ -430,7 +471,7 @@ public partial class MainWindow
 
     private void QueueNoticePrebuild(TimeSpan after)
     {
-        if (_expanded || _preview || CurrentPage != DeckPage.Notices) return;
+        if (_expanded || _preview || CurrentPage != DeckPage.Notices || !DeckPages.Shown(Settings, DeckPage.Notices)) return;
         long now = Environment.TickCount64, at = Math.Max(_noticePrebuildAt, now + (long)after.TotalMilliseconds);
         if (_noticePrebuild is null)
         {
@@ -492,8 +533,9 @@ public partial class MainWindow
         // NoticeCenter sometimes forwards the change inside its own Hub.Changed handler,
         // before our immediate invalidation runs. Later burst updates are forwarded together.
         ForgetNoticeFamilies();
-        UpdateNoticeBadge();
-        NoticeStripChanged();
+        int? unread = _app.Notices is { } center ? UnreadCount(center.Hub) : null;
+        UpdateNoticeBadge(unread);
+        NoticeStripChanged(unread);
         if (!_expanded) QueueNoticePrebuild(PrebuildAfterNotice);
         if (!_expanded || CurrentPage != DeckPage.Notices || _noticesRenderQueued) return;
         // Several changes in a row (a burst, icons arriving) are drawn once.
@@ -740,10 +782,10 @@ public partial class MainWindow
     private static readonly Geometry NoticeBellCut = FrozenGeometry("M 0,0 H 16 V 16 H 0 Z M 11,2 A 3,3 0 1 0 17,2 A 3,3 0 1 0 11,2 Z");
 
     private (int Count, bool Enabled, string Language)? _noticeBadgeState;
-    private void UpdateNoticeBadge()
+    private void UpdateNoticeBadge(int? knownCount = null)
     {
         if (_app.Notices is null) return;
-        int count = UnreadCount(_app.Notices.Hub);
+        int count = knownCount ?? UnreadCount(_app.Notices.Hub);
         var state = (count, Settings.NoticesEnabled, Loc.Language);
         if (_noticeBadgeState == state) return;
         _noticeBadgeState = state;
@@ -1576,7 +1618,7 @@ public partial class MainWindow
         label.HorizontalAlignment = HorizontalAlignment.Center;
         face.Child = label;
         label.FitHeight(face, 32);
-        var button = new Button { Content = face, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0), FocusVisualStyle = (Style)Application.Current.FindResource("PanelPillKeyboardFocus"), Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
+        var button = new Button { Content = face, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 8, 0), FocusVisualStyle = (Style)Application.Current.FindResource("PanelPillKeyboardFocus"), Template = NoticeButtonTemplate };
         if (primary) button.Margin = new Thickness(0);
         // Under the pointer the main button dims a little, the others take the selected fill; pressed, the main one dims more and
         // the others take the pressed fill.
@@ -1813,8 +1855,8 @@ public partial class MainWindow
     private static Button IconToggle(string glyph, string name, Action click)
     {
         var face = new Border { CornerRadius = new CornerRadius(6), Width = 24, Height = 20, Background = UI.Brush("Transparent") };
-        face.Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 12, Foreground = UI.Brush(UI.Secondary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var button = new Button { Content = face, Cursor = Cursors.Hand, ToolTip = name, FocusVisualStyle = (Style)Application.Current.FindResource("PanelKeyboardFocus"), Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
+        face.Child = new TextBlock { Text = glyph, FontFamily = NoticeIconFont, FontSize = 12, Foreground = UI.Brush(UI.Secondary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var button = new Button { Content = face, Cursor = Cursors.Hand, ToolTip = name, FocusVisualStyle = (Style)Application.Current.FindResource("PanelKeyboardFocus"), Template = NoticeButtonTemplate };
         Feel(button, (over, down) => face.Background = UI.Brush(down ? PanelTheme.Hex("pressed") : over ? PanelTheme.Hex("hover") : "Transparent"));
         button.Click += (_, _) => click();
         AutomationProperties.SetName(button, name);
@@ -2078,7 +2120,7 @@ public partial class MainWindow
                     cut.Freeze();
                     face.Clip = cut;
                 }
-                var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = clear ? null : new SolidColorBrush(PanelTheme.ColorOf("surface")), Padding = new Thickness(2),
+                var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = clear ? null : UI.Brush(PanelTheme.Hex("surface")), Padding = new Thickness(2),
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -4, -4), Child = small };
                 plate.Children.Add(badge);
             }
@@ -2102,7 +2144,7 @@ public partial class MainWindow
     {
         var face = new Border { CornerRadius = new CornerRadius(6), Background = UI.Brush(UI.Fill), Padding = new Thickness(9, 0, 9, 0), Height = 22, Margin = new Thickness(4, 0, 0, 0) };
         face.Child = UI.InkCentered(text, 11.5, 22, UI.Secondary);
-        var button = new Button { Content = face, Cursor = Cursors.Hand, FocusVisualStyle = (Style)Application.Current.FindResource("PanelKeyboardFocus"), Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
+        var button = new Button { Content = face, Cursor = Cursors.Hand, FocusVisualStyle = (Style)Application.Current.FindResource("PanelKeyboardFocus"), Template = NoticeButtonTemplate };
         Feel(button, (over, down) => face.Background = UI.Brush(down ? PanelTheme.Hex("pressed") : over ? UI.FillSelected : UI.Fill));
         button.Click += (_, _) => click();
         AutomationProperties.SetName(button, text);

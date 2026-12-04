@@ -38,8 +38,9 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
     private volatile bool _disposed;
     private DeviceWatcher? _arrivals;
     private int _generation;
-    // The worker's own: each collection's attributes by path, and what each Logitech device slot was found to be.
+    // The worker's own: each collection's attributes by path, Bluetooth paths already known to be non-spoken, and what each Logitech device slot was found to be.
     private readonly Dictionary<string, HidInfo> _infos = [];
+    private readonly HashSet<string> _ignoredBluetooth = new(StringComparer.OrdinalIgnoreCase);
     private readonly LogitechReader _logitech = new();
     private readonly Dictionary<string, (DeviceBattery Device, int Missed)> _lastRead = [];
     // Set once a pass over the collections has finished since the start.
@@ -83,7 +84,8 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
     public void Dispose()
     {
         _disposed = true; _demand = DeviceDemand.None;
-        StopArrivals(); StopListeners();
+        StopArrivals();
+        _events?.Dispose(); _pushes?.Dispose(); _corsair?.Dispose();
         Wake();
     }
     private void StopListeners() { _events?.Stop(); _pushes?.Stop(); _corsair?.Stop(); }
@@ -291,7 +293,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         else
         {
             // _seen and _readAs stay: a device there when the page closed has not arrived anew when it opens again.
-            _infos.Clear(); _logitech.Clear(); _lastRead.Clear(); _slow.Clear(); _current.Clear(); _pending.Clear(); _indices = []; _hardware = new(StringComparer.OrdinalIgnoreCase);
+            _infos.Clear(); _ignoredBluetooth.Clear(); _logitech.Clear(); _lastRead.Clear(); _slow.Clear(); _current.Clear(); _pending.Clear(); _indices = []; _hardware = new(StringComparer.OrdinalIgnoreCase);
             _side.Clear(); _sideQueue.Clear(); _silentAt.Clear(); _readGroup.Clear();
             _listed = false; _scanned = false; _followUps = 0; _logitechAt = _askAt = _listenAt = Never;
             StopListeners();
@@ -367,17 +369,21 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         // Windows listing no HID collection at all (a machine always has some) is a listing that failed: the last readings stay,
         // and no device counts as gone or come.
         if (paths.Count == 0 && _infos.Count > 0) throw new IOException("No HID collection was listed.");
-        foreach (var gone in _infos.Keys.Except(paths).ToList()) _infos.Remove(gone);
-        var infos = new List<HidInfo>();
+        var present = new HashSet<string>(paths, StringComparer.OrdinalIgnoreCase);
+        if (_infos.Count > 0)
+            foreach (var gone in _infos.Keys.Where(path => !present.Contains(path)).ToList()) _infos.Remove(gone);
+        if (_ignoredBluetooth.Count > 0) _ignoredBluetooth.IntersectWith(present);
+        var infos = new List<HidInfo>(paths.Count);
         foreach (var path in paths)
         {
+            if (_ignoredBluetooth.Contains(path)) continue;
             if (!_infos.TryGetValue(path, out var info))
             {
                 // A Bluetooth collection no reader here speaks to is not opened at all (its level comes from Windows). One that
                 // is has its name and serial read as on USB: the serial keeps two pads of one model apart (a classic Bluetooth
                 // path carries no address).
                 bool bluetooth = Hid.IsBluetooth(path);
-                if (bluetooth && !Spoken(Hid.Ids(path))) continue;
+                if (bluetooth && !Spoken(Hid.Ids(path))) { _ignoredBluetooth.Add(path); continue; }
                 // A collection that could not be opened (its driver still starting) is tried again next time.
                 info = Hid.Query(path, batteries: !bluetooth);
                 if (info is not null) _infos[path] = info;

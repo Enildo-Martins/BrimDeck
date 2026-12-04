@@ -38,12 +38,14 @@ public partial class MainWindow
         if (_mediaCover is not null || _mediaTrack is not { } track || _musicWashTrack is not { } staged) return;
         if (staged.Id == track.Id && SameMediaSong(staged, track)) return;
         _musicWashTrack = null; _musicWashCover = null; _musicWashCoverReady = false; _musicWashColor = null; _musicWashFront = null;
-        foreach (var (layer, image) in new[] { _musicWashA, _musicWashB })
-        {
-            Soft.Glide(layer, UIElement.OpacityProperty, 0, false);
-            image.Source = null;
-        }
+        ClearMusicWashLayer(_musicWashA);
+        ClearMusicWashLayer(_musicWashB);
         if (_musicWashGlow is not null) _musicWashGlow.Fill = null;
+    }
+    private static void ClearMusicWashLayer((FrameworkElement Layer, Image Image) slot)
+    {
+        if (slot.Layer is not null) Soft.Glide(slot.Layer, UIElement.OpacityProperty, 0, false);
+        if (slot.Image is not null) slot.Image.Source = null;
     }
 
     // Mounted on IslandContent so the backdrop stays in place while the expanded page is hidden. Sized to Island (not
@@ -197,16 +199,30 @@ public partial class MainWindow
         if (!(crossfade && hasFront && Animates))
         {
             Soft.Glide(front.Layer, UIElement.OpacityProperty, 0, false);
+            front.Image.Source = null;
             Soft.Glide(back.Layer, UIElement.OpacityProperty, 1, false);
             _musicWashFront = back.Image;
             return;
         }
         Soft.Glide(back.Layer, UIElement.OpacityProperty, 1, true, Soft.Short, .02);
-        Soft.Glide(front.Layer, UIElement.OpacityProperty, 0, true, Soft.Short, .02);
+        var fadeOut = Soft.Fade(front.Layer.Opacity, 0, Soft.Short, Soft.Follow);
+        fadeOut.FillBehavior = FillBehavior.Stop;
+        var retiring = front.Image;
+        fadeOut.Completed += (_, _) =>
+        {
+            if (!ReferenceEquals(_musicWashFront, retiring))
+            {
+                Soft.Glide(front.Layer, UIElement.OpacityProperty, 0, false);
+                retiring.Source = null;
+            }
+        };
+        front.Layer.BeginAnimation(UIElement.OpacityProperty, fadeOut);
         _musicWashFront = back.Image;
     }
     private void SyncMusicWash()
     {
+        // Flush deferred Music page rebuild when expanding onto the Music page (RenderMusic calls SyncMusicWash itself).
+        if (_expanded && IsMusicPage && _musicStale) { RenderMusic(); return; }
         int gen = ++_musicWashGeneration;
         if (!PrepareMusicWash()) return;
         var mode = MusicWashMode;

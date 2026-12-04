@@ -159,8 +159,19 @@ public partial class App
             _ruleTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(1500) };
             _ruleTimer.Tick += (_, _) => CheckProfileRules();
         }
+        if (DisplayPower.Off) { _ruleTimer.Stop(); return; }
         if (!_ruleTimer.IsEnabled) _ruleTimer.Start();
         QueueRuleCheck();
+    }
+    internal void UpdateRuleTimerForDisplay()
+    {
+        if (Exiting || _ruleTimer is null) return;
+        if (DisplayPower.Off) { _ruleTimer.Stop(); return; }
+        if (Settings.ProfileRules.Any(rule => rule.Enabled))
+        {
+            if (!_ruleTimer.IsEnabled) _ruleTimer.Start();
+            QueueRuleCheck();
+        }
     }
     // Checked after the change that asked for it is done, not in the middle of applying settings.
     private void QueueRuleCheck()
@@ -265,7 +276,7 @@ public partial class App
         if (window == IntPtr.Zero) return ("", "");
         GetWindowThreadProcessId(window, out var pid);
         // So is one that took it to be typed in (the planner's form, the clipboard's search): the profile does not change under it.
-        if (pid == Environment.ProcessId && Decks.Any(deck => new System.Windows.Interop.WindowInteropHelper(deck).Handle == window)) return _foreground;
+        if (pid == Environment.ProcessId && Decks.Any(deck => deck.Handle == window)) return _foreground;
         if (pid == 0 || pid == Environment.ProcessId) return ("", "");
         if (pid == _foregroundPid) return _foreground;
         _foregroundPid = pid; _foreground = AppIdentity.NameAndPath((int)pid);

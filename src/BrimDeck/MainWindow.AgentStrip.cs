@@ -70,6 +70,7 @@ public partial class MainWindow
     // sessions are doing. single: only the front icon (CompactAttention's last step).
     private FrameworkElement? AgentStrip(double scale, bool words = true, bool single = false)
     {
+        _agentStripIcons.Clear();
         var sessions = AgentStripContent();
         _agentStripShown = AgentStripKey(sessions); _compactAgents = null; _agentElapsed = null;
         if (AgentStacks.Of(sessions) is not { } stack) { StopAgentClock(); return null; }
@@ -144,7 +145,7 @@ public partial class MainWindow
         var color = PanelTheme.Readable(AgentColor(session.Harness));
         if (_app.Notices?.Icons is not { } icons || AgentIcons.Ref(session.Harness) is not { } iconRef) return CompactStacks.Icon(null, size, s, Look, session.Name, color);
         // Still being read: the letter for now, the icon once it arrives (NoticeStripIconLoaded).
-        _noticeStripIcons.Add(iconRef);
+        _agentStripIcons.Add(iconRef);
         return CompactStacks.Icon(icons.Get(iconRef, out _), size, s, Look, session.Name, color);
     }
 

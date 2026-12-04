@@ -327,7 +327,7 @@ public partial class MainWindow
         string name = on ? Loc.T("返回列表", "Back to the list") : Loc.T("查看各轮记录", "Show the turns");
         var button = PillButton("", name, () => { _turnsOf = on ? null : key; _turnShown = 0; RenderNotices(); }, fill: on ? UI.FillSelected : null);
         var face = (Border)button.Content;
-        face.Child = new TextBlock { Text = "", FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 13, Foreground = UI.Brush(UI.Primary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        face.Child = new TextBlock { Text = "", FontFamily = NoticeIconFont, FontSize = 13, Foreground = UI.Brush(UI.Primary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         face.Padding = new Thickness(0); button.Width = 32; button.ToolTip = name;
         if (on) AutomationProperties.SetItemStatus(button, Loc.T("已打开", "On"));
         return button;

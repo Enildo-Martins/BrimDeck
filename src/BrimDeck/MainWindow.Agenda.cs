@@ -16,6 +16,8 @@ namespace BrimDeck;
 public partial class MainWindow
 {
     private PlannerPage? _agenda;
+    private DispatcherTimer? _agendaRelease;
+    private DateTime? _agendaHiddenSince;
     private bool _agendaQueued;
     private AgendaReveal? _agendaReveal;
     private Func<DateTime>? _agendaClock;
@@ -57,7 +59,7 @@ public partial class MainWindow
         {
             agenda.Changed -= AgendaChanged; agenda.RevealRequested -= AgendaRevealRequested;
             if (_app.Notices?.Icons is { } loaded) loaded.Loaded -= AgendaIconLoaded;
-            _agenda?.Closed();
+            ReleaseAgendaPage();
         };
     }
 
@@ -82,6 +84,7 @@ public partial class MainWindow
         if (_agenda is null)
         {
             _agenda = new PlannerPage(this) { Clock = _agendaClock ?? (() => DateTime.Now) };
+            _agenda.IsVisibleChanged += AgendaVisibilityChanged;
             AgendaContent.Children.Clear();
             AgendaContent.Children.Add(_agenda);
         }
@@ -164,12 +167,43 @@ public partial class MainWindow
     // The page is left for another, or the panel closes.
     private void LeaveAgenda() => _agenda?.Flush();
     private void AgendaPanelClosed() { _agenda?.Closed(); CloseNoticeForm(); }
-    // The panel opens: the planner page, if shown, puts back what the closing took away (PlannerPage.Opening).
-    private void AgendaPanelOpening() { if (CurrentPage == DeckPage.Agenda) _agenda?.Opening(); }
 
-    private void ReleaseAgenda()
+    private void AgendaVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        _agenda?.Closed();
+        _agendaHiddenSince = _agenda?.IsVisible == false ? DateTime.UtcNow : null;
+        ScheduleAgendaRelease();
+    }
+
+    internal void ScheduleAgendaRelease()
+    {
+        _agendaRelease?.Stop();
+        if (_agendaHiddenSince is not { } hidden || _app.Exiting || Settings.MemoryMode == MemoryMode.Smooth) return;
+        _agendaRelease ??= new(DispatcherPriority.ApplicationIdle, Dispatcher);
+        _agendaRelease.Tick -= ReleaseAgendaTick;
+        _agendaRelease.Tick += ReleaseAgendaTick;
+        var remaining = hidden + _app.MemoryPlan.ReleaseAfter - DateTime.UtcNow;
+        _agendaRelease.Interval = remaining > TimeSpan.Zero ? remaining : TimeSpan.FromMilliseconds(1);
+        _agendaRelease.Start();
+    }
+
+    private void ReleaseAgendaTick(object? sender, EventArgs args)
+    {
+        _agendaRelease?.Stop();
+        if (_agenda?.IsVisible == false)
+        {
+            ReleaseAgendaPage();
+            _app.WeatherReleased();
+        }
+    }
+
+    internal void ReleaseAgendaPage()
+    {
+        _agendaRelease?.Stop();
+        _agendaHiddenSince = null;
+        if (_agenda is null) return;
+        _agenda.IsVisibleChanged -= AgendaVisibilityChanged;
+        _agenda.Closed();
+        AgendaContent.Children.Clear();
         _agenda = null;
         _agendaIcons.Clear();
     }

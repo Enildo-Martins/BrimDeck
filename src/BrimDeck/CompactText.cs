@@ -108,13 +108,12 @@ internal static class CompactText
         {
             // A gradient must stay in the visual's coordinates when the text is split into pieces.
             bool cacheDrawing = runs is null && brush is SolidColorBrush { IsFrozen: true };
-            var formatted = cacheDrawing ? Format(piece, face, size, brush, dpi)
-                : new FormattedText(piece, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, brush, dpi);
+            var formatted = cacheDrawing ? Format(piece, face, size, brush, dpi) : FormatPainted(piece, face, size, dpi);
             var (baseline, outline) = Place(face, size, kind, middle, dpi, piece);
             double top = baseline - formatted.Baseline;
             if (piece.Trim().Length > 0)
             {
-                if (!cacheDrawing) Painted(drawing, formatted, runs is null ? [(0, piece.Length, brush)] : Ranges(piece.Length, offset, brush, runs), size, dpi, new Point(x, top), outline);
+                if (!cacheDrawing) Painted(drawing, piece, face, size, dpi, runs is null ? [(0, piece.Length, brush)] : Ranges(piece.Length, offset, brush, runs), new Point(x, top), outline);
                 else
                 {
                     var made = Made(formatted, size, brush, dpi, top, outline);
@@ -149,18 +148,25 @@ internal static class CompactText
     }
 
     // A piece with brushes of its own, drawn where it stands in the visual drawn into, not moved there by a transform: a brush
-    // placed by absolute position (the lyric's sweep) is then where its owner put it. Nothing is frozen or kept, as its owner
-    // moves the brushes between draws. As its outline, each range is filled between its characters' left and right edges.
-    private static void Painted(DrawingContext drawing, FormattedText text, List<(int Start, int Length, Brush Brush)> ranges, double size, double dpi, Point at, bool outline)
+    // placed by absolute position (the lyric's sweep) is then where its owner put it. FormattedText and built outline geometry are
+    // reused across frames at the same position so moving sweep brushes do not reshape DirectWrite text every frame.
+    private static void Painted(DrawingContext drawing, string piece, Typeface face, double size, double dpi, List<(int Start, int Length, Brush Brush)> ranges, Point at, bool outline)
     {
+        var text = FormatPainted(piece, face, size, dpi);
         if (!outline)
         {
             foreach (var (start, length, brush) in ranges) text.SetForegroundBrush(brush, start, length);
             drawing.DrawText(text, at);
             return;
         }
-        var glyphs = text.BuildGeometry(at);
-        if (glyphs.CanFreeze) glyphs.Freeze();
+        var geomKey = (piece, face, size, dpi, at.X, at.Y);
+        if (!PaintedGeometries.TryGetValue(geomKey, out var glyphs))
+        {
+            glyphs = text.BuildGeometry(at);
+            if (glyphs.CanFreeze) glyphs.Freeze();
+            if (PaintedGeometries.Count >= 128) PaintedGeometries.Clear();
+            PaintedGeometries[geomKey] = glyphs;
+        }
         if (ranges.Count == 1) { drawing.DrawGeometry(ranges[0].Brush, Weight(ranges[0].Brush, size, dpi), glyphs); return; }
         foreach (var (start, length, brush) in ranges)
         {
@@ -194,20 +200,38 @@ internal static class CompactText
     // Texts, drawings and measures kept across redraws: the row draws the same figures every second.
     private static readonly Dictionary<(string, Typeface, double, Brush, double), FormattedText> Texts = [];
     private static readonly Dictionary<(FormattedText, double, bool), Drawing> Drawings = [];
-    private static readonly Dictionary<(Typeface, double, InkKind, double, string), (double Outline, double Drawn, double Height)> Rises = [];
+    private static readonly Dictionary<(string, Typeface, double, double), FormattedText> PaintedTexts = [];
+    private static readonly Dictionary<(string, Typeface, double, double, double, double), Geometry> PaintedGeometries = [];
+    private static readonly Dictionary<(Typeface, double, InkKind, double, string), ((double Outline, double Drawn, double Height) Value, LinkedListNode<(Typeface, double, InkKind, double, string)> Node)> Rises = [];
+    private static readonly LinkedList<(Typeface, double, InkKind, double, string)> RiseOrder = [];
     private static int _fontSeen = -1;
     private static void KeepFresh()
     {
         if (_fontSeen == Fonts.Version) return;
-        _fontSeen = Fonts.Version; Texts.Clear(); Drawings.Clear(); Rises.Clear();
+        _fontSeen = Fonts.Version; ClearCaches(); Rises.Clear(); RiseOrder.Clear();
+    }
+
+    // Releases cached FormattedText and DrawingGroup objects on idle trim when the memory mode does not retain caches.
+    // Keeps Rises (small numeric metrics) so CJK vertical centering measurements do not re-render RenderTargetBitmaps.
+    internal static void ClearCaches()
+    {
+        Texts.Clear(); Drawings.Clear(); PaintedTexts.Clear(); PaintedGeometries.Clear();
     }
 
     private static FormattedText Format(string text, Typeface face, double size, Brush brush, double dpi)
     {
         var key = (text, face, size, brush, dpi);
         if (Texts.TryGetValue(key, out var known)) return known;
-        if (Texts.Count > 768) { Texts.Clear(); Drawings.Clear(); }
+        if (Texts.Count >= 512) { Texts.Clear(); Drawings.Clear(); }
         return Texts[key] = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, brush, dpi);
+    }
+
+    private static FormattedText FormatPainted(string text, Typeface face, double size, double dpi)
+    {
+        var key = (text, face, size, dpi);
+        if (PaintedTexts.TryGetValue(key, out var known)) return known;
+        if (PaintedTexts.Count >= 128) { PaintedTexts.Clear(); PaintedGeometries.Clear(); }
+        return PaintedTexts[key] = new FormattedText(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, Brushes.White, dpi);
     }
 
     // The piece drawn with its top at top, at x 0: as text, or filled as its outline with the stroke that gives its weight back.
@@ -229,7 +253,7 @@ internal static class CompactText
         }
         if (!group.CanFreeze) return group;
         group.Freeze();
-        if (Drawings.Count > 1024) Drawings.Clear();
+        if (Drawings.Count >= 512) Drawings.Clear();
         return Drawings[key] = group;
     }
 
@@ -251,15 +275,28 @@ internal static class CompactText
     private static (double Outline, double Drawn, double Height) Rise(Typeface face, double size, InkKind kind, double dpi, string own)
     {
         var key = (face, size, kind, dpi, own);
-        if (Rises.TryGetValue(key, out var known)) return known;
+        if (Rises.TryGetValue(key, out var known))
+        {
+            RiseOrder.Remove(known.Node);
+            RiseOrder.AddFirst(known.Node);
+            return known.Value;
+        }
         string sample = kind switch { InkKind.Wide => own.Length > 0 ? own : "国中永", InkKind.Digits => "0123456789", _ => "HEXZ" };
         // White, as the island's text mostly is: the screen weighs a text's edges by its brightness.
         var text = new FormattedText(sample, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, face, size, Brushes.White, dpi);
         var bounds = text.BuildGeometry(new Point()).Bounds;
         double outline = bounds.IsEmpty ? .35 * size : text.Baseline - (bounds.Top + bounds.Bottom) / 2;
         double drawn = DrawnRise(text, dpi) ?? outline;
-        if (Rises.Count > 256) Rises.Clear();
-        return Rises[key] = (outline, drawn, bounds.IsEmpty ? .7 * size : bounds.Height);
+        var value = (outline, drawn, bounds.IsEmpty ? .7 * size : bounds.Height);
+        var node = RiseOrder.AddFirst(key);
+        Rises[key] = (value, node);
+        while (RiseOrder.Count > 256)
+        {
+            var oldest = RiseOrder.Last!.Value;
+            RiseOrder.RemoveLast();
+            Rises.Remove(oldest);
+        }
+        return value;
     }
 
     // The ink's middle above the baseline as drawn on a whole-pixel baseline: each row's most opaque pixel says how much of the row
@@ -274,12 +311,30 @@ internal static class CompactText
         picture.Render(visual);
         var pixels = new byte[width * height * 4];
         picture.CopyPixels(pixels, width * 4, 0);
-        var rows = new double[height];
-        for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++) rows[y] = Math.Max(rows[y], pixels[(y * width + x) * 4 + 3] / 255.0);
-        int first = Array.FindIndex(rows, v => v > .02), last = Array.FindLastIndex(rows, v => v > .02);
+        var (first, last, firstAlpha, lastAlpha) = AlphaSpan(pixels, width, height, .02);
         if (first < 0) return null;
-        return baseline - (first + 1 - rows[first] + last + rows[last]) / 2 / dpi;
+        return baseline - (first + 1 - firstAlpha + last + lastAlpha) / 2 / dpi;
+    }
+
+    // Finds the topmost and bottommost rows whose maximum alpha exceeds threshold, along with those edge row alphas.
+    internal static (int First, int Last, double FirstAlpha, double LastAlpha) AlphaSpan(byte[] pixels, int width, int height, double threshold)
+    {
+        int first = -1, last = -1;
+        double firstAlpha = 0, lastAlpha = 0;
+        for (int y = 0; y < height; y++)
+        {
+            byte max = 0;
+            int row = y * width * 4 + 3;
+            for (int x = 0; x < width; x++, row += 4)
+                if (pixels[row] > max) max = pixels[row];
+            double alpha = max / 255.0;
+            if (alpha > threshold)
+            {
+                if (first < 0) { first = y; firstAlpha = alpha; }
+                last = y; lastAlpha = alpha;
+            }
+        }
+        return (first, last, firstAlpha, lastAlpha);
     }
 }
 

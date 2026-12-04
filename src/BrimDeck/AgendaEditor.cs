@@ -113,7 +113,7 @@ internal sealed class AgendaEditor : Grid
         var allDayLabel = AgendaDraw.Label(Loc.T("全天", "All day"), 11.5, look.Secondary);
         allDayLabel.Margin = new Thickness(6, 0, 0, 0);
         var allDayRow = new StackPanel { Orientation = Orientation.Horizontal, Height = 24, Background = Brushes.Transparent, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, Children = { AllDay, allDayLabel } };
-        allDayRow.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is DependencyObject node && IsWithin(node, AllDay)) return; AllDay.IsChecked = AllDay.IsChecked != true; e.Handled = true; };
+        allDayRow.MouseLeftButtonUp += (_, e) => { if (e.OriginalSource is DependencyObject node && AgendaDraw.Within(node, AllDay)) return; AllDay.IsChecked = AllDay.IsChecked != true; e.Handled = true; };
         Repeat = new AgendaRepeatField(look) { VerticalAlignment = VerticalAlignment.Center };
         Remind = new AgendaRemindField(look, keyboard) { VerticalAlignment = VerticalAlignment.Center };
         var habits = new AgendaWrapRow { Margin = new Thickness(0, 6, 0, 0), Children = { Repeat, Remind } };
@@ -212,13 +212,6 @@ internal sealed class AgendaEditor : Grid
         line.Margin = new Thickness(0, 8, 0, 0);
         line.HorizontalAlignment = HorizontalAlignment.Left;
         return line;
-    }
-
-    private static bool IsWithin(DependencyObject node, DependencyObject ancestor)
-    {
-        for (var at = node; at is not null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-            if (ReferenceEquals(at, ancestor)) return true;
-        return false;
     }
 
     // ---- Filling and reading ----

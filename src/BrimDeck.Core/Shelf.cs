@@ -233,8 +233,17 @@ public static class Shelf
     // it has more than one.
     public static string Count(string text)
     {
-        string body = text.Trim().Replace("\r\n", "\n");
-        int characters = new StringInfo(body.Replace("\n", "")).LengthInTextElements, lines = LineCount(body);
+        var span = text.AsSpan().Trim();
+        int characters = 0, lines = span.IsEmpty ? 0 : 1;
+        for (int i = 0; i < span.Length;)
+        {
+            char c = span[i];
+            if (c == '\n') { lines++; i++; continue; }
+            if (c == '\r' && i + 1 < span.Length && span[i + 1] == '\n') { lines++; i += 2; continue; }
+            int step = StringInfo.GetNextTextElementLength(span[i..]);
+            characters++;
+            i += step > 0 ? step : 1;
+        }
         string count = Loc.T($"{characters} 字", characters == 1 ? "1 char" : $"{characters} chars");
         return lines > 1 ? count + Loc.T($" · {lines} 行", $" · {lines} lines") : count;
     }

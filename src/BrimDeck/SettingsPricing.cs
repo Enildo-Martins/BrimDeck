@@ -70,11 +70,12 @@ public sealed partial class SettingsWindow
         factory.SetValue(AutomationProperties.NameProperty,Loc.T("编辑模型价格", "Edit model price"));
         factory.AddHandler(Button.ClickEvent,new RoutedEventHandler((sender,_)=>{if(((FrameworkElement)sender).DataContext is PriceRow item)CreatePriceEditor(item.Model).ShowModal();}));
         _priceTable.Columns.Add(new DataGridTemplateColumn {Width=50,CellTemplate=new DataTemplate {VisualTree=factory}});
+        var weights = new[] { modelWeight, 1, 1, 1, 1 };
+        double weightSum = modelWeight + 4;
         _priceTable.SizeChanged+=(_,_)=>
         {
             var available=Math.Max(400,_priceTable.ActualWidth-64);
-            var weights=new[]{modelWeight,1,1,1,1};
-            for(int i=0;i<weights.Length;i++)_priceTable.Columns[i].Width=new DataGridLength(available*weights[i]/weights.Sum());
+            for(int i=0;i<weights.Length;i++)_priceTable.Columns[i].Width=new DataGridLength(available*weights[i]/weightSum);
         };
         _priceTable.MouseDoubleClick+=(_,e)=>{if(_priceTable.SelectedItem is PriceRow item&&e.OriginalSource is FrameworkElement element&&FindVisualParent<DataGridRow>(element) is not null)CreatePriceEditor(item.Model).ShowModal();};
         _content.Children.Add(_priceTable);

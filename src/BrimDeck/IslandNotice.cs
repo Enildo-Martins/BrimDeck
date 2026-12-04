@@ -59,8 +59,9 @@ internal sealed partial class IslandNotice : Window
     private readonly Canvas _stage = new() { Background = null };
     private readonly Layer _shadow = new(kept: true), _shade = new(kept: true), _glowWide = new(kept: true), _glowCore = new(kept: true), _bloomWide = new(kept: true), _bloomMiddle = new(kept: true),
         _bloomSmall = new(kept: true), _body = new(), _parts = new(), _edge = new(kept: true), _beads = new();
+    private Layer[]? _layers;
     // Back to front (see the constructor).
-    private Layer[] Layers => [_shadow, _shade, _glowWide, _glowCore, _bloomWide, _bloomMiddle, _bloomSmall, _body, _parts, _edge, _beads];
+    private Layer[] Layers => _layers ??= [_shadow, _shade, _glowWide, _glowCore, _bloomWide, _bloomMiddle, _bloomSmall, _body, _parts, _edge, _beads];
     private readonly Border _hit = new() { Background = Brushes.Transparent, Cursor = Cursors.Hand };
     private readonly Canvas _content = new() { IsHitTestVisible = false, ClipToBounds = true, RenderTransformOrigin = new Point(.5, .5) };
     // The notice's buttons (BuildButtons), inside the pointer's area: the pointer on one is still on the notice.
@@ -300,6 +301,16 @@ internal sealed partial class IslandNotice : Window
         if (!reveal) { Empty(); return; }
         int generation = _generation;
         AfterFrames(HandFrames, () => { if (generation == _generation && _item is null) Empty(); });
+    }
+
+    // Releases offscreen GPU BitmapCache surfaces and cached liquid geometry while the notice window is hidden.
+    internal void ReleaseGpuCaches()
+    {
+        if (_item is not null || _leaving || IsVisible) return;
+        foreach (var layer in Layers) layer.ReleaseCache();
+        _still = null; _rest = null; _restRim = null; _sampled = null;
+        _outs = []; _at = []; _normal = []; _out = []; _edgeLine = [];
+        _kept.Clear(); _run.Clear();
     }
 
     // A layered window keeps its last picture while hidden and shows it for a frame when shown again: emptied first, then hidden.
@@ -643,10 +654,13 @@ internal sealed partial class IslandNotice : Window
         double glow = lit && !line ? IslandLiquid.GlowAt(_t) : 0;
         double breath = lit && line && _effect != NoticeEffect.Brighten ? IslandLiquid.BreathAt(_t) : 0;
         _glowWide.Shown = _glowCore.Shown = glow;
+        bool edgeLiquid = _liquid is { Liquid: true };
+        // Disable offscreen BitmapCache on _edge during liquid motion so it is not re-rasterized to a GPU texture every frame.
+        _edge.SetCacheAllowed(!edgeLiquid);
         _edge.Shown = glow > 0 ? glow * EdgeLight().Strength : 0;
         // The light along the edge follows the liquid while it shows. What a frame draws is drawn at once (Layer.DrawNow), not
         // left to the next layout pass.
-        if (glow > 0 && _liquid is { Liquid: true }) _edge.DrawNow();
+        if (glow > 0 && edgeLiquid) _edge.DrawNow();
         _shade.Shown = (line ? breath * LineShadeMost : glow * ShadeMost) * new ThemeColor(255, _light.R, _light.G, _light.B).Luminance;
         _bloomWide.Shown = breath * .55; _bloomMiddle.Shown = breath * .6; _bloomSmall.Shown = breath * .8;
         if (line) PaintLine();
@@ -1468,6 +1482,18 @@ internal sealed partial class IslandNotice : Window
         // What stands in the window's tree for this layer.
         public UIElement Element => (UIElement?)_keeper ?? this;
         private bool _pendingDrawing;
+        private bool _allowCache = true;
+        public void SetCacheAllowed(bool allowed)
+        {
+            _allowCache = allowed;
+            if (_keeper is null) return;
+            if (!allowed && _keeper.CacheMode is not null) _keeper.CacheMode = null;
+            else if (allowed && _keeper.Opacity > 0 && _keeper.CacheMode is null && Ready?.Invoke() != false) _keeper.CacheMode = _picture;
+        }
+        public void ReleaseCache()
+        {
+            if (_keeper is { CacheMode: not null }) _keeper.CacheMode = null;
+        }
         public double Shown
         {
             set
@@ -1475,7 +1501,7 @@ internal sealed partial class IslandNotice : Window
                 var element = Element;
                 if (element.Opacity == value) return;
                 element.Opacity = value;
-                if (value > 0 && _keeper is { CacheMode: null }) _keeper.CacheMode = _picture;
+                if (value > 0 && _allowCache && _keeper is { CacheMode: null }) _keeper.CacheMode = _picture;
                 if (value > 0 && _pendingDrawing) DrawNow();
             }
         }
@@ -1489,7 +1515,7 @@ internal sealed partial class IslandNotice : Window
             double render = scale / MainWindow.SystemScale;
             if (_picture!.RenderAtScale != render) _picture.RenderAtScale = render;
             // The line's bloom and the capsule's backlight use different layers. Only a layer that shows needs a cached surface.
-            if (_keeper.Opacity > 0 && _keeper.CacheMode is null && Ready?.Invoke() == true) _keeper.CacheMode = _picture;
+            if (_keeper.Opacity > 0 && _allowCache && _keeper.CacheMode is null && Ready?.Invoke() == true) _keeper.CacheMode = _picture;
             double spread = Effect switch { BlurEffect blur => blur.Radius, DropShadowEffect shadow => shadow.BlurRadius + shadow.ShadowDepth, _ => 0 };
             double reach = Math.Ceiling((spread + 2) * scale) / scale;
             var area = new Rect(-reach, -reach, Math.Ceiling((width + reach) * scale) / scale + reach, Math.Ceiling((height + reach) * scale) / scale + reach);

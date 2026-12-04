@@ -108,12 +108,12 @@ internal sealed class QuestionForm : StackPanel
         }
         _submitFace = new Border { CornerRadius = new CornerRadius(PanelTheme.Corner(16)), Background = UI.Brush(UI.Primary), Padding = new Thickness(18, 0, 18, 0), Height = 32 };
         var label = UI.InkCentered(Loc.T("提交", "Submit"), 12.5, 32, UI.Primary, FontWeights.SemiBold);
-        label.Foreground = new SolidColorBrush(PanelTheme.ColorOf("surface"));
+        label.Foreground = UI.Brush(PanelTheme.Hex("surface"));
         _submitFace.Child = label;
         _submit = new Button
         {
             Content = _submitFace, Cursor = Cursors.Hand, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 12, 0, 4),
-            FocusVisualStyle = (Style)Application.Current.FindResource("PanelPillKeyboardFocus"), Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) }
+            FocusVisualStyle = (Style)Application.Current.FindResource("PanelPillKeyboardFocus"), Template = MainWindow.NoticeButtonTemplate
         };
         AutomationProperties.SetName(_submit, Loc.T("提交回答", "Submit the answers"));
         _submit.Click += (_, _) => Submit();

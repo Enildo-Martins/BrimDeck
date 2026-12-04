@@ -839,8 +839,13 @@ internal sealed partial class NoticeCenter : IDisposable
 
     // The watch of the call window a call's notice was read from, while that call still rings; else null.
     private CallWindowWatch? RingingWatch(Notice notice)
-        => !notice.Call || !notice.SourcePresent ? null
-            : new[] { _wechatCalls, _dingTalkCalls, _feishuCalls }.FirstOrDefault(watch => watch is not null && watch.Has(notice.InstanceKey));
+    {
+        if (!notice.Call || !notice.SourcePresent) return null;
+        if (_wechatCalls is { } w && w.Has(notice.InstanceKey)) return w;
+        if (_dingTalkCalls is { } d && d.Has(notice.InstanceKey)) return d;
+        if (_feishuCalls is { } f && f.Has(notice.InstanceKey)) return f;
+        return null;
+    }
 
     // Whether the notices page offers to answer and to decline the call here: its window still rings; and whether it also offers
     // to answer a video call with voice only.
@@ -1412,7 +1417,13 @@ internal sealed partial class NoticeCenter : IDisposable
         if (_saving) { _savePending = true; return; }
         _saving = true;
         bool codes = Settings.CodesHidden;
-        var notices = Hub.Notices.Select(n => NoticeCodes.ForHistory(n, codes).Copy()).ToList();
+        var notices = new List<Notice>(Hub.Notices.Count);
+        foreach (var n in Hub.Notices)
+        {
+            if (n.Transient) continue;
+            var sanitized = NoticeCodes.ForHistory(n, codes);
+            notices.Add(ReferenceEquals(sanitized, n) ? n.Copy() : sanitized);
+        }
         var apps = Hub.KnownApps.ToList();
         long order = history.NextOrder();
         bool written = false;
@@ -1451,9 +1462,11 @@ internal sealed partial class NoticeCenter : IDisposable
         _pipe?.Dispose(); _pipe = null;
         _flash?.Dispose(); _flash = null;
         _wechat?.Dispose(); _wechat = null;
+        _wechatCalls?.Dispose(); _wechatCalls = null;
         _dingTalkMessages?.Dispose(); _dingTalkMessages = null;
         _dingTalkCalls?.Dispose(); _dingTalkCalls = null;
         _feishu?.Dispose(); _feishu = null;
+        _feishuCalls?.Dispose(); _feishuCalls = null;
         _windows.Dispose(); _wsl.Dispose();
         _disposed = true;
         // BrimDeck exits: the senders that wait hear nothing more (their connections end with the pipe), and no timer of

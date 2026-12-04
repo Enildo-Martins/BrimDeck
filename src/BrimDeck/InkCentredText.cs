@@ -136,5 +136,6 @@ internal sealed class InkCentredText : FrameworkElement
     }
 
     // CJK radicals, symbols and punctuation, kana, the unified ideographs, compatibility ideographs and full-width forms.
+    internal static bool HasChinese(string text) => text.Any(IsChinese);
     private static bool IsChinese(char c) => c is >= '⺀' and <= '鿿' or >= '豈' and <= '﫿' or >= '＀' and <= '￯';
 }

@@ -34,6 +34,11 @@ internal sealed class DevicesView : FrameworkElement
         // The texts as last laid out, kept while their text, width and color stay the same.
         public (string Text, double Width, string Color, double Size) NameKey, DetailKey;
         public FormattedText? Name, Detail;
+        // Cached formatted detail string so animation frames do not rebuild pace status & lists.
+        public DeviceBattery? DetailDevice;
+        public MemoryLevel DetailLevel;
+        public long DetailMinute;
+        public string? DetailText;
         // Whether either text was cut to its width: the tooltip shows the whole of the one cut, and only then.
         public bool NameCut, DetailCut;
         public string FullName = "", FullDetail = "";
@@ -146,8 +151,16 @@ internal sealed class DevicesView : FrameworkElement
         InvalidateVisual();
     }
 
-    private bool Moving(double now) => _empty.Moving(now) || _looking.Moving(now)
-        || _cards.Any(card => card.Presence.Moving(now) || card.X.Moving(now) || card.Y.Moving(now) || card.Fill.Moving(now) || card.Faded.Moving(now));
+    private bool Moving(double now)
+    {
+        if (_empty.Moving(now) || _looking.Moving(now)) return true;
+        for (int i = 0; i < _cards.Count; i++)
+        {
+            var card = _cards[i];
+            if (card.Presence.Moving(now) || card.X.Moving(now) || card.Y.Moving(now) || card.Fill.Moving(now) || card.Faded.Moving(now)) return true;
+        }
+        return false;
+    }
 
     private bool Step(double now)
     {
@@ -207,13 +220,7 @@ internal sealed class DevicesView : FrameworkElement
         double scroll = list ? _scroll : 0, max = MaxScroll;
         // A list that runs on fades out at the bottom, until it is scrolled to its end.
         bool fade = list && scroll < max - .5;
-        if (fade)
-        {
-            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
-            mask.GradientStops.Add(new GradientStop(Colors.Black, 0)); mask.GradientStops.Add(new GradientStop(Colors.Black, Math.Max(0, 1 - 28 / Math.Max(1, h))));
-            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
-            drawing.PushOpacityMask(mask);
-        }
+        if (fade) drawing.PushOpacityMask(FadeMask(h));
         foreach (var card in _cards)
         {
             double presence = Math.Clamp(card.Presence.At(now), 0, 1);
@@ -243,6 +250,21 @@ internal sealed class DevicesView : FrameworkElement
             double content = _layout.ListHeight(ShownCount, LinesWidth(w)), length = Math.Max(16, h * h / content), top = (h - length) * scroll / max;
             drawing.DrawRoundedRectangle(UI.Brush(Look.Hex("scrollThumb")), null, new Rect(w - 3, top, 3, length), 1.5, 1.5);
         }
+    }
+
+    private double _fadeMaskHeight;
+    private LinearGradientBrush? _fadeMask;
+    private LinearGradientBrush FadeMask(double h)
+    {
+        double key = Math.Max(1, Math.Round(h));
+        if (_fadeMask is not null && _fadeMaskHeight == key) return _fadeMask;
+        var mask = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        mask.GradientStops.Add(new GradientStop(Colors.Black, 0));
+        mask.GradientStops.Add(new GradientStop(Colors.Black, Math.Max(0, 1 - 28 / key)));
+        mask.GradientStops.Add(new GradientStop(Colors.Transparent, 1));
+        mask.Freeze();
+        _fadeMaskHeight = key;
+        return _fadeMask = mask;
     }
 
     // The empty page: a ring with no charge around a faint device, the words under it.
@@ -310,7 +332,7 @@ internal sealed class DevicesView : FrameworkElement
         double top = r.Y + t.Ring + t.Gap;
         Figure(drawing, device, accent, cx, top, t.Figure, t.FigureLine, t.Unit, ppd, centered: true);
         top += t.FigureLine + DeviceTileStep.NameGap;
-        var (name, detail) = Texts(card, device.Name, t.DetailLine > 0 ? Detail(device, _inks.Level(device)) : null,
+        var (name, detail) = Texts(card, device.Name, t.DetailLine > 0 ? Detail(card, _inks.Level(device)) : null,
             r.Width - 8, t.Name, t.Detail, Look.Primary, _inks.Detail(device), ppd);
         drawing.DrawText(name, new Point(Math.Round(cx - name.WidthIncludingTrailingWhitespace / 2), Math.Round(top + (t.NameLine - name.Height) / 2)));
         if (detail is not null)
@@ -331,7 +353,8 @@ internal sealed class DevicesView : FrameworkElement
         if (cut) drawing.Pop();
         if (device.Charging) Badge(drawing, center, (s.Ring - s.Stroke) / 2, badge, ring, look: Look);
         double x = r.X + s.Ring + s.Gap, width = Math.Max(10, r.Right - x);
-        string what = string.Join(" · ", new[] { Devices.KindName(device.Kind), Detail(device, _inks.Level(device)) }.Distinct());
+        string kindName = Devices.KindName(device.Kind), detailText = Detail(card, _inks.Level(device));
+        string what = string.Equals(kindName, detailText, StringComparison.Ordinal) ? kindName : kindName + " · " + detailText;
         var (name, detail) = Texts(card, device.Name, what, width, s.Name, s.Detail, Look.Primary, _inks.Detail(device), ppd);
         double block = s.FigureLine + 2 + s.NameLine + s.DetailLine, top = Math.Round(center.Y - block / 2);
         Figure(drawing, device, accent, x, top, s.Figure, s.FigureLine, s.Unit, ppd, centered: false);
@@ -361,7 +384,7 @@ internal sealed class DevicesView : FrameworkElement
         if (device.Lowest is not null) MonitorDraw.Baseline(drawing, unit, unitX, baseline);
         MonitorDraw.Baseline(drawing, number, unitX - (device.Lowest is null ? 0 : 1) - number.WidthIncludingTrailingWhitespace, baseline);
         double textX = r.X + 18 + 10, textWidth = Math.Max(10, ringX - 10 - textX);
-        var (name, detail) = Texts(card, device.Name, Detail(device, _inks.Level(device)), textWidth, 12, 10.5, Look.Primary, _inks.Detail(device), ppd);
+        var (name, detail) = Texts(card, device.Name, Detail(card, _inks.Level(device)), textWidth, 12, 10.5, Look.Primary, _inks.Detail(device), ppd);
         double block = 15 + 13, top = Math.Round(middle - block / 2);
         drawing.DrawText(name, new Point(textX, Math.Round(top + (15 - name.Height) / 2)));
         drawing.DrawText(detail!, new Point(textX, Math.Round(top + 15 + (13 - detail!.Height) / 2)));
@@ -404,6 +427,17 @@ internal sealed class DevicesView : FrameworkElement
 
     // The line under the name: the earbuds' parts, then charging, low or getting low, a level in steps or from the voltage, or
     // that the device reports no battery; otherwise where the reading comes from.
+    private string Detail(Card card, MemoryLevel level)
+    {
+        long minute = _pace is not null ? DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60 : 0;
+        if (ReferenceEquals(card.DetailDevice, card.Device) && card.DetailLevel == level && card.DetailMinute == minute && card.DetailText is not null)
+            return card.DetailText;
+        card.DetailDevice = card.Device;
+        card.DetailLevel = level;
+        card.DetailMinute = minute;
+        return card.DetailText = Detail(card.Device, level);
+    }
+
     private string Detail(DeviceBattery device, MemoryLevel level)
     {
         var parts = new List<string>();
@@ -437,35 +471,60 @@ internal sealed class DevicesView : FrameworkElement
         if (share is { } s && s > .002) Arc(drawing, center, radius, stroke, 0, s, color);
     }
 
-    // An arc of the circle from start to start + length (turns, from the top, clockwise).
+    internal static void ClearStaticCaches()
+    {
+        RingArcs.Clear();
+        BadgeCuts.Clear();
+        DeviceInks.ClearStaticCaches();
+    }
+
+    // An arc of the circle from start to start + length (turns, from the top, clockwise), origin-centered and cached by quantized angle.
+    private static readonly Dictionary<(double Radius, int StartStep, int LengthStep), Geometry> RingArcs = [];
     private static void Arc(DrawingContext drawing, Point center, double radius, double stroke, double start, double length, string color)
     {
         var pen = DeviceGlyphs.Stroke(color, stroke);
         if (length >= .999) { drawing.DrawEllipse(null, pen, center, radius, radius); return; }
-        Point at(double turn) => new(center.X + radius * Math.Sin(turn * 2 * Math.PI), center.Y - radius * Math.Cos(turn * 2 * Math.PI));
-        var geometry = new StreamGeometry();
-        using (var context = geometry.Open())
+        int startStep = (int)Math.Round(start * 360), lengthStep = Math.Clamp((int)Math.Round(length * 360), 1, 359);
+        var key = (radius, startStep, lengthStep);
+        if (!RingArcs.TryGetValue(key, out var geometry))
         {
-            context.BeginFigure(at(start), false, false);
-            context.ArcTo(at(start + length), new Size(radius, radius), 0, length > .5, SweepDirection.Clockwise, true, false);
+            double s = startStep / 360.0, l = lengthStep / 360.0;
+            Point at(double turn) => new(radius * Math.Sin(turn * 2 * Math.PI), -radius * Math.Cos(turn * 2 * Math.PI));
+            var built = new StreamGeometry();
+            using (var context = built.Open())
+            {
+                context.BeginFigure(at(s), false, false);
+                context.ArcTo(at(s + l), new Size(radius, radius), 0, l > .5, SweepDirection.Clockwise, true, false);
+            }
+            built.Freeze();
+            if (RingArcs.Count > 512) RingArcs.Clear();
+            RingArcs[key] = geometry = built;
         }
-        geometry.Freeze();
+        drawing.PushTransform(MonitorDraw.Offset(center.X, center.Y));
         drawing.DrawGeometry(null, pen, geometry);
+        drawing.Pop();
     }
 
     private static Point BadgeAt(Point center, double radius) => new(center.X + radius * .7071, center.Y + radius * .7071);
     private static double BadgeCut(double size) => Math.Max(1.5, size * .18);
 
+    private static readonly Dictionary<(double X, double Y, double Radius, double Size), Geometry> BadgeCuts = [];
     // Drawn before the ring and the icon of a device that charges: over a see-through surface, keeps them out of the badge and its
     // outline, as the outline in the page's color covers them over an opaque one. Returns whether a clip was pushed (Pop it after).
     internal static bool PushBadgeCut(DrawingContext drawing, bool charging, Point center, double radius, double size, PanelLook look)
     {
         if (!charging || !look.Translucent) return false;
-        var at = BadgeAt(center, radius);
-        double r = size / 2 + BadgeCut(size), reach = 2 * radius + r + 4;
-        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(center.X - reach, center.Y - reach, 2 * reach, 2 * reach)),
-            new EllipseGeometry(at, r, r));
-        clip.Freeze();
+        var key = (Math.Round(center.X, 1), Math.Round(center.Y, 1), radius, size);
+        if (!BadgeCuts.TryGetValue(key, out var clip))
+        {
+            var at = BadgeAt(center, radius);
+            double r = size / 2 + BadgeCut(size), reach = 2 * radius + r + 4;
+            var built = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(center.X - reach, center.Y - reach, 2 * reach, 2 * reach)),
+                new EllipseGeometry(at, r, r));
+            built.Freeze();
+            if (BadgeCuts.Count > 64) BadgeCuts.Clear();
+            BadgeCuts[key] = clip = built;
+        }
         drawing.PushClip(clip);
         return true;
     }
@@ -495,9 +554,20 @@ internal sealed class DeviceInks(MonitorColors colors, IReadOnlyList<DeviceChoic
 {
     // The look of the panel the devices are drawn on.
     private readonly PanelLook Look = look ?? PanelTheme.Main;
+    private string? _key;
+    private bool _keyHighContrast;
     // What the colors were made from, so a page built with them is built again when they change.
-    public string Key => string.Join("|", warning, low, colors.Warning, colors.Critical, Look.Generation, SystemParameters.HighContrast,
-        string.Join(",", choices.Select(choice => $"{choice.Key}:{choice.Color}:{choice.ChargeColor}:{choice.WarningColor}:{choice.CriticalColor}")));
+    public string Key
+    {
+        get
+        {
+            bool hc = SystemParameters.HighContrast;
+            if (_key is not null && _keyHighContrast == hc) return _key;
+            _keyHighContrast = hc;
+            return _key = string.Join("|", warning, low, colors.Warning, colors.Critical, Look.Generation, hc,
+                string.Join(",", choices.Select(choice => $"{choice.Key}:{choice.Color}:{choice.ChargeColor}:{choice.WarningColor}:{choice.CriticalColor}")));
+        }
+    }
     public MemoryLevel Level(DeviceBattery device) => Devices.Level(device.Lowest, device.Charging, warning, low);
 
     public string Ring(DeviceBattery device)
@@ -526,6 +596,7 @@ internal sealed class DeviceInks(MonitorColors colors, IReadOnlyList<DeviceChoic
     private string? Graphic(string? color) => color is null ? null : Look.Readable(color);
     // By theme (a color readable on a light theme is not on a dark one).
     private static readonly Dictionary<(int Theme, string Color), string> TextColors = [];
+    internal static void ClearStaticCaches() => TextColors.Clear();
     public string Text(string color)
     {
         var key = (Look.Generation, color);
@@ -554,6 +625,12 @@ internal static class DeviceGlyphs
     };
     private static readonly Geometry BoltShape = Frozen("M360-360H217q-18 0-26.5-16t2.5-31l338-488q8-11 20-15t24 1q12 5 19 16t5 24l-39 309h176q19 0 27 17t-4 32L388-66q-8 10-20.5 13T344-55q-11-5-17.5-16T322-95l38-265Z");
     private static Geometry Frozen(string data) { var geometry = Geometry.Parse(data); geometry.Freeze(); return geometry; }
+
+    internal static void ClearStaticCaches()
+    {
+        Pens.Clear();
+        Places.Clear();
+    }
 
     // Round-capped pens by color and thickness, made once: a page redraws on every frame of a move.
     private static readonly Dictionary<(string Color, double Thickness), Pen> Pens = [];

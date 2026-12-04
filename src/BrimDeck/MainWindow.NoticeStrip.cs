@@ -24,15 +24,16 @@ public partial class MainWindow
     private FrameworkElement? _compactNotices;
     // What the count was last built from (NoticeStripKey): a change of it builds the collapsed row again.
     private string _noticeStripShown = "";
-    // The icons the collapsed row shows (the notices' and the coding agents'), to build it again when one of them arrives.
+    // The icons the collapsed row currently shows (cleared on each strip render), to rebuild when one arrives.
     private readonly HashSet<string> _noticeStripIcons = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _agentStripIcons = new(StringComparer.Ordinal);
 
     // The unread notices' number and the newest of each application, newest first.
-    private (int Count, List<Notice> Apps) NoticeStripContent()
+    private (int Count, List<Notice> Apps) NoticeStripContent(int? knownCount = null)
     {
         if (_app.Notices is not { } center || !Settings.ShowsNotices(EffectiveStyle)) return (0, []);
         var hub = center.Hub;
-        int count = UnreadCount(hub);
+        int count = knownCount ?? UnreadCount(hub);
         if (count == 0) return (0, []);
         var apps = Settings.NoticeStripIcons
             // An unread call comes first, in front of the applications.
@@ -47,22 +48,25 @@ public partial class MainWindow
 
     // A notice arrived, was seen or went: the collapsed row is built again when the count would show otherwise. While the panel is
     // open nothing is built; closing it builds the row (RefreshCompactCounts).
-    private void NoticeStripChanged()
+    private void NoticeStripChanged(int? knownCount = null)
     {
         if (_expanded || _islandCovered || !Settings.ShowsNotices(EffectiveStyle)) return;
-        var (count, apps) = NoticeStripContent();
+        var (count, apps) = NoticeStripContent(knownCount);
         if (NoticeStripKey(count, apps) != _noticeStripShown) RenderCompact();
     }
 
     // An icon arrived; the row shows it in place of the application's letter.
     private void NoticeStripIconLoaded(string iconRef)
     {
-        if (!_expanded && (_compactNotices is not null || _compactAgents is not null) && _noticeStripIcons.Contains(iconRef)) RenderCompact();
+        if (!_expanded && (_compactNotices is not null && _noticeStripIcons.Contains(iconRef)
+            || _compactAgents is not null && _agentStripIcons.Contains(iconRef)))
+            RenderCompact();
     }
 
     // single: only the newest application's icon (CompactAttention's last step for a short surface).
     private FrameworkElement? NoticeStrip(double scale, bool single = false)
     {
+        _noticeStripIcons.Clear();
         var (count, apps) = NoticeStripContent();
         _noticeStripShown = NoticeStripKey(count, apps); _compactNotices = null;
         if (count == 0) return null;

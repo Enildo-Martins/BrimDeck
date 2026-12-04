@@ -39,6 +39,9 @@ public partial class MainWindow : Window
     private const double HoverFrameTrack = 16;
     private double TrackFar => _app.MemoryPlan.PointerFarMilliseconds;
     private readonly WindowsHost _host;
+    private IntPtr _hwnd;
+    // Cached native handle populated once on SourceInitialized (falls back before handle creation).
+    internal IntPtr Handle => _hwnd != IntPtr.Zero ? _hwnd : (_hwnd = new WindowInteropHelper(this).Handle);
     // Null for the main panel. The panels of other monitors take their usage data from it instead of reading their own.
     private readonly MainWindow? _lead;
     private bool _retiring;
@@ -126,7 +129,7 @@ public partial class MainWindow : Window
     public MainWindow(App app, MainWindow? lead = null)
     {
         _app = app; _lead = lead;
-        _host = new WindowsHost(() => MonitorHandle, () => new WindowInteropHelper(this).Handle, IslandStrip,
+        _host = new WindowsHost(() => MonitorHandle, () => Handle, IslandStrip,
             () => Settings.ForceTopmost, () => Settings.BackgroundWindows, () => KeepsAbove, OccupiedArea,
             () => Settings.WindowCapture && _expanded && !_preview && InsideOpenPanel(WindowsHost.Cursor()));
         UpdateCollapsedGeometry();
@@ -155,7 +158,7 @@ public partial class MainWindow : Window
         // other apps' topmost windows when the panel is to stay above them (DeckSettings.ForceTopmost).
         _taskbarMirror = new TaskbarMirror(IslandStrip, IslandReach,
             () => IsVisible && KeepsAbove && !IsSuppressed && !_hiding && _moveOverlay is null && HoverZone.Opacity > 0,
-            _host.CheckOrder, () => new WindowInteropHelper(this).Handle, _host.TopmostCover, MirrorHit, MirrorPointer);
+            _host.CheckOrder, () => Handle, _host.TopmostCover, MirrorHit, MirrorPointer);
         _host.CanMirror = () => _taskbarMirror.Available;
         _host.OrderChecked += _taskbarMirror.Check;
         _host.ForegroundSwitched += _taskbarMirror.Follow;
@@ -207,9 +210,7 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => ReleaseKeyboard(giveBack: false);
         Closed += (_, _) => WatchOutsidePress(false);
         // Esc also leaves move mode (MainWindow.Move.cs).
-        SourceInitialized += (_, _) => { WindowsHost.ConfigureOverlay(this, Settings.WindowCapture); _escapeDismissal = new EscapeDismissal(this, () => { PlannerTrace.Note("Esc"); if (_moveArmed) CancelMove(); else if (!ShelfEscape() && !AgendaEscape() && !NoticeSearchEscape()) SetExpanded(false, keyboard: true); }); };
-        // The user went to another window while a hotkey had given the panel the keyboard (MainWindow.Hotkeys.cs).
-        Deactivated += (_, _) => ReleaseKeyboard(giveBack: false);
+        SourceInitialized += (_, _) => { _hwnd = new WindowInteropHelper(this).Handle; WindowsHost.ConfigureOverlay(this, Settings.WindowCapture); _escapeDismissal = new EscapeDismissal(this, () => { PlannerTrace.Note("Esc"); if (_moveArmed) CancelMove(); else if (!ShelfEscape() && !AgendaEscape() && !NoticeSearchEscape()) SetExpanded(false, keyboard: true); }); };
         Loaded += async (_, _) =>
         {
             // Each step on its own (App.Step): an error in one used to end the handler there, and a panel that never came to
@@ -247,7 +248,7 @@ public partial class MainWindow : Window
         // WM_DISPLAYCHANGE reaches the window after Windows has moved it into the new layout; SystemEvents reports the change
         // before that, when the window still has its old position. A taskbar change (auto-hide, size) alters the work area
         // without a display change.
-        SourceInitialized += (_, _) => HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook((IntPtr _, int message, IntPtr wParam, IntPtr _, ref bool handled) =>
+        SourceInitialized += (_, _) => HwndSource.FromHwnd(Handle)?.AddHook((IntPtr _, int message, IntPtr wParam, IntPtr _, ref bool handled) =>
         {
             const int DisplayChange = 0x007E, SettingChange = 0x001A, SetWorkArea = 0x002F, Wheel = 0x020A, SideWheel = 0x020E;
             if (message == DisplayChange || message == SettingChange && wParam == SetWorkArea) _app.DisplaysChanged();
@@ -288,9 +289,8 @@ public partial class MainWindow : Window
     // The island with room for its resize grips beside it (they reach up to about 22 DIP past its ends) while the pointer is near
     // it or a resize runs, in screen physical pixels: what the taskbar mirror shows. Away from the pointer the island alone, so
     // the mirror leaves the taskbar around it to the taskbar.
-    private Rect? IslandReach()
+    private Rect? IslandReach(Rect strip)
     {
-        if (IslandStrip() is not { } strip) return null;
         double room = 24 * (_pixelsPerDip > 0 ? _pixelsPerDip : 1);
         // Only on a grip, while resizing or in move mode: a lens lets the mouse through its clear parts only to this app's own
         // windows, so a wider lens would keep clicks around the island from the window it covers (TaskbarMirror).
@@ -303,7 +303,7 @@ public partial class MainWindow : Window
     // is clear around it) or one of its pop-ups.
     private UIElement? MirrorRoot(IntPtr window)
     {
-        if (window == new WindowInteropHelper(this).Handle) return PresentationSource.FromVisual(Stage) is null ? null : Stage;
+        if (window == Handle) return PresentationSource.FromVisual(Stage) is null ? null : Stage;
         return HwndSource.FromHwnd(window)?.RootVisual as UIElement;
     }
     // Whether that window draws at a place on screen, in physical pixels; where it does not, the mouse passes the mirror.
@@ -328,7 +328,7 @@ public partial class MainWindow : Window
         if (target is null) return false;
         int time = Environment.TickCount;
         // The wheel over a lens never reaches the panel's window (its hook), so it is passed on from here as it would be there.
-        bool own = window == new WindowInteropHelper(this).Handle;
+        bool own = window == Handle;
         if (message is 0x020E) return own && HorizontalWheel(delta); // WM_MOUSEHWHEEL
         if (message is 0x020A) // WM_MOUSEWHEEL
         {
@@ -391,13 +391,24 @@ public partial class MainWindow : Window
     }
     // A notice can cover this panel while its Window remains visible.
     private bool SurfaceOnScreen => HoverZone.IsVisible && !DisplayPower.Off && !IsSuppressed;
-    // Hidden or held open by a preview, the surface cannot be hovered, so the checks stop instead of returning early 25 times a
-    // second. A collapsed preview keeps them running: hovering the island ends the preview (see TrackPointer).
+    // Hidden, display off, pass-through without drag relay, or held open by a preview: the surface cannot be hovered,
+    // so pointer polling stops instead of waking up on every monitor.
     private void UpdatePointerTracking()
     {
-        bool run = _trackPointer && !IsSuppressed && !(_preview && _previewExpanded);
+        bool passIdle = ClickThrough && !_expanded && _app.DropHelper is null && !_moveArmed;
+        bool run = _trackPointer && !IsSuppressed && !DisplayPower.Off && !passIdle && !(_preview && _previewExpanded);
         if (run && !_pointerTrack.IsEnabled) { _pointerTrack.Interval = TimeSpan.FromMilliseconds(TrackNear); _pointerTrack.Start(); }
-        else if (!run && _pointerTrack.IsEnabled) _pointerTrack.Stop();
+        else if (!run && _pointerTrack.IsEnabled) { _pointerTrack.Stop(); HideHoverFrame(); }
+    }
+    // Called from App when session display power state toggles: pause/resume pointer polling and background usage sync.
+    internal void OnDisplayPowerChanged()
+    {
+        UpdatePointerTracking();
+        if (_lead is null)
+        {
+            if (DisplayPower.Off) _refresh.Stop();
+            else ApplySyncSchedule();
+        }
     }
     private void UpdateClock()
     {
@@ -519,16 +530,23 @@ public partial class MainWindow : Window
         if (!IsVisible || _hiding) return;
         _hiding = true;
         SetImmediate(HoverZone, OpacityProperty, 0d);
+        WaitBlankFrames(() => _hiding, () => { _hiding = false; Hide(); });
+    }
+    // Waits three CompositionTarget.Rendering ticks so a cleared layered frame reaches DWM before hiding or moving.
+    private void WaitBlankFrames(Func<bool> active, Action done, Action? aborted = null)
+    {
         int frames = 0;
         void Rendered(object? sender, EventArgs e)
         {
-            // Shown again meanwhile (ApplySettings clears _hiding), or closed.
-            if (!_hiding || PresentationSource.FromVisual(this) is null) { CompositionTarget.Rendering -= Rendered; return; }
-            // Rendering comes before each frame: by the third, the empty frame has been drawn.
+            if (!active() || PresentationSource.FromVisual(this) is null)
+            {
+                CompositionTarget.Rendering -= Rendered;
+                aborted?.Invoke();
+                return;
+            }
             if (++frames < 3) return;
             CompositionTarget.Rendering -= Rendered;
-            _hiding = false;
-            Hide();
+            done();
         }
         CompositionTarget.Rendering += Rendered;
     }
@@ -761,6 +779,7 @@ public partial class MainWindow : Window
             else Island.ClearValue(TextOptions.TextRenderingModeProperty);
         }
         IslandShadow.Visibility = clear ? Visibility.Hidden : Visibility.Visible;
+        UpdateShadowCacheForSurface();
     }
     // The toolbar's fixed buttons are declared in XAML; their names follow the interface language.
     private void ApplyLanguage()
@@ -821,6 +840,7 @@ public partial class MainWindow : Window
     {
         UpdateWeatherDemand();
         _inRenderCompact = true;
+        InvalidateHoverParts();
         try
         {
             var fade = RowFadeStart();
@@ -894,6 +914,7 @@ public partial class MainWindow : Window
         WatchOutsidePress(false);
         ResetShelf();
         AgendaPanelClosed();
+        ScheduleAgendaRelease();
         NoticesPanelClosed();
         HotkeyPanelCollapsed();
         ReplayCompactTitle();
@@ -953,7 +974,7 @@ public partial class MainWindow : Window
         if (wasExpanded && !expanded) PanelClosed();
         if (!LayoutExpansion(expanded, wasExpanded, instant, keyboard)) return;
         // The panel is rebuilt when data or settings change, never here: a rebuild on the first frame reads as a stall.
-        if (expanded) { RefreshStatus(); UpdateMusicPosition(); }
+        if (expanded) { RefreshStatus(); UpdateMusicPosition(); if (!wasExpanded && CurrentPage == DeckPage.Usage) OnUsagePageExpanded(); }
         else RenderSyncButton();
         ApplySecondClock();
         UpdateMusicTimer();
@@ -1029,7 +1050,6 @@ public partial class MainWindow : Window
             try { ShowNoticesOnOpening(); }
             finally { _noticesRenderQueued = queued; }
         }
-        if (expanded && !wasExpanded && !_preview) AgendaPanelOpening();
         // motion-review C1, C4: closing takes three quarters of the set time; a move the keyboard asked for takes 0.6 of it. The
         // open panel changing size in place (a page switch) keeps its own length whatever the setting (PanelMotion.Reshape).
         bool turning = wasExpanded != expanded;

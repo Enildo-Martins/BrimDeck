@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace BrimDeck.Native;
 
@@ -48,7 +49,7 @@ internal sealed class HidInfo
     public bool Bluetooth => Hid.IsBluetooth(Path);
 }
 
-internal static class Hid
+internal static partial class Hid
 {
     // Every present HID collection's path. The paths carry the vendor and product (Ids) and the link (IsBluetooth), so callers
     // filter on them before opening anything.
@@ -58,6 +59,8 @@ internal static class Hid
         HidD_GetHidGuid(out var guid);
         IntPtr set = SetupDiGetClassDevs(ref guid, IntPtr.Zero, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
         if (set == Invalid) return paths;
+        IntPtr buffer = IntPtr.Zero;
+        int capacity = 0;
         try
         {
             for (int i = 0; ; i++)
@@ -66,24 +69,33 @@ internal static class Hid
                 if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref guid, i, ref data)) break;
                 SetupDiGetDeviceInterfaceDetail(set, ref data, IntPtr.Zero, 0, out int need, IntPtr.Zero);
                 if (need <= 0) continue;
-                IntPtr buffer = Marshal.AllocHGlobal(need + 4);
-                try
+                int required = need + 4;
+                if (required > capacity)
                 {
-                    // SP_DEVICE_INTERFACE_DETAIL_DATA_W.cbSize is 8 in a 64-bit process.
-                    Marshal.WriteInt32(buffer, IntPtr.Size == 8 ? 8 : 6);
-                    if (SetupDiGetDeviceInterfaceDetail(set, ref data, buffer, need, out need, IntPtr.Zero)) paths.Add(Marshal.PtrToStringUni(buffer + 4) ?? "");
+                    if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+                    buffer = Marshal.AllocHGlobal(required);
+                    capacity = required;
                 }
-                finally { Marshal.FreeHGlobal(buffer); }
+                // SP_DEVICE_INTERFACE_DETAIL_DATA_W.cbSize is 8 in a 64-bit process.
+                Marshal.WriteInt32(buffer, IntPtr.Size == 8 ? 8 : 6);
+                if (SetupDiGetDeviceInterfaceDetail(set, ref data, buffer, need, out need, IntPtr.Zero)) paths.Add(Marshal.PtrToStringUni(buffer + 4) ?? "");
             }
         }
-        finally { SetupDiDestroyDeviceInfoList(set); }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+            SetupDiDestroyDeviceInfoList(set);
+        }
         return paths;
     }
 
     // The vendor and product a path names, without opening it; (0, 0) when it names none.
+    [GeneratedRegex(@"vid[_&][0-9a-f]*?([0-9a-f]{4})[_&]pid[_&]([0-9a-f]{4})", RegexOptions.IgnoreCase)]
+    private static partial Regex VidPidRegex();
+
     public static (int Vendor, int Product) Ids(string path)
     {
-        var match = System.Text.RegularExpressions.Regex.Match(path, @"vid[_&][0-9a-f]*?([0-9a-f]{4})[_&]pid[_&]([0-9a-f]{4})", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        var match = VidPidRegex().Match(path);
         return match.Success ? (Convert.ToInt32(match.Groups[1].Value, 16), Convert.ToInt32(match.Groups[2].Value, 16)) : (0, 0);
     }
 
@@ -275,14 +287,21 @@ internal static class Hid
         }
     }
 
-    // Waits on several collections at once; returns the one that delivered a report first, or null on timeout.
+    // Waits on several collections at once; returns the one that delivered a report first, or null on timeout or wakeEvent.
     public static HidDevice? ReadAny(IList<HidDevice> devices, int timeoutMs, out byte[]? data)
+        => ReadAny(devices, IntPtr.Zero, timeoutMs, out data);
+
+    public static HidDevice? ReadAny(IList<HidDevice> devices, IntPtr wakeEvent, int timeoutMs, out byte[]? data)
     {
         data = null;
-        var events = new IntPtr[devices.Count];
-        for (int i = 0; i < devices.Count; i++) { devices[i].ArmRead(); events[i] = devices[i].ReadEvent; }
-        uint result = WaitForMultipleObjects((uint)events.Length, events, false, (uint)Math.Max(0, timeoutMs));
-        if (result >= events.Length) return null;
+        int deviceCount = devices.Count;
+        bool hasWake = wakeEvent != IntPtr.Zero;
+        var events = new IntPtr[deviceCount + (hasWake ? 1 : 0)];
+        for (int i = 0; i < deviceCount; i++) { devices[i].ArmRead(); events[i] = devices[i].ReadEvent; }
+        if (hasWake) events[deviceCount] = wakeEvent;
+        uint waitMs = timeoutMs < 0 ? uint.MaxValue : (uint)timeoutMs;
+        uint result = WaitForMultipleObjects((uint)events.Length, events, false, waitMs);
+        if (result >= (uint)deviceCount) return null;
         var device = devices[(int)result];
         data = device.CollectRead();
         return device;

@@ -22,8 +22,9 @@ public partial class MainWindow
         // moves: faded out, it would close (and hand activation back to the panel) in the middle of the page's move, and the
         // page would be built twice, once by the pop-up's closing and once here. Closed now, its closing builds the page once,
         // with the motion set above, and the call below finds it built.
-        if (_detailPopup is { } popup) { _popupAtOnce = true; try { popup.Close(); } finally { _popupAtOnce = false; } }
-        RenderUsage();
+        bool closedPopup = false;
+        if (_detailPopup is { } popup) { _popupAtOnce = true; try { popup.Close(); closedPopup = true; } finally { _popupAtOnce = false; } }
+        if (!closedPopup || _usageDirty || _usageHandover != Handover.None) RenderUsage();
     }
 
     private const double ColumnTopInset = 2, EdgeInset = 6;
@@ -161,15 +162,57 @@ public partial class MainWindow
     // page instead of building it again: a drag that stays within a size step, a return from another page, the sync button.
     // The screen's and the panel's scales are part of it, as the title rows are placed on the screen's pixels (TitlePlaces).
     private UsageBuild? _usageBuilt;
+    private bool _usageDirty;
     private PanelHeader _usageHeaderBuilt = PanelHeader.For(36, 20);
-    private sealed record UsageBuild(string Form, object Snapshots, object Settings, int ApplicationPage, string QuotaPages, int Theme, string Language, long Minute, double Dpi, double Scale);
+    private abstract record UsageBuild;
+    private sealed record ColumnsUsageBuild(string Form, object Snapshots, object Settings, int ApplicationPage, string QuotaPages, int Theme, string Language, long Minute, double Dpi, double Scale) : UsageBuild;
+    private sealed record ModelDetailsBuild(object Snapshots, object Settings, UsageDateRange Range, string Apps, bool Chart, bool TrendCost, bool TrendHourly,
+        (bool Expanded, bool Compact, bool Tiny) Tiers, double Header, int Theme, string Language, bool Refreshing, bool FirstReadEnded) : UsageBuild;
 
-    private UsageBuild? ColumnsBuild(ColumnFit? fit)
+    private UsageBuild? CurrentBuild(ColumnFit? fit)
     {
+        if (_details && Settings.UsagePage && Settings.EnabledApps.Count > 0)
+        {
+            var apps = string.Join(",", _modelApps.Order());
+            return new ModelDetailsBuild(Snapshots, Settings, ModelRange, apps, _modelChart, _trendCost, _trendHourly,
+                ModelTiers, PanelHeader.ToolbarFor(ContentCanvas.Height), Look.Generation, Loc.Language, Refreshing, _firstReadEnded);
+        }
         if (fit is null) return null;
-        return new UsageBuild(fit.Form, Snapshots, Settings, _applicationPage,
+        return new ColumnsUsageBuild(fit.Form, Snapshots, Settings, _applicationPage,
             string.Join(",", _quotaPages.OrderBy(page => page.Key).Select(page => $"{page.Key:N}:{page.Value}")), Look.Generation, Loc.Language,
             DateTime.Now.Ticks / TimeSpan.TicksPerMinute, VisualTreeHelper.GetDpi(this).DpiScaleY, _scale);
+    }
+
+    internal void OnUsagePageExpanded()
+    {
+        if (_usageDirty || UsageContent.Children.Count == 0)
+        {
+            _usageDirty = false;
+            RenderUsage();
+        }
+        else RenderSyncButton();
+    }
+
+    internal void ReleaseUsagePageState()
+    {
+        StopSyncRing();
+        _modelTiersBuilt = null;
+        _modelToolbarFits = default;
+        _backToolTip = null;
+        _usageBuilt = null;
+        _usageForm = "";
+        _modelScroll = null;
+        _usageDirty = true;
+        ModelToolbar.Children.Clear();
+        UsageContent.Children.Clear();
+        ApplicationPages.Children.Clear();
+        ApplicationPages.Visibility = Visibility.Collapsed;
+    }
+
+    internal static void ClearUsagePanelCaches()
+    {
+        SegmentFills.Clear();
+        EntryFilters.Clear();
     }
 
     public void RenderUsage() => RenderUsage(resizingColumns: false);
@@ -183,21 +226,30 @@ public partial class MainWindow
         if (IsShelfPage) { RenderShelf(lazy: true); return; }
         if (CurrentPage == DeckPage.Devices) { RenderDevices(); return; }
         if (CurrentPage == DeckPage.Agenda) { RenderAgendaPage(); return; }
+        if (!_expanded && !_preview)
+        {
+            _usageDirty = true;
+            StopSyncRing();
+            return;
+        }
+        _usageDirty = false;
         var fit = FitColumns();
-        var build = ColumnsBuild(fit);
-        if (resizingColumns && build == _usageBuilt) return;
+        var build = CurrentBuild(fit);
+        bool cacheHit = build is not null && Equals(build, _usageBuilt) && (!_details || ModelDetailsFit());
+        if (resizingColumns && cacheHit) return;
         // Only a page that was on screen hands over; one that arrives by the page switch or with the panel opening comes in whole.
         bool shown = UsageContent.IsVisible && _expanded && !_preview;
         ShowPageContent(DeckPage.Usage);
         if (!Settings.UsagePage) _details = false;
         RefreshStatus();
         if (_detailPopup is not null) { _flippedColumn = null; return; }
-        if (build is not null && build == _usageBuilt && _usageHandover == Handover.None && UsageContent.Children.Count > 0)
+        if (cacheHit && _usageHandover == Handover.None && UsageContent.Children.Count > 0)
         {
             // The page as it was built; another page may have taken the header meanwhile.
             ApplyPageHeader(_usageHeaderBuilt);
-            ClockLabel.Visibility = Visibility.Visible; ModelToolbar.Visibility = Visibility.Collapsed;
-            ApplicationPages.Visibility = ApplicationPages.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            ClockLabel.Visibility = _details ? Visibility.Collapsed : Visibility.Visible;
+            ModelToolbar.Visibility = _details ? Visibility.Visible : Visibility.Collapsed;
+            ApplicationPages.Visibility = !_details && ApplicationPages.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             return;
         }
         var motion = _usageHandover; _usageHandover = Handover.None;

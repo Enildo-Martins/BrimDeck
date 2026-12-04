@@ -32,6 +32,7 @@ internal sealed class SystemSampler : IDisposable
     private volatile bool _keepCaches;
     private volatile int _processBufferLingerMilliseconds = (int)MemoryPlan.Balanced.ReadingsLinger.TotalMilliseconds;
     private long _stoppedListingAt;
+    private bool _processCachesCleared;
     private volatile int _intervalMilliseconds = 1000;
     // The providers belong to the sampling thread, which creates them: adding the performance counters can take tens of
     // milliseconds, which the panel must not wait for. Only HoldProcesses reaches them from the UI thread. Each kind of counter has a
@@ -262,8 +263,8 @@ internal sealed class SystemSampler : IDisposable
         _disks = new DiskActivityReader(diskPdh);
         _cpu = new CpuProvider(_cpuPdh);
         _gpu = new GpuProvider(_gpuPdh);
-        _drivers = new GpuDrivers(stuck);
-        _sensors = new SensorClient();
+        using var drivers = _drivers = new GpuDrivers(stuck);
+        using var sensors = _sensors = new SensorClient();
         _zones = new ThermalZones(zonesPdh, stuck);
         using var power = _power = new PowerProvider(meterPdh, stuck);
         using var temperatures = _gpuTemperatures = new GpuTemperatures(stuck);
@@ -378,10 +379,13 @@ internal sealed class SystemSampler : IDisposable
         ForgetWindowed();
         // Sampling paused as a whole: the network's baseline goes, so the first rate after it is not an average over the pause.
         _network.Forget();
+        _gpu?.Want(false);
+        _zones?.Sample(false, 0);
+        _sensors?.Close();
         _power!.Sample(false, false, 0, [], default, false); _storage.Rest(); _bridges.Rest(); _disks?.Rest();
         _lastProcesses = Reading<ProcessList>.Unavailable(Why.Waiting);
         _processes.Forget();
-        if (!_keepCaches) { _processes.Dispose(); ProcessIcons.Clear(); }
+        if (!_keepCaches) { _processes.Dispose(); ProcessIcons.Clear(); _processCachesCleared = true; }
         _cpu!.Forget();
     }
 
@@ -461,11 +465,17 @@ internal sealed class SystemSampler : IDisposable
             _lastProcesses = Reading<ProcessList>.Unavailable(Why.Waiting);
             _processes.Forget();
             // A collapsed reading can keep the sampler running indefinitely. Release the process table
-            // after its own readings have been idle, even when the sampler as a whole never rests.
-            if (!_keepCaches && Environment.TickCount64 - Volatile.Read(ref _stoppedListingAt) >= _processBufferLingerMilliseconds) _processes.Dispose();
+            // and icon cache after its own readings have been idle, even when the sampler as a whole never rests.
+            if (!_keepCaches && !_processCachesCleared && Environment.TickCount64 - Volatile.Read(ref _stoppedListingAt) >= _processBufferLingerMilliseconds)
+            {
+                _processes.Dispose();
+                ProcessIcons.Clear();
+                _processCachesCleared = true;
+            }
         }
         else if (sampleProcesses)
         {
+            _processCachesCleared = false;
             // Named after the first list is shown (Resolve): the executables' descriptions and icons take 200 to 480 ms on the first list.
             _lastProcesses = _processes.Sample(now, _gpu.ProcessUsage, _gpu.ProcessUsageReadable, name: !listProcesses); _processesAt = now;
         }
@@ -476,8 +486,10 @@ internal sealed class SystemSampler : IDisposable
         // one package the service's power is one package's (PowerProvider.Sample), so there it is read for temperatures alone: a machine
         // that shows only the power does not start it.
         bool servicePower = _powerWanted && _packages <= 1;
-        var report = _sensors!.Read(temperatures || servicePower, now) is { Status: SensorStatus.Ok } ok ? ok : null;
+        bool needProcessorSensors = temperatures || servicePower;
+        var report = _sensors!.Read(needProcessorSensors, now) is { Status: SensorStatus.Ok } ok ? ok : null;
         var bridge = temperatures && report?.Package is null || servicePower && report?.PackageWatts is null ? _bridges.Read(now) : default;
+        if (!needProcessorSensors) _bridges.Rest();
         if (temperatures && report?.Package is { } package)
             cpu = cpu.Map(sample => sample with
             {
@@ -903,7 +915,11 @@ internal sealed class ProcessProvider : IDisposable
         return false;
     }
 
-    public void Dispose() { if (_buffer != IntPtr.Zero) { Marshal.FreeHGlobal(_buffer); _buffer = IntPtr.Zero; } }
+    public void Dispose()
+    {
+        if (_buffer != IntPtr.Zero) { Marshal.FreeHGlobal(_buffer); _buffer = IntPtr.Zero; }
+        _previous.Clear(); _time = null; _apps.Clear(); _unreadable.Clear();
+    }
 
     [DllImport("ntdll.dll")] private static extern int NtQuerySystemInformation(int informationClass, IntPtr buffer, int length, out int returnLength);
 }

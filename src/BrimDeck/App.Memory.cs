@@ -64,6 +64,16 @@ public partial class App
         _trim.Start();
     }
 
+    private bool _powerWarmed;
+
+    internal void WarmPowerIfNeeded()
+    {
+        if (Exiting || _powerWarmed || !MemoryPlan.WarmAtStart) return;
+        if (!ShownSettings.Any(s => s.MonitorPage && s.ShowsExpanded(ExpandedItem.Power))) return;
+        _powerWarmed = true;
+        PowerWarm.Start(Dispatcher);
+    }
+
     private void Trim()
     {
         _trim?.Stop();
@@ -74,6 +84,23 @@ public partial class App
         _trimmedDark = DisplayPower.Off;
         WeatherData.ReleaseCachedSnapshots();
         WeatherCache.ReleaseMemory();
+        WeatherNotices.PruneExpired();
+        PlaceFinder.Shared.ReleaseMemory();
+        if (!MemoryPlan.KeepCaches)
+        {
+            CompactText.ClearCaches();
+            UI.ClearStaticCaches();
+            MonitorDraw.ClearStaticCaches();
+            NoticeSoundPlayer.ClearCache();
+            Notices?.Icons.TrimCache(32);
+            Lyrics?.TrimCache(16);
+            Shelf?.TrimCache(32);
+            ShelfFiles.TrimCache(128, 32);
+            ModelDetails.ClearStaticCaches();
+            QuotaBar.ClearStaticCaches();
+            IslandDecor.ClearCaches();
+        }
+        foreach (var deck in Decks) deck.TrimNoticeWindowGpuCaches();
         GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
         // Aggressive also returns the memory the heap no longer uses to the system.
         GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
@@ -105,11 +132,11 @@ public partial class App
     internal void ApplyMemoryMode()
     {
         var plan = MemoryPlan;
-        foreach (var deck in Decks) deck?.ScheduleWeatherRelease();
+        foreach (var deck in Decks) { deck?.ScheduleWeatherRelease(); deck?.ScheduleAgendaRelease(); }
         Monitor?.UsePlan(plan);
         Devices?.UsePlan(plan);
         if (Media is not null) UseMediaPlan(Media, plan);
-        if (plan.WarmAtStart) { WarmMonitor(); PageWarm.Start(Dispatcher, Settings); }
+        if (plan.WarmAtStart) { WarmMonitor(); WarmPowerIfNeeded(); PageWarm.Start(Dispatcher, Settings); }
         UpdateCollectionLatency();
         RequestTrim();
     }
@@ -120,7 +147,7 @@ public partial class App
     // switched on, so the first opening of the page does not wait for them.
     private void WarmMonitor()
     {
-        if (Exiting || !DeckPages.Shown(Settings, DeckPage.Monitor)) return;
+        if (Exiting || !ShownSettings.Any(s => DeckPages.Shown(s, DeckPage.Monitor))) return;
         Monitor ??= CreateMonitor();
         Monitor.Warm();
     }
@@ -146,21 +173,31 @@ public partial class App
     {
         _release?.Stop();
         if (Exiting) return;
+        var shown = ShownSettings.ToList();
+        bool monitorWanted = shown.Any(s => s.MonitorPage || s.ShowsMonitor(s.Style));
+        bool devicesWanted = shown.Any(s => s.DevicesPage || s.ShowsDevices(s.Style));
+        bool clipboardWanted = shown.Any(s => s.ClipboardPage);
+        bool musicWanted = shown.Any(s => s.MediaWanted);
+        bool noticesWanted = shown.Any(s => s.NoticesEnabled);
         bool released = false, later = false;
         foreach (var deck in Decks) released |= deck.ReleaseHiddenPages();
-        if (Monitor is { } monitor && !Settings.MonitorPage && !Settings.ShowsMonitor(Settings.Style) && _presentingMonitor.Count + _stripMonitor.Count + _heldStrip.Count == 0 && !_pageExtras)
+        if (Monitor is { } monitor && !monitorWanted && _presentingMonitor.Count + _stripMonitor.Count + _heldStrip.Count == 0 && !_pageExtras)
         {
             // Still lingering after its last reading: once it has paused, its thread waits and ends at once.
             if (!monitor.Resting) later = true;
             else { Monitor = null; monitor.Dispose(); released = true; }
         }
-        if (Devices is { } devices && !Settings.DevicesPage && !Settings.ShowsDevices(Settings.Style) && _devicePages.Count + _deviceStrips.Count == 0 && !_deviceSettings)
+        if (Devices is { } devices && !devicesWanted && _devicePages.Count + _deviceStrips.Count == 0 && !_deviceSettings)
         {
             if (devices.Demand != DeviceDemand.None) later = true;
-            else { Devices = null; devices.Changed -= DeviceBatteriesChanged; devices.Dispose(); released = true; }
+            else { Devices = null; _deviceNotices = null; devices.Changed -= DeviceBatteriesChanged; devices.Dispose(); released = true; }
         }
         if (_restingMedia is { } media) { _restingMedia = null; media.Dispose(); released = true; }
-        if (!Settings.ClipboardPage) released |= Shelf.Rest();
+        if (!musicWanted && Media is null && _restingMedia is null) Lyrics?.Rest();
+        if (!clipboardWanted) released |= Shelf.Rest();
+        if (!noticesWanted) Notices?.Icons.Clear();
+        if (!QuotaWantedAnywhere) { Usage?.ReleaseAll(); DesktopSources.ClearTraeCache(); }
+        else Usage?.PruneDisabled(DataSettings());
         if (later) { _release!.Interval = TimeSpan.FromSeconds(15); _release.Start(); }
         // What was let go leaves the figure with the next clean-up, which is owed now in every mode.
         if (released) { _trimmedAt = null; ScheduleTrim(); }

@@ -295,11 +295,31 @@ public partial class MainWindow
         popup.Show(); popup.Activate();
     }
 
-    private static string TokenBreakdown(IEnumerable<TokenEntry> source)
+    private readonly record struct TokenTotals(long Input, long CacheWrite, long CacheRead, long Output, long Total);
+
+    private static TokenTotals SumTokens(IReadOnlyList<TokenEntry> entries)
     {
-        var entries = source.ToList();
-        return Loc.T($"输入 {entries.Sum(t => t.Input):N0}\n缓存写入 {entries.Sum(t => t.CacheWrite + t.CacheWriteHour):N0}\n缓存读取 {entries.Sum(t => t.CacheRead):N0}\n输出 {entries.Sum(t => t.Output):N0}\nToken 合计 {entries.Sum(t => t.Total):N0}",
-            $"Input {entries.Sum(t => t.Input):N0}\nCache write {entries.Sum(t => t.CacheWrite + t.CacheWriteHour):N0}\nCache read {entries.Sum(t => t.CacheRead):N0}\nOutput {entries.Sum(t => t.Output):N0}\nTotal tokens {entries.Sum(t => t.Total):N0}");
+        long input = 0, write = 0, read = 0, output = 0, total = 0;
+        for (int i = 0; i < entries.Count; i++)
+        {
+            var t = entries[i];
+            input += t.Input;
+            write += t.CacheWrite + t.CacheWriteHour;
+            read += t.CacheRead;
+            output += t.Output;
+            total += t.Total;
+        }
+        return new(input, write, read, output, total);
+    }
+
+    private static string TokenBreakdown(TokenTotals totals) =>
+        Loc.T($"输入 {totals.Input:N0}\n缓存写入 {totals.CacheWrite:N0}\n缓存读取 {totals.CacheRead:N0}\n输出 {totals.Output:N0}\nToken 合计 {totals.Total:N0}",
+            $"Input {totals.Input:N0}\nCache write {totals.CacheWrite:N0}\nCache read {totals.CacheRead:N0}\nOutput {totals.Output:N0}\nTotal tokens {totals.Total:N0}");
+
+    internal static void ClearModelDetailsStaticCaches()
+    {
+        TextWidths.Clear();
+        ClearUsagePanelCaches();
     }
 
     // Every record in a row shares one model name and application, so the first record finds the row's prices.
@@ -407,31 +427,44 @@ public partial class MainWindow
             UsageContent.Children.Add(chart);
             return;
         }
-        string[] Values(IEnumerable<TokenEntry> source)
+        string[] FormatValues(TokenTotals t, CostSummary cost) => expanded
+            ? [UI.Number(t.Input), UI.Number(t.CacheWrite), UI.Number(t.CacheRead), UI.Number(t.Output), UI.Number(t.Total), UI.Cost(cost)]
+            : [UI.Number(t.Total), UI.Cost(cost)];
+
+        void AttachLazyTip(FrameworkElement element, Func<object?> build)
         {
-            var entries = source.ToList();
-            return expanded ? [UI.Number(entries.Sum(t => t.Input)), UI.Number(entries.Sum(t => t.CacheWrite + t.CacheWriteHour)),
-                UI.Number(entries.Sum(t => t.CacheRead)), UI.Number(entries.Sum(t => t.Output)), UI.Number(entries.Sum(t => t.Total)), UI.Cost(entries, _app.Prices)]
-                : [UI.Number(entries.Sum(t => t.Total)), UI.Cost(entries, _app.Prices)];
+            element.ToolTip = "";
+            bool built = false;
+            element.ToolTipOpening += (_, e) =>
+            {
+                if (built) return;
+                built = true;
+                var content = build();
+                if (content is null) { element.ToolTip = null; e.Handled = true; }
+                else element.ToolTip = content;
+            };
         }
-        // A figure cell's tooltip gives that cell's exact value. The narrow table has no breakdown columns, so its total keeps the breakdown.
-        // Only the total's cost has a tooltip, with the price update time.
-        string?[] Tips(IEnumerable<TokenEntry> source, bool total)
-        {
-            var entries = source.ToList();
-            var cost = total ? UI.CostNote(entries, _app.Prices) : null;
-            return expanded ? [entries.Sum(t => t.Input).ToString("N0"), entries.Sum(t => t.CacheWrite + t.CacheWriteHour).ToString("N0"),
-                entries.Sum(t => t.CacheRead).ToString("N0"), entries.Sum(t => t.Output).ToString("N0"), entries.Sum(t => t.Total).ToString("N0"), cost]
-                : [TokenBreakdown(entries), cost];
-        }
-        var totals = Values(result.Entries);
+
+        // Compute token totals and cost summary once per row (single pass, shared by cell display and lazy hover tooltips).
+        var grandTotals = SumTokens(result.Entries);
+        var grandCost = _app.Prices.Summarize(result.Entries);
+        var totals = FormatValues(grandTotals, grandCost);
         // The selected applications whose totals are the previous run's (UsageLastSeen): their rows and the total are dimmed, and the
         // total's label says when they were read, until the new ones replace them.
         var restored = snapshots.Where(snapshot => snapshot.LastSeenAt is not null && snapshot.UsageAvailable && _modelApps.Contains(snapshot.Id)).ToList();
         var restoredIds = restored.Select(snapshot => snapshot.Id).ToHashSet();
         if (incomplete && result.Entries.Count == 0) totals = totals.Select(_ => "—").ToArray();
         double[] widths = expanded ? [compact ? 72 : 80, 0, ..Enumerable.Repeat(compact ? 52d : 56d, 4), compact ? 58 : 62, compact ? 64 : 78] : [84, 0, 84, 84];
-        var values = result.Rows.Select(row => Values(row.Entries)).ToArray();
+        var rowTotals = new TokenTotals[result.Rows.Count];
+        var values = new string[result.Rows.Count][];
+        for (int i = 0; i < result.Rows.Count; i++)
+        {
+            var t = SumTokens(result.Rows[i].Entries);
+            rowTotals[i] = t;
+            values[i] = FormatValues(t, _app.Prices.Summarize(result.Rows[i].Entries));
+        }
+        var snapshotByProvider = new Dictionary<ProviderId, ProviderSnapshot>(snapshots.Count);
+        foreach (var snap in snapshots) snapshotByProvider.TryAdd(snap.Id, snap);
         var headings = expanded
             ? new[] { Loc.T("输入", "Input"), Loc.T("缓存写入", "Cache write"), Loc.T("缓存读取", "Cache read"), Loc.T("输出", "Output"), Loc.T("Token 合计", "Total tokens"), Loc.T("费用 · USD", "Cost · USD") }
             : [Loc.T("Token 合计", "Total tokens"), Loc.T("费用 · USD", "Cost · USD")];
@@ -490,11 +523,23 @@ public partial class MainWindow
         for (int i = 0; i < result.Rows.Count; i++)
         {
             var record = result.Rows[i];
+            var rowTotal = rowTotals[i];
+            var sourceSnapshot = snapshotByProvider.GetValueOrDefault(record.Provider);
             var (row, cells) = Row(AppPresets.Name(record.Provider), record.Model, values[i], false, false, record.Provider);
-            var tips = Tips(record.Entries, false);
-            // The model name shows the unit prices; the app name, inside its dot cell, shows its full name only when cut off (Row).
-            cells[1].ToolTip = PriceBreakdown(record, snapshots.FirstOrDefault(s => s.Id == record.Provider));
-            for (int column = 2; column < cells.Length; column++) cells[column].ToolTip = tips[column - 2];
+            // The model name shows the unit prices lazily on hover; the app name, inside its dot cell, shows its full name only when cut off (Row).
+            AttachLazyTip(cells[1], () => PriceBreakdown(record, sourceSnapshot));
+            if (expanded)
+            {
+                AttachLazyTip(cells[2], () => rowTotal.Input.ToString("N0"));
+                AttachLazyTip(cells[3], () => rowTotal.CacheWrite.ToString("N0"));
+                AttachLazyTip(cells[4], () => rowTotal.CacheRead.ToString("N0"));
+                AttachLazyTip(cells[5], () => rowTotal.Output.ToString("N0"));
+                AttachLazyTip(cells[6], () => rowTotal.Total.ToString("N0"));
+            }
+            else
+            {
+                AttachLazyTip(cells[2], () => TokenBreakdown(rowTotal));
+            }
             // Its height is given, so the list places it without laying it out (RowsInView).
             double divider = i > 0 ? 1 : 0;
             var item = new Border { Child = row, Height = rowHeight + divider, Background = Brushes.Transparent, BorderBrush = UI.Brush(Look.Hex("rowDivider")), BorderThickness = new Thickness(0, divider, 0, 0) };
@@ -517,11 +562,34 @@ public partial class MainWindow
         string? totalTip = incomplete ? missing : null;
         if (restored.Count > 0)
             totalTip = (totalTip is null ? "" : totalTip + "\n") + string.Join("\n", restored.Select(snapshot => AppPresets.Name(snapshot.Id) + " · " + snapshot.UsageNote));
-        // Figures shown as "—" are not known yet, so their tooltips say why instead of giving a count of zero.
-        var totalTips = incomplete && result.Entries.Count == 0 ? totals.Select(_ => (string?)missing).ToArray() : Tips(result.Entries, true);
-        if (incomplete && result.Entries.Count > 0) totalTips[^1] = totalTips[^1] is { } note ? note + "\n" + missing : missing;
         totalRow.ToolTip = totalTip;
-        for (int column = 0; column < totalCells.Length; column++) totalCells[column].ToolTip = column >= 2 ? totalTips[column - 2] : totalTip;
+        totalCells[0].ToolTip = totalTip;
+        totalCells[1].ToolTip = totalTip;
+        // Figures shown as "—" are not known yet, so their tooltips say why instead of giving a count of zero.
+        if (incomplete && result.Entries.Count == 0)
+        {
+            for (int column = 2; column < totalCells.Length; column++) totalCells[column].ToolTip = missing;
+        }
+        else
+        {
+            if (expanded)
+            {
+                AttachLazyTip(totalCells[2], () => grandTotals.Input.ToString("N0"));
+                AttachLazyTip(totalCells[3], () => grandTotals.CacheWrite.ToString("N0"));
+                AttachLazyTip(totalCells[4], () => grandTotals.CacheRead.ToString("N0"));
+                AttachLazyTip(totalCells[5], () => grandTotals.Output.ToString("N0"));
+                AttachLazyTip(totalCells[6], () => grandTotals.Total.ToString("N0"));
+            }
+            else
+            {
+                AttachLazyTip(totalCells[2], () => TokenBreakdown(grandTotals));
+            }
+            AttachLazyTip(totalCells[^1], () =>
+            {
+                var note = UI.CostNote(grandCost, _app.Prices);
+                return incomplete && result.Entries.Count > 0 ? (note is not null ? note + "\n" + missing : missing) : note;
+            });
+        }
         if (restored.Count > 0) totalRow.Opacity = UsageLastSeen.Dimmed;
         var footer = new Border { Child = totalRow, BorderBrush = UI.Brush(Look.Outline), BorderThickness = new Thickness(0, 1, 0, 0) };
         Grid.SetRow(footer, 2); panel.Children.Add(footer);
@@ -576,4 +644,9 @@ public partial class MainWindow
         block.Children.Add(graph);
         return block;
     }
+}
+
+internal static class ModelDetails
+{
+    internal static void ClearStaticCaches() => MainWindow.ClearModelDetailsStaticCaches();
 }

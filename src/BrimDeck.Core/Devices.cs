@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace BrimDeck.Core;
 
 // The devices page: the battery of the wireless keyboards, mice, headphones, controllers, pens and phones connected to the PC, from
@@ -183,8 +185,10 @@ public static class DeviceLists
     // The devices read now in the list's order: those the settings remember in theirs, then the others in the roster's own,
     // each under the name the user gave it.
     public static List<DeviceBattery> Ordered(IReadOnlyList<DeviceBattery> all, IReadOnlyList<DeviceChoice> choices)
+        => OrderedAdopted(all, Adopt(all, choices) ?? choices);
+
+    private static List<DeviceBattery> OrderedAdopted(IReadOnlyList<DeviceBattery> all, IReadOnlyList<DeviceChoice> choices)
     {
-        choices = Adopt(all, choices) ?? choices;
         var place = new Dictionary<string, int>(StringComparer.Ordinal);
         for (int i = 0; i < choices.Count; i++) place.TryAdd(choices[i].Key, i);
         return [.. all.Select((device, i) => (device, rank: place.TryGetValue(device.Key, out var at) ? at : choices.Count + i)).OrderBy(entry => entry.rank)
@@ -195,14 +199,14 @@ public static class DeviceLists
     public static List<DeviceBattery> Expanded(IReadOnlyList<DeviceBattery> all, IReadOnlyList<DeviceChoice> choices)
     {
         choices = Adopt(all, choices) ?? choices;
-        return [.. Ordered(all, choices).Where(device => Find(choices, device.Key)?.Expanded ?? true)];
+        return [.. OrderedAdopted(all, choices).Where(device => Find(choices, device.Key)?.Expanded ?? true)];
     }
 
     // The devices the collapsed row shows, in the list's order.
     public static List<DeviceBattery> Collapsed(IReadOnlyList<DeviceBattery> all, IReadOnlyList<DeviceChoice> choices)
     {
         choices = Adopt(all, choices) ?? choices;
-        return [.. Ordered(all, choices).Where(device => Find(choices, device.Key)?.Collapsed ?? true)];
+        return [.. OrderedAdopted(all, choices).Where(device => Find(choices, device.Key)?.Collapsed ?? true)];
     }
 
     // The list as the user changed it: every device read now and every one remembered, in this order, with the names and kinds
@@ -210,7 +214,7 @@ public static class DeviceLists
     public static List<DeviceChoice> Remember(IReadOnlyList<DeviceBattery> all, IReadOnlyList<DeviceChoice> choices, IEnumerable<string>? order = null)
     {
         choices = Adopt(all, choices) ?? choices;
-        var listed = Ordered(all, choices).Select(device => device.Key).Concat(choices.Select(choice => choice.Key)).Distinct().ToList();
+        var listed = OrderedAdopted(all, choices).Select(device => device.Key).Concat(choices.Select(choice => choice.Key)).Distinct().ToList();
         if (order is not null) { var first = order.Where(listed.Contains).ToList(); listed = [.. first, .. listed.Except(first)]; }
         return [.. listed.Select(key =>
         {
@@ -226,7 +230,7 @@ public static class DeviceLists
     }
 }
 
-public static class Devices
+public static partial class Devices
 {
     public const int DefaultLowPercent = 15, DefaultWarningPercent = 25;
     // The low battery threshold the settings offer.
@@ -334,11 +338,20 @@ public static class Devices
         return c != 0 ? c : string.CompareOrdinal(a.Key, b.Key);
     });
 
+    [GeneratedRegex(@"VID[&_][0-9A-Fa-f]*?([0-9A-Fa-f]{4})[_&]PID[&_]([0-9A-Fa-f]{4})")]
+    private static partial Regex HardwareRegex();
+
+    [GeneratedRegex(@"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?![0-9A-Fa-f:])")]
+    private static partial Regex ColonAddressRegex();
+
+    [GeneratedRegex(@"(?<=[_&\\])([0-9A-Fa-f]{12})(?![0-9A-Fa-f])")]
+    private static partial Regex HexAddressRegex();
+
     // "045E:0B13" from an id carrying "VID&02045e_PID&0b13" (Bluetooth LE), "VID&0002054c_PID&0d58" (classic) or "VID_046D&PID_C52B" (USB).
     public static string? HardwareIn(string? id)
     {
         if (string.IsNullOrEmpty(id)) return null;
-        var match = System.Text.RegularExpressions.Regex.Match(id, @"VID[&_][0-9A-Fa-f]*?([0-9A-Fa-f]{4})[_&]PID[&_]([0-9A-Fa-f]{4})");
+        var match = HardwareRegex().Match(id);
         return match.Success ? match.Groups[1].Value.ToUpperInvariant() + ":" + match.Groups[2].Value.ToUpperInvariant() : null;
     }
     public static string Hardware(int vendor, int product) => $"{vendor & 0xFFFF:X4}:{product & 0xFFFF:X4}";
@@ -350,9 +363,9 @@ public static class Devices
         if (string.IsNullOrEmpty(id)) return null;
         // The last run of exactly twelve hex digits that stands alone (after "_", "&", "Dev_" or ":"-separated in an AEP id).
         // An endpoint id names the radio first and the device last ("Bluetooth#Bluetooth<radio>-<device>").
-        var colon = System.Text.RegularExpressions.Regex.Matches(id, @"([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})(?![0-9A-Fa-f:])");
+        var colon = ColonAddressRegex().Matches(id);
         if (colon.Count > 0) return colon[^1].Groups[1].Value.Replace(":", "", StringComparison.Ordinal).ToUpperInvariant();
-        var runs = System.Text.RegularExpressions.Regex.Matches(id, @"(?<=[_&\\])([0-9A-Fa-f]{12})(?![0-9A-Fa-f])");
+        var runs = HexAddressRegex().Matches(id);
         return runs.Count > 0 ? runs[^1].Groups[1].Value.ToUpperInvariant() : null;
     }
 

@@ -42,11 +42,28 @@ internal static class UI
     public static string FillSelected => PanelTheme.Hex("fillSelected");
     public static string Outline => PanelTheme.Hex("outline");
     // Panels are rebuilt on every refresh with hundreds of brushes; one frozen brush per color is shared instead.
+    private const int BrushCacheLimit = 512;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Brush> Brushes = new(StringComparer.OrdinalIgnoreCase);
-    public static Brush Brush(string color) => Brushes.GetOrAdd(color, static text =>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Color, SolidColorBrush> ColorBrushes = new();
+    public static Brush Brush(string color)
     {
-        var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(text)); brush.Freeze(); return brush;
-    });
+        if (Brushes.TryGetValue(color, out var known)) return known;
+        if (Brushes.Count >= BrushCacheLimit) Brushes.Clear();
+        return Brushes.GetOrAdd(color, static text =>
+        {
+            var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(text)); brush.Freeze(); return brush;
+        });
+    }
+    internal static SolidColorBrush Brush(Color color)
+    {
+        if (ColorBrushes.TryGetValue(color, out var known)) return known;
+        if (ColorBrushes.Count >= BrushCacheLimit) ColorBrushes.Clear();
+        return ColorBrushes.GetOrAdd(color, static c =>
+        {
+            var brush = new SolidColorBrush(c); brush.Freeze(); return brush;
+        });
+    }
+    internal static void ClearStaticCaches() { Brushes.Clear(); ColorBrushes.Clear(); }
     public static string ColorFor(ProviderId id) => PanelTheme.DefaultAppColor(id);
     public static TextBlock Text(string text, double size = 13, string color = "#E6E8EF", FontWeight? weight = null)
         => new() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
@@ -65,7 +82,7 @@ internal static class UI
     // A Centered line's own height, its baseline below its top, and the height of its capitals.
     public static double LineBox(double size) => PanelFont.LineSpacing * size;
     public static double Baseline(double size) => PanelFont.Baseline * size;
-    public static double CapHeight(double size) => new Typeface(PanelFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal).CapsHeight * size;
+    public static double CapHeight(double size) => Fonts.Face(UiFontRole.Panel).CapsHeight * size;
     // Standalone symbols center their visible ink, without the font's baseline whitespace.
     public static Path CenteredSymbol(string text, double size, string color, FontWeight? weight = null)
     {
@@ -140,7 +157,9 @@ internal static class UI
         {
             if (radius <= 0) break;
             if (share is { } left && double.IsNaN(left)) { radius -= thickness + gap; continue; }
-            ring.Children.Add(new Path { Data = new EllipseGeometry(center, radius, radius), Stroke = track, StrokeThickness = thickness });
+            var trackCircle = new EllipseGeometry(center, radius, radius);
+            trackCircle.Freeze();
+            ring.Children.Add(new Path { Data = trackCircle, Stroke = track, StrokeThickness = thickness });
             double fraction = Math.Clamp((share ?? 0) / 100, 0, 1);
             if (fraction > 0) ring.Children.Add(new Path { Data = ShareArc(fraction, center, radius), Stroke = fill, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
             radius -= thickness + gap;
@@ -148,14 +167,20 @@ internal static class UI
         return ring;
     }
     // A ring's colored share about center: from the top, clockwise; the whole circle from .999.
-    private static Geometry ShareArc(double fraction, Point center, double radius)
+    internal static Geometry ShareArc(double fraction, Point center, double radius)
     {
-        if (fraction >= .999) return new EllipseGeometry(center, radius, radius);
+        if (fraction >= .999)
+        {
+            var full = new EllipseGeometry(center, radius, radius);
+            full.Freeze();
+            return full;
+        }
         double angle = fraction * Math.PI * 2;
         var figure = new PathFigure { StartPoint = new Point(center.X, center.Y - radius), IsClosed = false };
         figure.Segments.Add(new ArcSegment(new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle)),
             new Size(radius, radius), 0, fraction > .5, SweepDirection.Clockwise, true));
         var geometry = new PathGeometry(); geometry.Figures.Add(figure);
+        geometry.Freeze();
         return geometry;
     }
     public static string Number(long number) => number switch

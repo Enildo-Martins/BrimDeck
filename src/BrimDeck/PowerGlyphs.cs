@@ -70,6 +70,8 @@ internal static class PowerGlyphs
 
     // Pens by color, thickness, join and dash, made once and frozen: the strip draws the battery on every reading.
     private static readonly Dictionary<(string Color, double Thickness, PenLineJoin Join, bool Dashed), Pen> Outlines = [];
+    private static readonly Dictionary<(Rect Inner, double Radius), RectangleGeometry> Clips = [];
+    internal static void ClearStaticCaches() { Outlines.Clear(); Plugs.Clear(); Cuts.Clear(); Clips.Clear(); }
     public static Pen Outline(string color, double thickness, PenLineJoin join, bool dashed = false)
     {
         if (Outlines.TryGetValue((color, thickness, join, dashed), out var known)) return known;
@@ -84,7 +86,7 @@ internal static class PowerGlyphs
     public static void Leaf(DrawingContext drawing, Point at, double size, string color)
     {
         double scale = size / 16;
-        drawing.PushTransform(new MatrixTransform(scale, 0, 0, scale, at.X, at.Y));
+        drawing.PushTransform(MonitorDraw.Placed(new Matrix(scale, 0, 0, scale, at.X, at.Y)));
         drawing.DrawGeometry(null, PowerMarks.Stroke(color, Math.Max(1, 1.4 / Math.Max(scale, .5)) * (scale < .6 ? .8 : 1)), LeafShape);
         drawing.Pop();
     }
@@ -160,7 +162,7 @@ internal static class PowerGlyphs
                     if (lit > 0)
                     {
                         double innerRadius = Math.Max(0, radius - inset);
-                        drawing.PushClip(new RectangleGeometry(inner, innerRadius, innerRadius));
+                        drawing.PushClip(ClipRect(inner, innerRadius));
                         drawing.DrawRectangle(UI.Brush(fillColor), null, new Rect(inner.X, inner.Y, lit, inner.Height));
                         drawing.Pop();
                     }
@@ -192,6 +194,15 @@ internal static class PowerGlyphs
             double left = inner.X + lit;
             PowerMarks.Exclamation(drawing, new Rect(left, body.Y + stroke / 2, Math.Max(0, inner.Width - lit), Math.Max(0, body.Height - stroke)), fillColor, null, ppd);
         }
+    }
+
+    private static RectangleGeometry ClipRect(Rect inner, double radius)
+    {
+        var key = (inner, radius);
+        if (Clips.TryGetValue(key, out var known)) return known;
+        var clip = new RectangleGeometry(inner, radius, radius); clip.Freeze();
+        if (Clips.Count > 48) Clips.Clear();
+        return Clips[key] = clip;
     }
 
     // The corner plug at its place, and the clip the body is drawn in: the area around the battery without the plug's outline
@@ -251,7 +262,7 @@ internal static class PowerGlyphs
         int count = history.Count;
         if (count < 3 || area.Width < 8 || area.Height < 4 || !(top > 0)) return;
         double step = area.Width / (Native.SystemSampler.HistoryLength - 1);
-        var points = new Point[count];
+        Span<Point> points = count <= 128 ? stackalloc Point[count] : new Point[count];
         for (int i = 0; i < count; i++)
             points[i] = new Point(area.Right - (count - 1 - i) * step, area.Bottom - 1 - Math.Clamp(history[i] / top, 0, 1) * (area.Height - 2));
         var line = new StreamGeometry(); var under = new StreamGeometry();
@@ -295,6 +306,7 @@ internal static class PowerMarks
     private static Geometry Frozen(string data) { var geometry = Geometry.Parse(data); geometry.Freeze(); return geometry; }
 
     private static readonly Dictionary<(string Color, double Thickness), Pen> Pens = [];
+    internal static void ClearStaticCaches() => Pens.Clear();
     public static Pen Stroke(string color, double thickness)
     {
         if (Pens.TryGetValue((color, thickness), out var pen)) return pen;

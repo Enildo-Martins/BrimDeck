@@ -44,7 +44,7 @@ internal sealed class MonitorStrip : FrameworkElement
     private readonly CompactMonitorItems _usage, _heat, _vram, _inline;
     // The drive letters showing, by physical drive: each group's letters in order, whether its drive's rates show after them and how
     // many shares follow (one per letter for the space, one for the drive's busy share, none when not chosen). What the boxes trace.
-    private sealed record DriveGroup(string[] Letters, bool Rates, int Shares);
+    private sealed record DriveGroup(string[] Letters, bool Rates, int Shares, double FiguresWidth);
     private readonly DriveGroup[] _driveGroups;
     private readonly DriveGauge _gauge;
     // Whether the frame rate shows its program's icon in place of the glyph (CompactFrames).
@@ -64,6 +64,8 @@ internal sealed class MonitorStrip : FrameworkElement
         _reservedCores = coreCount > 0 ? coreCount : Environment.ProcessorCount;
         AddVisualChild(_moving);
         _easing = new PromptTimer(Dispatcher, EaseStep);
+        Unloaded += (_, _) => _easing.Stop();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) _easing.Stop(); };
         _presence = presence; _dpi = dpi; _colors = colors; _centered = centered; _powerStyle = PowerStyle.For(colors.Palette);
         _order = [.. readings.Select(reading => reading.Item)];
         _orderOnce = [.. _order.Distinct()];
@@ -80,27 +82,30 @@ internal sealed class MonitorStrip : FrameworkElement
             // settings menu locks the arrangement as soon as it is chosen), so the row does not change its layout when the first figure arrives.
             if (reading.FiguresInLine || reading.Item == CompactMonitorItems.Gpu && CompactFigures.Shows(reading, CompactFigures.Vram)) _inline |= reading.Item;
         }
-        var drives = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Storage) ?? new CompactReading { Item = CompactMonitorItems.Storage };
-        _gauge = drives.Gauge ?? DriveGauge.Space;
-        // Switched off, "显示数值" leaves the boxes alone.
-        bool driveRates = drives.ShowValue && CompactFigures.Shows(drives, CompactFigures.Speed), driveShares = drives.ShowValue && CompactFigures.Shows(drives, CompactFigures.Usage);
-        if (drives.FiguresInLine) _inline |= CompactMonitorItems.Storage;
-        var groups = admission?.LetterGroups(drives) ?? CompactSources.Of(drives).Select(letter => new[] { letter });
-        _driveGroups = [.. groups.Select(letters => new DriveGroup(letters,
-            driveRates && letters.Any(letter => shows(CompactMonitorItems.Storage, letter + StripAdmission.Rates)),
-            !driveShares ? 0 : _gauge == DriveGauge.Space ? letters.Length : 1))];
-        if (_driveGroups.Length == 0) unavailable |= CompactMonitorItems.Storage;
-        var frames = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Frames) ?? new CompactReading { Item = CompactMonitorItems.Frames };
-        _framesIcon = CompactFrames.Shows(frames, CompactFrames.Icon);
-        _shown = CompactMonitor.Shown(readings) & ~unavailable;
-        // A ring set to show only its temperature, on a machine that has none, shows its dial alone.
-        _values = CompactMonitor.Values(readings) & (_usage | _heat | _vram);
         _scale = CompactMusicLayout.SafeScale(scale);
         _font = Math.Max(1, CompactMusicLayout.Half(11.5 * _scale));
         // Two figures stack in smaller type, so both fit the row's height.
         _small = Math.Max(1, CompactMusicLayout.Half(8.5 * _scale));
         // Each ring is a dial carrying its letter, with its figure after it or alone.
         _dial = Math.Max(4, CompactMusicLayout.Whole(16 * _scale));
+        var drives = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Storage) ?? new CompactReading { Item = CompactMonitorItems.Storage };
+        _gauge = drives.Gauge ?? DriveGauge.Space;
+        // Switched off, "显示数值" leaves the boxes alone.
+        bool driveRates = drives.ShowValue && CompactFigures.Shows(drives, CompactFigures.Speed), driveShares = drives.ShowValue && CompactFigures.Shows(drives, CompactFigures.Usage);
+        if (drives.FiguresInLine) _inline |= CompactMonitorItems.Storage;
+        var groups = admission?.LetterGroups(drives) ?? CompactSources.Of(drives).Select(letter => new[] { letter });
+        _driveGroups = [.. groups.Select(letters =>
+        {
+            bool rates = driveRates && letters.Any(letter => shows(CompactMonitorItems.Storage, letter + StripAdmission.Rates));
+            int shares = !driveShares ? 0 : _gauge == DriveGauge.Space ? letters.Length : 1;
+            return new DriveGroup(letters, rates, shares, ComputeDriveFiguresWidth(rates, shares));
+        })];
+        if (_driveGroups.Length == 0) unavailable |= CompactMonitorItems.Storage;
+        var frames = readings.FirstOrDefault(reading => reading.Item == CompactMonitorItems.Frames) ?? new CompactReading { Item = CompactMonitorItems.Frames };
+        _framesIcon = CompactFrames.Shows(frames, CompactFrames.Icon);
+        _shown = CompactMonitor.Shown(readings) & ~unavailable;
+        // A ring set to show only its temperature, on a machine that has none, shows its dial alone.
+        _values = CompactMonitor.Values(readings) & (_usage | _heat | _vram);
         // Readings with figures sit closer than the dials alone: a figure narrower than the widest it can show already leaves room after it.
         _gap = CompactMusicLayout.Whole((CompactMonitor.RingsOnly(_shown, _values) ? 7 : 6) * _scale);
         _row = Math.Max(1, CompactMusicLayout.Whole(24 * _scale));
@@ -158,7 +163,7 @@ internal sealed class MonitorStrip : FrameworkElement
     {
         double width = 0;
         for (int i = 0; i < group.Letters.Length; i++) width += (i > 0 ? BoxGap : 0) + BoxWidth(group.Letters[i]);
-        double figures = DriveFiguresWidth(group);
+        double figures = group.FiguresWidth;
         return width + (figures > 0 ? FiguresGap + figures : 0);
     }
 
@@ -169,14 +174,15 @@ internal sealed class MonitorStrip : FrameworkElement
     private double RateWidth(double size) => Math.Ceiling(Math.Max(MonitorDraw.Text("99.9M", size, Look.Primary, 1).WidthIncludingTrailingWhitespace, MonitorDraw.Text("99.9G", size, Look.Primary, 1).WidthIncludingTrailingWhitespace));
     // The room of a rate's arrow and the space after it: 7 and 2 in the smaller type, 9 and 2 in the row's.
     private double RateSlot(bool inLine) => Math.Round((inLine ? 11 : 9) * _scale);
-    private double DriveFiguresWidth(DriveGroup group)
+    private double ComputeDriveFiguresWidth(bool rates, int shares)
     {
         bool inLine = DrivesInLine;
-        var widths = new List<double>(4);
-        if (group.Rates) widths.Add(inLine ? 2 * (RateSlot(true) + RateWidth(_font)) + InlineGap : RateSlot(false) + RateWidth(_small));
-        if (inLine) for (int k = 0; k < group.Shares; k++) widths.Add(FigureWidth(WidestPercent));
-        else for (int k = 0; k < group.Shares; k += 2) widths.Add(k + 1 < group.Shares ? SmallWidth(WidestPercent) : FigureWidth(WidestPercent));
-        return widths.Count == 0 ? 0 : widths.Sum() + (widths.Count - 1) * InlineGap;
+        double sum = 0;
+        int count = 0;
+        if (rates) { sum += inLine ? 2 * (RateSlot(true) + RateWidth(_font)) + InlineGap : RateSlot(false) + RateWidth(_small); count++; }
+        if (inLine) { sum += shares * FigureWidth(WidestPercent); count += shares; }
+        else for (int k = 0; k < shares; k += 2) { sum += k + 1 < shares ? SmallWidth(WidestPercent) : FigureWidth(WidestPercent); count++; }
+        return count == 0 ? 0 : sum + (count - 1) * InlineGap;
     }
 
     // The cores' room: the columns', or, as chosen or once the columns no longer fit, the dot matrix's.
@@ -355,7 +361,7 @@ internal sealed class MonitorStrip : FrameworkElement
     private void Draw(DrawingContext drawing, Layer layer, double now)
     {
         // The row's midline (CompactLine): every mark and every piece of text is centred on it (CompactText).
-        double ppd = MonitorDraw.PixelsPerDip(this), center = CompactLine.Middle(_row, _dpi);
+        double ppd = _dpi > 0 ? _dpi : MonitorDraw.PixelsPerDip(this), center = CompactLine.Middle(_row, _dpi);
         var s = _snapshot;
         var dial = layer switch { Layer.Steady => DialParts.Face, Layer.Moving => DialParts.Share, _ => DialParts.All };
         foreach (var (item, at, width, presence) in _arranged)
@@ -420,7 +426,6 @@ internal sealed class MonitorStrip : FrameworkElement
     // The cores as a dot matrix, one square each in the color the column would be (the level of its own load), at the brightness step
     // of its eased load over an empty cell. The placement and the brushes are kept: a frame allocates nothing.
     private MatrixGrid _matrix;
-    private readonly Dictionary<(string Color, int Step), Brush> _cellBrushes = [];
     private void Matrix(DrawingContext drawing, double x, double top, double width, double height, CpuSample cpu, int groups, double now)
     {
         int count = cpu.Cores.Count;
@@ -447,19 +452,8 @@ internal sealed class MonitorStrip : FrameworkElement
             var (cx, cy) = grid.Origin(i);
             var cell = new Rect(left + cx, upper + cy, grid.Cell, grid.Cell);
             drawing.DrawRoundedRectangle(track, null, cell, radius, radius);
-            drawing.DrawRoundedRectangle(CellBrush(CoreColor(core.Group, groups, ReadingLevels.OfShare(core.Usage)), CoreMatrix.Step(usage)), null, cell, radius, radius);
+            drawing.DrawRoundedRectangle(MonitorDraw.CellBrush(CoreColor(core.Group, groups, ReadingLevels.OfShare(core.Usage)), CoreMatrix.Step(usage)), null, cell, radius, radius);
         }
-    }
-    private Brush CellBrush(string color, int step)
-    {
-        if (!_cellBrushes.TryGetValue((color, step), out var brush))
-        {
-            var c = (Color)ColorConverter.ConvertFromString(color);
-            c.A = (byte)Math.Round(c.A * CoreMatrix.Alpha(step) / 255d);
-            var made = new SolidColorBrush(c); made.Freeze();
-            _cellBrushes[(color, step)] = brush = made;
-        }
-        return brush;
     }
     // A core's color is mixed from the strip's colors, which it keeps: each is mixed once, not for every core on every reading.
     private readonly Dictionary<(int Group, int Groups, MemoryLevel Level), string> _coreColors = [];
@@ -557,7 +551,7 @@ internal sealed class MonitorStrip : FrameworkElement
                 MonitorDraw.DriveBox(drawing, new Rect(at, top, width, _dial), BoxStroke, BoxLetter, gauge?.Share, color, CompactSources.Tag(letter), ppd, Look);
                 at += width;
             }
-            double figures = DriveFiguresWidth(group);
+            double figures = group.FiguresWidth;
             if (figures <= 0) continue;
             at += FiguresGap;
             DriveFigures(drawing, at, center, group, s, ppd);

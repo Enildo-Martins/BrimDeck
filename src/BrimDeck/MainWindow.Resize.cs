@@ -115,7 +115,12 @@ public partial class MainWindow
     // handles as the pointer nears them. Returns the grip under the pointer.
     private ResizeEdges TrackGrips(Point screen)
     {
-        UpdateGrips();
+        // At rest collapsed (no animation/resize in flight and island dimensions match the grip rect), skip repeated TranslatePoint calls.
+        long now = Environment.TickCount64;
+        bool settledCompact = !_expanded && !Resizing && !_moveArmed && _grips.Shape == ResizeGripLayer.Form.Compact
+            && now > _collapseEnds + 100 && now > _contentResizeEnds + 100
+            && Island.ActualWidth == _grips.Rect.Width && Island.ActualHeight == _grips.Rect.Height;
+        if (!settledCompact) UpdateGrips();
         if (_grips.Shape == ResizeGripLayer.Form.None || PresentationSource.FromVisual(Stage) is null) return ResizeEdges.None;
         var point = Stage.PointFromScreen(screen);
         var edge = _grips.EdgeAt(point);

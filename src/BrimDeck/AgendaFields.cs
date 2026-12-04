@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Automation;
@@ -28,13 +29,30 @@ internal static class AgendaDraw
         return block;
     }
 
+    private static readonly ConcurrentDictionary<string, Geometry> IconCache = new(StringComparer.Ordinal);
+    private static readonly ControlTemplate BareButtonTemplate = CreateBareTemplate(typeof(Button));
+    internal static ControlTemplate CreateBareTemplate(Type targetType)
+    {
+        var template = new ControlTemplate(targetType) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) };
+        template.Seal();
+        return template;
+    }
+
     // A 24 unit drawing shown at size, stroked as the page switch's icons are.
     public static Viewbox Icon(string data, double size, string color, double stroke = 1.65)
     {
-        var path = new Path { Data = Geometry.Parse(data), Stroke = UI.Brush(color), StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
+        var geometry = IconCache.GetOrAdd(data, static d => { var g = Geometry.Parse(d); g.Freeze(); return g; });
+        var path = new Path { Data = geometry, Stroke = UI.Brush(color), StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round };
         var canvas = new Canvas { Width = 24, Height = 24 };
         canvas.Children.Add(path);
         return new Viewbox { Width = size, Height = size, Child = canvas, IsHitTestVisible = false };
+    }
+
+    public static bool Within(DependencyObject node, DependencyObject ancestor)
+    {
+        for (var at = node; at is not null; at = at is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+            if (ReferenceEquals(at, ancestor)) return true;
+        return false;
     }
 
     // The color at opacity times its own.
@@ -63,7 +81,7 @@ internal static class AgendaDraw
         var button = new Button
         {
             Content = content, Cursor = Cursors.Hand, Focusable = false, Background = Brushes.Transparent,
-            Template = new ControlTemplate(typeof(Button)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) }
+            Template = BareButtonTemplate
         };
         AutomationProperties.SetName(button, name);
         if (paint is not null)
@@ -281,15 +299,19 @@ internal static class AgendaFields
     // A day ("11月22日 ⌄") chosen on a month that opens under it.
     public static AgendaDateField Date(PanelLook look, string name) => new(look, name);
 
+    private static readonly ControlTemplate ToggleTemplate = AgendaDraw.CreateBareTemplate(typeof(ToggleButton));
+    private static readonly Geometry TickGeometry = CreateTickGeometry();
+    private static Geometry CreateTickGeometry() { var g = Geometry.Parse("M3.6,7.2 L6,9.5 L10.4,4.7"); g.Freeze(); return g; }
+
     // The panel's check box: a 14 DIP rounded square, filled with a tick when checked.
     public static ToggleButton Check(PanelLook look, bool isChecked, string name)
     {
         var box = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(look.Corner(4)), BorderThickness = new Thickness(1.5) };
-        var tick = new Path { Data = Geometry.Parse("M3.6,7.2 L6,9.5 L10.4,4.7"), StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+        var tick = new Path { Data = TickGeometry, StrokeThickness = 1.7, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             Stroke = UI.Brush(look.Hex("surface")) };
         var face = new Grid { Width = 14, Height = 14, Background = Brushes.Transparent, Children = { box, new Canvas { Width = 14, Height = 14, Children = { tick } } } };
         var toggle = new ToggleButton { Content = face, Cursor = Cursors.Hand, Focusable = false, IsChecked = isChecked, VerticalAlignment = VerticalAlignment.Top,
-            Template = new ControlTemplate(typeof(ToggleButton)) { VisualTree = new FrameworkElementFactory(typeof(ContentPresenter)) } };
+            Template = ToggleTemplate };
         Feedback.SetOwnHover(toggle, true);
         bool over = false;
         void Paint()
@@ -338,7 +360,7 @@ internal sealed class InkLineAligned : Decorator
         if (Child is null) return 0;
         double pixels = UI.PixelsPerDip(this);
         if (pixels <= 0) return 0;
-        var (top, bottom) = InkCentredText.InkSpan(Reference, Reference.Text, pixels, ownLine: true);
+        var (top, bottom) = InkCentredText.InkSpan(Reference, InkCentredText.HasChinese(Reference.Text) ? "中" : "H", pixels, ownLine: true);
         return Math.Max(0, Math.Round(((top + bottom) / 2 - Child.DesiredSize.Height / 2) * pixels) / pixels);
     }
 }
@@ -701,6 +723,12 @@ internal sealed class OpenerPopup : Popup
         _motion++;
         Showing = false;
         IsOpen = false;
+        if (PlacementTarget is UIElement old)
+        {
+            old.IsVisibleChanged -= OpenerShown;
+            if (old is FrameworkElement gone) gone.Unloaded -= OpenerGone;
+            PlacementTarget = null;
+        }
         if (Child is not UIElement content) return;
         content.BeginAnimation(UIElement.OpacityProperty, null);
         if (content.RenderTransform is TranslateTransform shift) shift.BeginAnimation(TranslateTransform.YProperty, null);

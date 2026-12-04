@@ -1624,6 +1624,8 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
+    private static readonly JsonSerializerOptions Indented = new() { WriteIndented = true };
+
     public void Save(DeckSettings settings) => Write(Serialize(settings));
 
     // The file's text for these settings. It normalizes them and reads this store's state, so it runs where the settings live;
@@ -1652,7 +1654,7 @@ public sealed class SettingsStore(string directory, string? appVersion = null)
                 .Select(pair => KeyValuePair.Create(pair.Key, pair.Value!.DeepClone())).ToList();
             if (kept.Count > 0) file[SnapshotsKey] = new JsonObject(kept!);
         }
-        return file.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+        return file.ToJsonString(Indented);
     }
 
     public void Write(string text)

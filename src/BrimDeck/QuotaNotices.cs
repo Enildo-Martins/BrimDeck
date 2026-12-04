@@ -94,12 +94,13 @@ internal static class QuotaNotices
         if (Ring(notice, settings, look, Math.Round(size * .6), .12) is not { } ring) return null;
         var entry = Read(notice, out var instance, out _) ? settings.Apps.FirstOrDefault(app => app.InstanceId == instance) : null;
         var color = (Color)ColorConverter.ConvertFromString(entry is null ? look.Hex("accent") : look.QuotaTheme(entry));
+        var (bg, border) = NoticeLetter.TintBrushes(color);
         var plate = new Grid { Width = size, Height = size };
         plate.Children.Add(new Border
         {
             CornerRadius = new CornerRadius(Math.Round(size * .28)),
-            Background = new SolidColorBrush(Color.FromArgb(40, color.R, color.G, color.B)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(46, color.R, color.G, color.B)),
+            Background = bg,
+            BorderBrush = border,
             BorderThickness = new Thickness(size >= 40 ? 1 : 0)
         });
         ring.HorizontalAlignment = HorizontalAlignment.Center; ring.VerticalAlignment = VerticalAlignment.Center;

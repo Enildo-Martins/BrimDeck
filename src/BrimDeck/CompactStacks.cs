@@ -20,6 +20,12 @@ namespace BrimDeck;
 // brightening and dimming while it waits for the user, still once it is done) and a badge at its upper right.
 internal static class CompactStacks
 {
+    private static readonly Geometry s_trayGeometry = FrozenGeometry("M 1.5,8.5 L 3.5,3 H 12.5 L 14.5,8.5 V 12 A 1,1 0 0 1 13.5,13 H 2.5 A 1,1 0 0 1 1.5,12 Z M 1.5,8.5 H 5.5 L 6.5,10 H 9.5 L 10.5,8.5 H 14.5");
+    private static readonly Geometry s_badgeApproval = FrozenGeometry("M 5,2.2 V 5.6 M 5,7.6 V 7.65");
+    private static readonly Geometry s_badgeQuestion = FrozenGeometry("M 3.4,3.6 Q 3.5,2 5,2 Q 6.6,2 6.6,3.5 Q 6.6,4.5 5.6,5 Q 5,5.3 5,6 M 5,7.7 V 7.75");
+    private static readonly Geometry s_badgeDone = FrozenGeometry("M 3,5.2 L 4.4,6.6 L 7.1,3.7");
+    private static Geometry FrozenGeometry(string data) { var g = Geometry.Parse(data); g.Freeze(); return g; }
+
     // An icon's diameter with its outline, at the row's scale.
     public static double Diameter(double s) => CompactMusicLayout.Whole(19 * s);
     private static double Outline(double s) => Math.Max(1, Math.Round(1.5 * s * 2) / 2);
@@ -88,11 +94,11 @@ internal static class CompactStacks
         if (!ringing) return Plate(size, s, look, NoticeBadges.Glyph(Core.Notices.NoticeGlyph.Call, Math.Round(size * .5), look.ColorOf("danger")));
         var green = look.ColorOf("success");
         var grid = new Grid { Width = size, Height = size, IsHitTestVisible = false, UseLayoutRounding = false };
-        var wave = new Ellipse { Stroke = new SolidColorBrush(Color.FromArgb(150, green.R, green.G, green.B)), StrokeThickness = Math.Max(1, s), Opacity = 0 };
+        var wave = new Ellipse { Stroke = UI.Brush(Color.FromArgb(150, green.R, green.G, green.B)), StrokeThickness = Math.Max(1, s), Opacity = 0 };
         var spread = new ScaleTransform(1, 1, size / 2, size / 2);
         wave.RenderTransform = spread;
         grid.Children.Add(wave);
-        grid.Children.Add(new Ellipse { Fill = new SolidColorBrush(green) });
+        grid.Children.Add(new Ellipse { Fill = UI.Brush(green) });
         var phone = NoticeBadges.Glyph(Core.Notices.NoticeGlyph.Call, Math.Round(size * .55), Color.FromRgb(0x10, 0x10, 0x12));
         phone.HorizontalAlignment = HorizontalAlignment.Center; phone.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(phone);
@@ -203,7 +209,7 @@ internal static class CompactStacks
         double grid = icon / 16;
         var tray = new Path
         {
-            Data = Geometry.Parse("M 1.5,8.5 L 3.5,3 H 12.5 L 14.5,8.5 V 12 A 1,1 0 0 1 13.5,13 H 2.5 A 1,1 0 0 1 1.5,12 Z M 1.5,8.5 H 5.5 L 6.5,10 H 9.5 L 10.5,8.5 H 14.5"),
+            Data = s_trayGeometry,
             Stroke = UI.Brush(look.Secondary), StrokeThickness = 1.35 / grid, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             Width = 16, Height = 16, LayoutTransform = new ScaleTransform(grid, grid), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             UseLayoutRounding = false, Margin = new Thickness(0, middle - icon / 2, 0, 0)
@@ -222,13 +228,13 @@ internal static class CompactStacks
         grid.Children.Add(body);
         bool waits = state is AgentState.Approval or AgentState.Question;
         var color = look.ColorOf(waits ? "caution" : state == AgentState.Working ? "working" : "success");
-        var brush = new SolidColorBrush(color);
+        var brush = UI.Brush(color);
         var ring = new Ellipse { Width = whole, Height = whole, StrokeThickness = stroke };
         Storyboarded? motion = null;
         if (state == AgentState.Working)
         {
             // A quarter and a little more of the ring in the working color, over the whole ring faint, turning once a second.
-            ring.Stroke = new SolidColorBrush(Color.FromArgb(56, color.R, color.G, color.B));
+            ring.Stroke = UI.Brush(Color.FromArgb(56, color.R, color.G, color.B));
             body.Children.Add(ring);
             double r = (whole - stroke) / 2, c = whole / 2;
             var arc = new PathGeometry([new PathFigure(new Point(c, c - r), [new ArcSegment(new Point(c + r, c), new Size(r, r), 0, false, SweepDirection.Clockwise, true)], false)]);
@@ -293,18 +299,18 @@ internal static class CompactStacks
         double size = CompactMusicLayout.Whole(9.5 * s), edge = Math.Max(1, Math.Round(s * 2) / 2), inner = size - 2 * edge;
         var badge = new Grid { Width = size, Height = size, UseLayoutRounding = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -edge, -edge, 0) };
         if (!look.Translucent) badge.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
-        badge.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = new SolidColorBrush(color) });
-        var ink = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x12));
+        badge.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = UI.Brush(color) });
+        var ink = UI.Brush(Color.FromRgb(0x10, 0x10, 0x12));
         // Drawn on a 10-unit square, so each mark sits in the middle of the badge whatever the font.
-        string data = state switch
+        var data = state switch
         {
-            AgentState.Approval => "M 5,2.2 V 5.6 M 5,7.6 V 7.65",
-            AgentState.Question => "M 3.4,3.6 Q 3.5,2 5,2 Q 6.6,2 6.6,3.5 Q 6.6,4.5 5.6,5 Q 5,5.3 5,6 M 5,7.7 V 7.75",
-            _ => "M 3,5.2 L 4.4,6.6 L 7.1,3.7"
+            AgentState.Approval => s_badgeApproval,
+            AgentState.Question => s_badgeQuestion,
+            _ => s_badgeDone
         };
         badge.Children.Add(new Path
         {
-            Data = Geometry.Parse(data), Stroke = ink, StrokeThickness = 1.55, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+            Data = data, Stroke = ink, StrokeThickness = 1.55, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
             Width = 10, Height = 10, Stretch = Stretch.None, LayoutTransform = new ScaleTransform(inner / 10, inner / 10),
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         });
@@ -322,20 +328,26 @@ internal static class CompactStacks
     // The ring's and the badge's motion at 30 frames a second: it is small, and it runs as long as a session works.
     private static T Paced<T>(T timeline) where T : Timeline { Timeline.SetDesiredFrameRate(timeline, 30); return timeline; }
 
-    // A motion that runs only while its element is on screen: shown, it starts; hidden or taken out of the window, it stops, so
-    // that a row built again (or hidden under the open panel) leaves no clock running.
+    // A motion that runs only while its element is on screen and the display is powered on: shown, it starts; hidden,
+    // display-off or taken out of the window, it stops, so no clock runs behind a blank screen or rebuilt row.
     private sealed class Storyboarded(FrameworkElement element, Action start, Action stop)
     {
-        private bool _running;
+        private bool _running, _watchingDisplay;
         public void Attach()
         {
             element.IsVisibleChanged += (_, _) => Update();
-            element.Loaded += (_, _) => Update();
-            element.Unloaded += (_, _) => Update();
+            element.Loaded += (_, _) => { WatchDisplay(true); Update(); };
+            element.Unloaded += (_, _) => { WatchDisplay(false); Update(); };
+        }
+        private void WatchDisplay(bool on)
+        {
+            if (on == _watchingDisplay) return;
+            _watchingDisplay = on;
+            if (on) Native.DisplayPower.Changed += Update; else Native.DisplayPower.Changed -= Update;
         }
         private void Update()
         {
-            bool run = element.IsVisible && element.IsLoaded;
+            bool run = element.IsVisible && element.IsLoaded && !Native.DisplayPower.Off;
             if (run == _running) return;
             _running = run;
             if (run) start(); else stop();

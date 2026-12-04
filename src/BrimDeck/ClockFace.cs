@@ -408,7 +408,7 @@ internal sealed class ClockFace : FrameworkElement
     // ink: the height of its ink, which a font's digits give by themselves.
     private double Note(DrawingContext? dc, string text, Typeface? face, double size, double middle, double x, double width, InkKind kind = InkKind.Digits, bool outline = true, double ink = 0)
     {
-        if (dc is not null)
+        if (dc is not null && CompactText.Drawn is not null)
         {
             if (ink <= 0 && face is { } font) ink = kind == InkKind.Digits ? DigitsInk(new Run(text, font, size)).Height : CompactText.InkHeight(font, size, kind, text);
             CompactText.Record(new CompactText.Piece(this, text, face, size * _scale, kind, middle * _scale, x * _scale, width * _scale, outline, ink * _scale));
@@ -461,42 +461,74 @@ internal sealed class ClockFace : FrameworkElement
     // Returns where the run ends.
     private double Draw(DrawingContext? dc, double x, double baseline, Brush paint, Run run)
     {
+        KeepClockCachesFresh();
         double spacing = run.Spacing * run.Size, cell = run.Cells ? DigitCell(run) : 0;
         bool dim = dc is not null && run.Opacity < 1 && !_plain;
         if (dim) dc!.PushOpacity(run.Opacity);
         if (!run.Cells && run.Spacing == 0)
         {
-            var whole = Text(run.Text, run, paint);
-            Paint(dc, whole, new Point(x, baseline - whole.Baseline), paint, run.AsText);
-            x += whole.WidthIncludingTrailingWhitespace;
+            var glyph = GlyphOf(run.Text, run);
+            PaintGlyph(dc, run.Text, run, glyph, new Point(x, baseline - glyph.Baseline), paint);
+            x += glyph.Advance;
         }
         else for (int i = 0; i < run.Text.Length; i++)
         {
-            var text = Text(run.Text[i].ToString(), run, paint);
-            double advance = text.WidthIncludingTrailingWhitespace, box = run.Cells && char.IsAsciiDigit(run.Text[i]) ? cell : advance;
-            Paint(dc, text, new Point(x + (box - advance) / 2, baseline - text.Baseline), paint, run.AsText);
+            string ch = run.Text[i] is >= '0' and <= '9' ? DigitStrings[run.Text[i] - '0'] : run.Text[i] == ':' ? ":" : run.Text[i].ToString();
+            var glyph = GlyphOf(ch, run);
+            double advance = glyph.Advance, box = run.Cells && char.IsAsciiDigit(run.Text[i]) ? cell : advance;
+            PaintGlyph(dc, ch, run, glyph, new Point(x + (box - advance) / 2, baseline - glyph.Baseline), paint);
             x += box + (i < run.Text.Length - 1 ? spacing : 0);
         }
         if (dim) dc!.Pop();
         return x;
     }
+    private static readonly string[] DigitStrings = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
+    private static readonly Dictionary<(string, Typeface, double, double), (double Advance, double Baseline, Geometry Outline)> GlyphCache = [];
+    private static int s_cacheFontVersion = -1;
+    private static void KeepClockCachesFresh()
+    {
+        if (s_cacheFontVersion == Fonts.Version) return;
+        s_cacheFontVersion = Fonts.Version;
+        GlyphCache.Clear(); DigitCells.Clear(); Inks.Clear(); DigitsInks.Clear(); DigitHeights.Clear(); SampleHeights.Clear();
+    }
+    private (double Advance, double Baseline, Geometry Outline) GlyphOf(string text, Run run)
+    {
+        var key = (text, run.Face, run.Size, PixelsPerDip);
+        if (GlyphCache.TryGetValue(key, out var cached)) return cached;
+        var formatted = Text(text, run, Brushes.White);
+        var outline = formatted.BuildGeometry(new Point());
+        outline.Freeze();
+        if (GlyphCache.Count >= 512) GlyphCache.Clear();
+        return GlyphCache[key] = (formatted.WidthIncludingTrailingWhitespace, formatted.Baseline, outline);
+    }
     // DrawText moves each line to the nearest whole device pixel, which undoes the sub-pixel baseline from Baseline below:
     // at 11.5 DIP the cap height is not a whole number of pixels, so the snapped digits end up to half a pixel off centre.
-    // Filling the glyph outlines keeps the exact position the metrics give. asText: drawn as text all the same (Run.AsText); the
-    // text carries its brush.
-    private static void Paint(DrawingContext? dc, FormattedText text, Point origin, Brush paint, bool asText = false)
+    // Filling the glyph outlines keeps the exact position the metrics give. Solid colors reuse the cached frozen outline via
+    // TranslateTransform; gradient brushes build at origin so absolute gradient coordinates remain exact.
+    private void PaintGlyph(DrawingContext? dc, string text, Run run, (double Advance, double Baseline, Geometry Outline) glyph, Point origin, Brush paint)
     {
         if (dc is null) return;
-        if (asText) { dc.DrawText(text, origin); return; }
-        var outline = text.BuildGeometry(origin); outline.Freeze();
+        if (run.AsText) { dc.DrawText(Text(text, run, paint), origin); return; }
+        if (paint is SolidColorBrush)
+        {
+            dc.PushTransform(new TranslateTransform(origin.X, origin.Y));
+            dc.DrawGeometry(paint, null, glyph.Outline);
+            dc.Pop();
+            return;
+        }
+        var outline = Text(text, run, paint).BuildGeometry(origin); outline.Freeze();
         dc.DrawGeometry(paint, null, outline);
     }
     private static readonly Dictionary<(Typeface, double, double), double> DigitCells = [];
     private double DigitCell(Run run)
     {
+        KeepClockCachesFresh();
         var key = (run.Face, run.Size, PixelsPerDip);
         if (!DigitCells.TryGetValue(key, out var cell))
-            DigitCells[key] = cell = "0123456789".Max(digit => Text(digit.ToString(), run, Brushes.White).WidthIncludingTrailingWhitespace);
+        {
+            if (DigitCells.Count >= 256) DigitCells.Clear();
+            DigitCells[key] = cell = DigitStrings.Max(digit => GlyphOf(digit, run).Advance);
+        }
         return cell;
     }
     // In the language of the panel, as the row's other text (CompactText): it picks the face a Chinese character falls back to.
@@ -506,6 +538,7 @@ internal sealed class ClockFace : FrameworkElement
     private static readonly Dictionary<(Typeface, double, double), Rect> Inks = [];
     private Rect Ink(Run run)
     {
+        KeepClockCachesFresh();
         var key = (run.Face, run.Size, PixelsPerDip);
         if (Inks.TryGetValue(key, out var ink)) return ink;
         var zero = Text("0", run, Brushes.White);
@@ -523,6 +556,7 @@ internal sealed class ClockFace : FrameworkElement
     }
     private Rect DigitsInk(Run run)
     {
+        KeepClockCachesFresh();
         var key = (run.Face, run.Size, PixelsPerDip);
         if (!DigitsInks.TryGetValue(key, out var ink))
         {
@@ -540,15 +574,24 @@ internal sealed class ClockFace : FrameworkElement
     private static readonly Dictionary<Typeface, double> DigitHeights = [];
     private double InkPerEm(Typeface face)
     {
-        if (!DigitHeights.TryGetValue(face, out var height)) DigitHeights[face] = height = Ink(new Run("0", face, 100)).Height / 100;
+        KeepClockCachesFresh();
+        if (!DigitHeights.TryGetValue(face, out var height))
+        {
+            if (DigitHeights.Count >= 256) DigitHeights.Clear();
+            DigitHeights[face] = height = Ink(new Run("0", face, 100)).Height / 100;
+        }
         return height;
     }
     // How tall a sample character of a face is per DIP of its size.
     private static readonly Dictionary<(Typeface, string), double> SampleHeights = [];
     private double InkPerEm(Typeface face, string sample)
     {
+        KeepClockCachesFresh();
         if (!SampleHeights.TryGetValue((face, sample), out var height))
+        {
+            if (SampleHeights.Count >= 256) SampleHeights.Clear();
             SampleHeights[(face, sample)] = height = Text(sample, new Run(sample, face, 100), Brushes.White).BuildGeometry(new Point()).Bounds.Height / 100;
+        }
         return height;
     }
 

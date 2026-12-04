@@ -39,7 +39,11 @@ internal sealed class WeatherLive
     internal static void Located(City city) => _lastLocation = (city, DateTimeOffset.UtcNow);
 
     private static void Save(City city, string source, Reading reading, DateTimeOffset? locatedAt)
-        => WeatherFiles.WriteAtomic(SavedPath, JsonSerializer.Serialize(new Saved(city, source, reading, locatedAt)));
+    {
+        string path = SavedPath;
+        var saved = new Saved(city, source, reading, locatedAt);
+        _ = Task.Run(() => WeatherFiles.WriteAtomic(path, JsonSerializer.Serialize(saved)));
+    }
 
     internal static void Wake()
     {
@@ -49,6 +53,11 @@ internal sealed class WeatherLive
 
     internal static void FromDetails(City city, string source, WeatherSnapshot snapshot)
     {
+        if (System.Windows.Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess())
+        {
+            dispatcher.BeginInvoke(() => FromDetails(city, source, snapshot));
+            return;
+        }
         if (snapshot.Current.ObservedAt is not { } at || snapshot.Temperature is not double temp || !double.IsFinite(temp)) return;
         var reading = new Reading(city.Brief, temp, snapshot.Current.FeelsLike, snapshot.WeatherCode, snapshot.IsDay, at);
         if (_recent is { } previous && previous.City == city && previous.Source == source && previous.Value.At > at) return;

@@ -101,8 +101,8 @@ internal sealed partial class PlannerPage
         _pressing = true;
         if (!IsKeyboardFocusWithin || source is not DependencyObject pressed) return;
         for (var node = pressed; node is not null; node = node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node))
-            if (node is TextBoxBase && Within(node, this)) return;
-        if (_editor is { } editor && Within(pressed, editor)) { Keyboard.ClearFocus(); return; }
+            if (node is TextBoxBase && AgendaDraw.Within(node, this)) return;
+        if (_editor is { } editor && AgendaDraw.Within(pressed, editor)) { Keyboard.ClearFocus(); return; }
         SaveNote();
         CommitTodo();
         _deck.AgendaEndTyping();
@@ -126,20 +126,12 @@ internal sealed partial class PlannerPage
     {
         Flush();
         _dayPopup?.Close(); _addChip?.Popup.Close();
-        // The editor goes without saving, as Esc takes it; the page is drawn again when the panel opens.
+        bool hadTransient = _editor is not null || _marked is not null;
+        // The editor goes without saving, as Esc takes it; the page is drawn again when the panel opens if transient state cleared.
         if (_editor is not null) { PlannerTrace.FormClosed("the panel closed"); DropEditor(); }
         Finish();
         _marked = null; _markTimer.Stop();
-        _shownKey = "";
-    }
-
-    public void Opening() { }
-
-    private static bool Within(DependencyObject node, DependencyObject ancestor)
-    {
-        for (var at = node; at is not null; at = at is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-            if (ReferenceEquals(at, ancestor)) return true;
-        return false;
+        if (hadTransient) { _shownKey = ""; _blocksFast = null; }
     }
 
     private static void Detach(FrameworkElement? element)
@@ -168,6 +160,7 @@ internal sealed partial class PlannerPage
         _noteHost = null; _noteBox = null; _noteDay = null;
         if (typed.Length > 0) { TodoBar(); _todoInput!.Text = typed; }
         _eventScroll = _todoScroll = _blockScroll = null;
+        _blocksFast = null;
     }
 
     // The frame is built again: the kept parts leave the old one (the editor goes back over the new one, PlaceEditor).
@@ -179,15 +172,15 @@ internal sealed partial class PlannerPage
 
     // ---- The body and the foot ----
 
-    private void ShowBody()
+    private void ShowBody(string baseKey, DateTime now)
     {
-        var now = Now;
         _rows.Clear();
+        _blocksFast = null;
         FrameworkElement content = _view switch
         {
             AgendaView.Todos => TodoList(),
             AgendaView.Note => NoteView(),
-            _ => _blocks ? Blocks(now) : EventList(now)
+            _ => _blocks ? Blocks(baseKey, now) : EventList(now)
         };
         if (!ReferenceEquals(_body.Child, content)) { _rebuilding = true; try { _body.Child = content; } finally { _rebuilding = false; } }
     }
@@ -221,12 +214,12 @@ internal sealed partial class PlannerPage
     private void Fill(ScrollViewer scroll, FrameworkElement content, Func<double> offset)
     {
         var focused = Keyboard.FocusedElement as UIElement;
-        bool within = focused is not null && Within(focused, scroll);
+        bool within = focused is not null && AgendaDraw.Within(focused, scroll);
         _rebuilding = true;
         try
         {
             scroll.Content = content;
-            if (within && focused is not null && Within(focused, content)) focused.Focus();
+            if (within && focused is not null && AgendaDraw.Within(focused, content)) focused.Focus();
             if (offset() > 0 && scroll.IsLoaded) { scroll.UpdateLayout(); scroll.ScrollToVerticalOffset(offset()); }
             else if (offset() > 0) scroll.Loaded += Restore;
         }
@@ -363,9 +356,13 @@ internal sealed partial class PlannerPage
 
     // ---- Events as blocks ----
 
-    private FrameworkElement Blocks(DateTime now)
+    private static string BlocksState(IReadOnlyList<AgendaSegment> segments, DateTime now)
+        => string.Join(';', segments.Where(segment => !segment.AllDay).Select(segment => ((int)AgendaQuery.Phase(segment, now)) + ":" + AgendaText.Left(segment, now)));
+
+    private FrameworkElement Blocks(string baseKey, DateTime now)
     {
         var segments = Book.Segments(_day);
+        if (_day == Today) _blocksFast = (baseKey, BlocksState(segments, now));
         var grid = new Grid();
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         grid.RowDefinitions.Add(new RowDefinition());
@@ -586,7 +583,7 @@ internal sealed partial class PlannerPage
     {
         CommitTodo();
         _dayPopup?.Close();
-        var origin = from is not null && from.IsVisible && Within(from, this) ? Bounds(from) : Rect.Empty;
+        var origin = from is not null && from.IsVisible && AgendaDraw.Within(from, this) ? Bounds(from) : Rect.Empty;
         if (_editor is not null) DropEditor();
         Finish();
         editor.Submitted += () => SubmitEditor(editor);
@@ -755,6 +752,7 @@ internal sealed partial class PlannerPage
         {
             if (child is AgendaEditor) continue;
             if (!cut || child is not FrameworkElement element) { child.ClearValue(UIElement.ClipProperty); continue; }
+            if (Grid.GetColumnSpan(editor!) == 1 && Grid.GetColumn(element) != Grid.GetColumn(editor!)) { element.ClearValue(UIElement.ClipProperty); continue; }
             // The part of the editor that shows: the rectangle of its sweep (animated, so the cut moves with it), else all of it.
             Geometry shown = editor!.Clip as RectangleGeometry ?? new RectangleGeometry(new Rect(0, 0, editor.ActualWidth, editor.ActualHeight));
             var at = editor.TranslatePoint(new Point(), element);
@@ -802,11 +800,14 @@ internal sealed partial class PlannerPage
         string id = todo.Id;
         check.Checked += (_, _) => Book.SetDone(id, true, Now);
         check.Unchecked += (_, _) => Book.SetDone(id, false, Now);
-        // The box level with the middle of the first line's letters (InkLineAligned), at any display scale.
-        var firstLine = AgendaDraw.Words(todo.Text, 12.5, 18, Look.Primary);
-        grid.Children.Add(new InkLineAligned(firstLine, check));
         var text = new StackPanel();
-        if (_editingTodo == todo.Id && _todoEdit is { } edit) { Detach(edit); text.Children.Add(edit); }
+        TextBlock firstLine;
+        if (_editingTodo == todo.Id && _todoEdit is { } edit)
+        {
+            Detach(edit);
+            text.Children.Add(edit);
+            firstLine = AgendaDraw.Words(InkCentredText.HasChinese(todo.Text) ? "中" : "H", 12.5, 18, Look.Primary);
+        }
         else
         {
             var words = AgendaDraw.Words(todo.Text, 12.5, 18, todo.Done ? Look.Tertiary : Look.Primary, wrap: true);
@@ -814,7 +815,10 @@ internal sealed partial class PlannerPage
             words.Cursor = Cursors.IBeam; words.Background = Brushes.Transparent;
             words.MouseLeftButtonUp += (_, e) => { e.Handled = true; BeginTodoEdit(todo); };
             text.Children.Add(words);
+            firstLine = words;
         }
+        // The box level with the middle of the first line's letters (InkLineAligned), at any display scale.
+        grid.Children.Add(new InkLineAligned(firstLine, check));
         if (Second(todo.Source, [], null, false, marked, 11, 15, Look.Tertiary) is { } second) { second.Margin = new Thickness(0, 1, 0, 0); text.Children.Add(second); }
         Grid.SetColumn(text, 2); grid.Children.Add(text);
         Border row = null!;
@@ -1070,6 +1074,7 @@ internal sealed class PlannerTimeline : Panel
     // Top and Bottom: minutes of the day.
     public sealed record Slot(Kind Kind, double Top, double Bottom, int Column = 0, int Columns = 1);
     private readonly Dictionary<UIElement, Slot> _slots = [];
+    private UIElement? _now;
     private const double AxisWidth = 40, LabelWidth = 34, BlockLeft = 44, Gap = 3, NowLeft = 36;
     // A block is at least high enough for one line of its words. Below NamedEvery an hour, every other hour is named: a name on
     // every line left the names 2 DIP apart.
@@ -1092,9 +1097,17 @@ internal sealed class PlannerTimeline : Panel
     public void Add(UIElement child, Slot slot)
     {
         _slots[child] = slot;
+        if (slot.Kind == Kind.Now) _now = child;
         // The now line is drawn under the blocks: it goes in before them.
         if (slot.Kind == Kind.Block) Children.Add(child);
         else Children.Insert(Children.Cast<UIElement>().TakeWhile(c => _slots[c].Kind != Kind.Block).Count(), child);
+    }
+
+    public void MoveNow(double minute)
+    {
+        if (_now is null) return;
+        _slots[_now] = new(Kind.Now, minute, minute);
+        InvalidateArrange();
     }
 
     protected override Size MeasureOverride(Size available)

@@ -44,7 +44,7 @@ internal sealed partial class WeatherView
             double each = (width - (columns.Count - 1) * (2 * ColumnGap + 1)) / columns.Count;
             if (count == 1 || columns.All(column => column.Max(Need) <= each)) break;
         }
-        var grid = new Grid { ClipToBounds = true };
+        var grid = new Grid { ClipToBounds = false };
         for (int i = 0; i < columns.Count; i++)
         {
             grid.ColumnDefinitions.Add(new ColumnDefinition());
@@ -62,9 +62,8 @@ internal sealed partial class WeatherView
             Grid.SetColumn(cell, i); grid.Children.Add(cell);
         }
         // Where the groups are longer than the room, the column scrolls.
-        grid.ClipToBounds = false;
         var scroll = new ScrollViewer { Content = grid, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, Background = Brushes.Transparent };
-        FadeFoot(scroll);
+        NoticeFade.Foot(scroll, 16);
         return scroll;
     }
 

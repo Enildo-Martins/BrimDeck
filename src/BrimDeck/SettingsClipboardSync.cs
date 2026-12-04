@@ -39,8 +39,13 @@ public sealed partial class SettingsWindow
         note.Margin = new Thickness(0, 4, 0, 20); Target.Children.Add(note);
         _syncShape = SyncShape();
         RefreshSyncStatus();
-        // The names the paired WeType devices show can change on those devices at any time.
-        _syncNameTimer ??= new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(15), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await ReadSyncNamesAsync(), Dispatcher);
+        // The names the paired WeType devices show can change on those devices at any time; poll only while this page is shown.
+        if (_syncNameTimer is null)
+            _syncNameTimer = new System.Windows.Threading.DispatcherTimer(TimeSpan.FromSeconds(15), System.Windows.Threading.DispatcherPriority.Background, async (_, _) => await ReadSyncNamesAsync(), Dispatcher);
+        else if (!_syncNameTimer.IsEnabled) _syncNameTimer.Start();
+        var watcher = new Border();
+        watcher.Unloaded += (_, _) => _syncNameTimer?.Stop();
+        Target.Children.Add(watcher);
         _ = ReadSyncNamesAsync();
     }
 

@@ -14,6 +14,8 @@ public partial class MainWindow
 {
     private MonitorView? _monitorView;
     private string _monitorKey = "";
+    private (int Drives, bool Small, int Power, double Width, double Height, int LookGen, string Lang, bool HasBattery, MonitorPalette Palette, MonitorMain Main, bool Temps, CoreDisplay Display, bool Free, int MatrixCols) _lastMonitorCheck;
+    private bool _monitorCheckValid;
     private MonitorStrip? _compactStrip;
     // Which readings the collapsed row shows and how far each has come in or gone out, kept while the row is built again.
     private readonly StripPresence _stripPresence = new();
@@ -112,9 +114,7 @@ public partial class MainWindow
         if (!IsMonitorPage || _monitorView is null) return;
         if (Settings.ExpandedCustomCards)
         {
-            var (tiles, columns) = ExpandedGrid.Trim(CurrentMonitorGridTiles());
-            var gridLayout = CurrentMonitorGridLayout();
-            if (MonitorGridKey(gridLayout, tiles, columns) != _monitorKey)
+            if (GridNeedsRebuild(snapshot))
             {
                 // A seeded grid may gain volume tiles after storage discovery. Saved tiles stay put when a volume is absent.
                 RenderMonitor(); return;
@@ -123,6 +123,13 @@ public partial class MainWindow
         }
         // The sensors and the layout step are worked out once for each reading; the key and what the page was built for follow from them.
         var sensors = MonitorSensors();
+        var check = (sensors.Drives, sensors.Small, sensors.Power, ContentCanvas.Width, ContentCanvas.Height, Look.Generation, Loc.Language,
+            Native.BatteryProvider.SystemHasBattery, Settings.MonitorPalette, Settings.MonitorMain, Settings.MonitorTemperatures,
+            Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns);
+        if (_monitorCheckValid && check == _lastMonitorCheck)
+        {
+            _monitorView.Update(snapshot, MonitorMotion); return;
+        }
         var layout = CurrentMonitorPlan(sensors);
         if (MonitorKey(layout, sensors.Small) != _monitorKey)
         {
@@ -130,6 +137,7 @@ public partial class MainWindow
             if (BuiltSensors(layout, sensors.Small) != _monitorSensors) _monitorFade = true;
             RenderMonitor(); return;
         }
+        _lastMonitorCheck = check; _monitorCheckValid = true;
         _monitorView.Update(snapshot, MonitorMotion);
     }
 
@@ -236,6 +244,10 @@ public partial class MainWindow
         var sensors = MonitorSensors();
         var layout = CurrentMonitorPlan(sensors);
         var key = MonitorKey(layout, sensors.Small);
+        _lastMonitorCheck = (sensors.Drives, sensors.Small, sensors.Power, ContentCanvas.Width, ContentCanvas.Height, Look.Generation, Loc.Language,
+            Native.BatteryProvider.SystemHasBattery, Settings.MonitorPalette, Settings.MonitorMain, Settings.MonitorTemperatures,
+            Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns);
+        _monitorCheckValid = true;
         if (_monitorView is not null && key == _monitorKey && MonitorContent.Children.Contains(_monitorView))
         {
             _monitorPlan = layout;
