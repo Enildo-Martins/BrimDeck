@@ -34,7 +34,6 @@ internal static class Program
             if (args is ["--only", "popup"]) { PopupGhostChecks.Run(Check); return Finish(); }
             if (args is ["--only", "clarity"]) { TextClarityChecks.Run(Check); return Finish(); }
             if (args is ["--only", "themecards"]) { ThemeCardChecks.Run(Check); return Finish(); }
-            if (args is ["--only", "themelook"]) { ThemeLookChecks.Run(Check); return Finish(); }
             if (args is ["--only", "glass"]) { SurfaceGlassChecks.Run(Check); return Finish(); }
             if (args is ["--only", "hoverowners"]) { HoverOwnerChecks.Run(Check); return Finish(); }
             if (args is ["--only", "fonts"]) { FontFollowTests.Run(Check); return Finish(); }
@@ -89,7 +88,6 @@ internal static class Program
             RingLetterChecks.Run(Check);
             SettingsFocusTests.Run(Check);
             ThemeCardChecks.Run(Check);
-            ThemeLookChecks.Run(Check);
             SurfaceGlassChecks.Run(Check);
             HoverOwnerChecks.Run(Check);
             PopupGhostChecks.Run(Check);

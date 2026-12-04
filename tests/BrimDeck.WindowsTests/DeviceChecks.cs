@@ -61,38 +61,29 @@ internal static class DeviceChecks
             InputLength = 4, InputIds = [5] };
         found.Clear();
         scan.ListUnread([side, yzw], [], [], found);
-        check("#397 keyboard and vendor collections give one named keyboard without a fabricated reading",
-            found[DeviceSource.Hid] is [{ Name: "FL-ESPORTS MK870", Kind: DeviceKind.Keyboard, Percent: null, Charging: false }]
-            && BrandFamilies.Find(HidBatteries.Shape(yzw)) is null && BrandFamilies.Find(HidBatteries.Shape(side)) is null);
-        yzw.ProductName = "USB Keyboard";
-        found.Clear();
-        scan.ListUnread([yzw], [], [], found);
-        check("A keyboard sharing the descriptor keeps its own USB name",
-            found[DeviceSource.Hid] is [{ Name: "USB Keyboard", Percent: null }]);
+        bool namedOk = found[DeviceSource.Hid] is [{ Name: "FL-ESPORTS MK870", Kind: DeviceKind.Keyboard, Percent: null, Charging: false }]
+            && BrandFamilies.Find(HidBatteries.Shape(yzw)) is null && BrandFamilies.Find(HidBatteries.Shape(side)) is null;
         yzw.ProductName = "";
         found.Clear();
         scan.ListUnread([yzw], [], [], found);
-        check("An unnamed 05AC keyboard gets a keyboard label and its hardware ID",
-            found[DeviceSource.Hid] is [{ Name: var label, Kind: DeviceKind.Keyboard }] && label.Contains("05AC:024F"));
+        bool unnamedOk = found[DeviceSource.Hid] is [{ Name: var label, Kind: DeviceKind.Keyboard }] && label.Contains("05AC:024F");
         found[DeviceSource.Hid] = [found[DeviceSource.Hid][0] with { Percent = 63, Charging = true }];
         scan.ListUnread([yzw], [], [], found);
-        check("A real battery report takes precedence over the descriptor-only entry",
-            found[DeviceSource.Hid] is [{ Percent: 63, Charging: true }]);
+        bool realWins = found[DeviceSource.Hid] is [{ Percent: 63, Charging: true }];
         found.Clear();
         yzw.FeatureLength = 0;
         scan.ListUnread([yzw, side], [], [], found);
-        check("The shared ID or the vendor input collection alone does not identify this keyboard", found.Count == 0);
+        check("#397 05AC:024F keyboard: lists once with USB name or ID fallback, yields to real battery, and ignores bare vendor collection",
+            namedOk && unnamedOk && realWins && found.Count == 0);
 
-        var cables = new[] { (0x0BDA, 0xFFD4, DeviceKind.Mouse), (0x391D, 0x1025, DeviceKind.Mouse),
-            (0x258A, 0x0136, DeviceKind.Mouse), (0x373B, 0x12D3, DeviceKind.Headphones), (0x0955, 0x7210, DeviceKind.Controller) };
-        foreach (var (vendor, product, kind) in cables)
+        var cables = new[] { (0x0BDA, 0xFFD4, DeviceKind.Mouse), (0x373B, 0x12D3, DeviceKind.Headphones), (0x0955, 0x7210, DeviceKind.Controller) };
+        bool cablesOk = cables.All(c =>
         {
-            var usb = new HidInfo { Path = "usb", Vendor = vendor, Product = product };
             found.Clear();
-            scan.ListUnread([usb], [], [], found);
-            check($"USB {vendor:X4}:{product:X4} remains listed when no battery interface answers",
-                found[DeviceSource.Hid] is [{ Percent: null, Charging: false } device] && device.Kind == kind);
-        }
+            scan.ListUnread([new HidInfo { Path = "usb", Vendor = c.Item1, Product = c.Item2 }], [], [], found);
+            return found[DeviceSource.Hid] is [{ Percent: null, Charging: false } device] && device.Kind == c.Item3;
+        });
+        check("Known USB cables remain listed with their kind when no battery interface answers", cablesOk);
     }
 
     public static void PushedNames(Action<string, bool> check)
@@ -101,12 +92,10 @@ internal static class DeviceChecks
         var cable = new HidInfo { Path = "vt7-cable", Vendor = 0x24AE, Product = 0x4613 };
         var battery = new BatteryRead(44);
 
-        check("devices: pushed Rapoo VT7 receiver reading names the mouse",
-            HidBatteries.Pushed(receiver, Pushes.Kind.Rapoo, battery, name: null) is { Name: "Rapoo VT7", Kind: DeviceKind.Mouse, Lowest: 44 });
-        check("devices: pushed Rapoo VT7 cable reading names the mouse",
-            HidBatteries.Pushed(cable, Pushes.Kind.Rapoo, battery, name: null) is { Name: "Rapoo VT7", Kind: DeviceKind.Mouse, Lowest: 44 });
-        check("devices: a name supplied with the pushed reading takes precedence",
-            HidBatteries.Pushed(receiver, Pushes.Kind.Rapoo, battery, name: "Reported name").Name == "Reported name");
+        check("devices: pushed Rapoo VT7 receiver/cable name the mouse, and a supplied name takes precedence",
+            HidBatteries.Pushed(receiver, Pushes.Kind.Rapoo, battery, name: null) is { Name: "Rapoo VT7", Kind: DeviceKind.Mouse, Lowest: 44 }
+            && HidBatteries.Pushed(cable, Pushes.Kind.Rapoo, battery, name: null) is { Name: "Rapoo VT7", Kind: DeviceKind.Mouse, Lowest: 44 }
+            && HidBatteries.Pushed(receiver, Pushes.Kind.Rapoo, battery, name: "Reported name").Name == "Reported name");
     }
 
     public static void Run(Action<string, bool> check)

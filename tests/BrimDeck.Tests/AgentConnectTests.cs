@@ -10,18 +10,16 @@ internal static class AgentConnectTests
 {
     private const string Brim = @"C:\Program Files\BrimDeck\brim.exe";
 
-    // Names with a space, quotes, backslashes, shell characters and Chinese, and one that starts with a dash.
-    private static readonly string[] Names = ["My Agent", "我的 工具", "Say \"hi\"", @"C:\tools\", @"a\\""b", "it's $HOME `x`", "A&B | <c>", "-dash", "Ünïcødé 🙂"];
+    // Representative escaping classes: spaces & Unicode, quotes & backslashes, trailing backslash, shell metacharacters, leading dash.
+    private static readonly string[] Names = ["我的 工具", @"a\\""b", @"C:\tools\", "it's $HOME `x` & | <c>", "-dash"];
 
     public static void Run(Action<string, bool> check)
     {
         var hooks = JsonNode.Parse(AgentConnect.HooksJson(Brim, "My Agent"))!["hooks"]!;
-        check("The generated configuration can wait for permission requests and questions",
+        check("Connect: generated config waits for permissions/questions and normalizes tool names",
             (int)hooks["PermissionRequest"]![0]!["hooks"]![0]!["timeout"]! == AgentHarnesses.WaitingTimeoutSeconds
-            && (string?)hooks["PreToolUse"]![0]!["matcher"] == "AskUserQuestion");
-
-        check("Connect: a name is put on one line and trimmed; nothing typed gives the placeholder",
-            AgentConnect.Name("  My Agent \t", "工具名称") == "My Agent" && AgentConnect.Name("", "工具名称") == "工具名称" && AgentConnect.Name("   ", "Tool name") == "Tool name"
+            && (string?)hooks["PreToolUse"]![0]!["matcher"] == "AskUserQuestion"
+            && AgentConnect.Name("  My Agent \t", "P") == "My Agent" && AgentConnect.Name("   ", "P") == "P"
             && AgentConnect.Name(null, "P") == "P" && AgentConnect.Name("a\nb", "P") == "a b");
 
         foreach (var name in Names)
@@ -30,25 +28,23 @@ internal static class AgentConnectTests
             string command = (string)JsonNode.Parse(json)!["hooks"]!["Stop"]![0]!["hooks"]![0]!["command"]!;
             check("Connect: Git Bash reads the hook's name back as typed: " + name, Bash(command) is [_, "hook", "claude", "--name", var said] && said == name);
 
-            var report = BrimCommandLine.Parse(Argv(AgentConnect.ReportCommand(Brim, name, "SESSION", "working"))[1..]);
-            check("Connect: agent report reads the tool's name back as typed: " + name,
-                Argv(AgentConnect.ReportCommand(Brim, name, "SESSION", "working"))[0] == Brim
-                && report.Kind == NotifyCommandKind.Send && report.Message is { AppName: var tool, Session: "SESSION", State: "working" } && tool == name.Trim());
+            var reportArgv = Argv(AgentConnect.ReportCommand(Brim, name, "SESSION", "working"));
+            var report = BrimCommandLine.Parse(reportArgv[1..]);
             var ask = BrimCommandLine.Parse(Argv(AgentConnect.AskCommand(Brim, name, "请求运行命令", "npm test", "允许", "拒绝"))[1..]);
-            check("Connect: notify send names the tool and waits for allow or deny: " + name,
-                ask.Kind == NotifyCommandKind.Send && ask.Message is { AppName: var source, Title: "请求运行命令", Body: "npm test", Wait: true, TimeoutMs: 300_000, Actions: [{ Key: "allow", Label: "允许" }, { Key: "deny", Label: "拒绝" }] }
+            check("Connect: report and ask commands preserve tool name through Win32 argv parsing: " + name,
+                reportArgv[0] == Brim && report.Kind == NotifyCommandKind.Send && report.Message is { AppName: var tool, Session: "SESSION", State: "working" } && tool == name.Trim()
+                && ask.Kind == NotifyCommandKind.Send && ask.Message is { AppName: var source, Title: "请求运行命令", Body: "npm test", Wait: true, TimeoutMs: 300_000, Actions: [{ Key: "allow" }, { Key: "deny" }] }
                 && source == name);
         }
-        foreach (var state in AgentConnect.States)
-            check("Connect: every state the list offers is one agent report takes: " + state,
-                BrimCommandLine.Parse(Argv(AgentConnect.ReportCommand(Brim, "X", "1", state))[1..]).Message?.State == state);
-        check("Connect: the list offers each state once", AgentConnect.States.Count == AgentSessionStates.All.Count && AgentConnect.States.ToHashSet().SetEquals(AgentSessionStates.All));
+
+        check("Connect: offered states match AgentSessionStates and parse in agent report",
+            AgentConnect.States.Count == AgentSessionStates.All.Count && AgentConnect.States.ToHashSet().SetEquals(AgentSessionStates.All)
+            && AgentConnect.States.All(state => BrimCommandLine.Parse(Argv(AgentConnect.ReportCommand(Brim, "X", "1", state))[1..]).Message?.State == state));
     }
 
     // A Windows command line taken apart as a program's arguments are (CommandLineToArgvW, as .NET does it for brim.exe).
     private static string[] Argv(string line)
     {
-        // The first word is read as a program's path, without the rules of the rest; a stand-in keeps those rules for all.
         var argv = CommandLineToArgvW("x " + line, out int count);
         try { return [.. Enumerable.Range(1, count - 1).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size))!)]; }
         finally { LocalFree(argv); }

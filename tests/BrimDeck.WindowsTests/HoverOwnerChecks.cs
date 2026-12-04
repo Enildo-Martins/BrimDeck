@@ -3,9 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using BrimDeck;
 
-// Which controls a theme's hover mark leaves alone because they show their own hover (HoverOwners.DrawsOwn, which the mark's
-// layer asks before marking a control). Real controls with real styles and templates, the music controls' own style from
-// MusicResources.xaml among them; templates are applied, nothing is shown on screen.
+// Regression (5cbb10d3): HoverOwners.DrawsOwn excludes controls that draw their own hover from theme hover marks.
 internal static class HoverOwnerChecks
 {
     public static void Run(Action<string, bool> check)
@@ -25,16 +23,6 @@ internal static class HoverOwnerChecks
             style.Triggers.Add(new Trigger { Property = UIElement.IsMouseOverProperty, Value = true, Setters = { new Setter(UIElement.OpacityProperty, .8) } });
             return style;
         }
-
-        // A control that shows nothing of its own on hover is what a mark is for.
-        check("hover owners: a button whose template and style show no hover may be marked", !HoverOwners.DrawsOwn(Applied(new Button { Template = Bare(typeof(Button)), Content = "x" })));
-
-        // The music controls: the play, previous and next buttons draw a round gray hover of their own.
-        var play = Applied(new MusicControlButton { Style = (Style)music["MusicControl"], Content = "play" });
-        check("hover owners: the music controls, in their own style, show their own hover", HoverOwners.DrawsOwn(play));
-
-        var based = new Style(typeof(Button), Hovering(typeof(Button)));
-        check("hover owners: a style based on one with that trigger", HoverOwners.DrawsOwn(Applied(new Button { Style = based, Template = Bare(typeof(Button)) })));
         static Style Bound(System.Windows.Data.RelativeSource source)
         {
             var style = new Style(typeof(Button));
@@ -42,17 +30,21 @@ internal static class HoverOwnerChecks
                 Setters = { new Setter(UIElement.OpacityProperty, .8) } });
             return style;
         }
-        check("hover owners: a style bound to the control's own IsMouseOver", HoverOwners.DrawsOwn(Applied(new Button { Style = Bound(System.Windows.Data.RelativeSource.Self), Template = Bare(typeof(Button)) })));
-        check("hover owners: a style bound to an ancestor's IsMouseOver is not the control's own hover", !HoverOwners.DrawsOwn(Applied(new Button
-        {
-            Style = Bound(new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor) { AncestorType = typeof(ScrollViewer) }), Template = Bare(typeof(Button))
-        })));
+
         var pressedOnly = Bare(typeof(Button));
         pressedOnly.Triggers.Add(new Trigger { Property = ButtonBase.IsPressedProperty, Value = true, Setters = { new Setter(UIElement.OpacityProperty, .8) } });
-        check("hover owners: a trigger on a press only is no hover of its own", !HoverOwners.DrawsOwn(Applied(new Button { Template = pressedOnly })));
+        check("hover owners: bare, pressed-only and ancestor-bound buttons may be marked",
+            !HoverOwners.DrawsOwn(Applied(new Button { Template = Bare(typeof(Button)), Content = "x" }))
+            && !HoverOwners.DrawsOwn(Applied(new Button { Template = pressedOnly }))
+            && !HoverOwners.DrawsOwn(Applied(new Button { Style = Bound(new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor) { AncestorType = typeof(ScrollViewer) }), Template = Bare(typeof(Button)) })));
 
-        // Built in code: a button that changes its look in a MouseEnter handler says so.
+        var play = Applied(new MusicControlButton { Style = (Style)music["MusicControl"], Content = "play" });
+        var based = new Style(typeof(Button), Hovering(typeof(Button)));
         var pill = new Button { Template = Bare(typeof(Button)) }; Feedback.SetOwnHover(pill, true);
-        check("hover owners: a button built in code that says it shows its own hover", HoverOwners.DrawsOwn(Applied(pill)));
+        check("hover owners: MusicControl, BasedOn hover trigger, Self-bound IsMouseOver and OwnHover flag draw their own hover",
+            HoverOwners.DrawsOwn(play)
+            && HoverOwners.DrawsOwn(Applied(new Button { Style = based, Template = Bare(typeof(Button)) }))
+            && HoverOwners.DrawsOwn(Applied(new Button { Style = Bound(System.Windows.Data.RelativeSource.Self), Template = Bare(typeof(Button)) }))
+            && HoverOwners.DrawsOwn(Applied(pill)));
     }
 }
