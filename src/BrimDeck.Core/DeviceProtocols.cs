@@ -2626,6 +2626,17 @@ public static class AppleAdvert
     // tells. A model not in the table, or a name that tells no family (renamed), takes it.
     public static bool Fits(string? model, string name) => model is null || Family(name) is not { } family || Family(model) == family;
 
+    // What the advertisement's model is, for the icon: a device the user renamed is otherwise only "headphones", from its
+    // Bluetooth class. Over-ear: AirPods Max, Beats Solo, Solo Pro, Studio and Studio Pro; every other known model goes in the
+    // ear (the neckband BeatsX and Flex, and Powerbeats 3, too). A model not in the table is earbuds when it carries two buds,
+    // and unknown (null) when it carries one level only (IsLone).
+    public static DeviceKind? Kind(byte[] data)
+    {
+        if (!IsProximity(data)) return null;
+        if (((data[3] << 8) | data[4]) is 0x0A20 or 0x1F20 or 0x0620 or 0x0C20 or 0x0920 or 0x1720) return DeviceKind.Headphones;
+        return Model(data) is not null || !IsLone(data) ? DeviceKind.Earbuds : null;
+    }
+
     private static bool IsProximity(byte[] data) => data.Length >= 8 && data[0] == 0x07 && data[1] == 0x19;
     private static int? Level(int nibble) => nibble <= 10 ? nibble * 10 : null;
     // One piece, without buds or a case of its own: AirPods Max, Beats Solo, Solo Pro, Studio, Studio Pro and Flex, BeatsX, Powerbeats 3.

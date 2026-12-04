@@ -414,12 +414,14 @@ public sealed class DeviceRoster
     // app reaches it over Wi-Fi), and the entry keeps the key the settings remember.
     private readonly Dictionary<string, string> _addresses = new(StringComparer.Ordinal);
     public IReadOnlyList<DeviceBattery> All { get; private set; } = [];
+    // The kind a device's own advertisement told, by key (AppleBatteries: the AirPods model), over the kind of its entries.
+    public IReadOnlyDictionary<string, DeviceKind>? Told { get; set; }
 
     // Returns whether the merged list changed.
     public bool Set(DeviceSource source, IReadOnlyList<DeviceBattery> devices)
     {
         if (devices.Count == 0) _sources.Remove(source); else _sources[source] = devices;
-        var merged = Merge(_sources.Values.SelectMany(list => list), _addresses);
+        var merged = Merge(_sources.Values.SelectMany(list => list), _addresses, Told);
         bool changed = merged.Count != All.Count || merged.Where((device, i) => !device.Same(All[i])).Any();
         All = merged;
         return changed;
@@ -435,7 +437,7 @@ public sealed class DeviceRoster
     // make one). Then a controller without an address (Windows.Gaming.Input, a PlayStation controller's HID) joins one with an
     // address by its vendor and product, but only where that vendor and product is one entry on either side, so two controllers
     // of one model stay two.
-    public static List<DeviceBattery> Merge(IEnumerable<DeviceBattery> devices, IDictionary<string, string>? seen = null)
+    public static List<DeviceBattery> Merge(IEnumerable<DeviceBattery> devices, IDictionary<string, string>? seen = null, IReadOnlyDictionary<string, DeviceKind>? told = null)
     {
         var list = devices.ToList();
         // Phone Link is the primary reading for a phone: while it reports one, the Bluetooth entry of that phone is left
@@ -497,7 +499,8 @@ public sealed class DeviceRoster
             // A device with a Bluetooth address keeps "bt:<address>" as its key, whichever source reads it and whether or not the
             // Bluetooth source lists it now, so a device switched off in the settings stays off.
             string key = group.Select(AddressOf).FirstOrDefault(address => address is not null) is { } address ? "bt:" + address : best.Key;
-            var kind = best.Kind != DeviceKind.Other ? best.Kind : group.Select(device => device.Kind).FirstOrDefault(kind => kind != DeviceKind.Other, DeviceKind.Other);
+            var kind = told is not null && told.TryGetValue(key, out var model) ? model
+                : best.Kind != DeviceKind.Other ? best.Kind : group.Select(device => device.Kind).FirstOrDefault(kind => kind != DeviceKind.Other, DeviceKind.Other);
             bool charging = best.Charging || group.Any(device => device.Charging && (device.Percent is not null
                 || device is { Source: DeviceSource.Hid, Earlier: false, Asleep: false }));
             result.Add(best with { Key = key, Kind = kind, Charging = charging });

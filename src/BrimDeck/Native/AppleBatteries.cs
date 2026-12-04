@@ -26,6 +26,11 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
     // The parts of earbuds, or the one level of a single-unit model (AirPods Max, the one-piece Beats), and the exact AirPods
     // model (AppleAdvert.Product), shown in place of a plain name such as "AirPods".
     private (IReadOnlyList<PartBattery> Parts, BatteryRead? Single, string? Product, DateTimeOffset At)? _last;
+    // The kind each device's advertisement told (AppleAdvert.Kind), by its key, for this session; the roster gives it to the
+    // device (DeviceRoster.Told), also once the buds go quiet in their case, so renamed earbuds keep their icon rather than the
+    // headphones of their Bluetooth class.
+    private readonly Dictionary<string, DeviceKind> _kinds = new(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, DeviceKind> Kinds => _kinds;
     private DispatcherTimer? _retry;
     private TimeSpan _backOff = FirstRetry;
     // Deduplicates identical raw BLE payloads on the watcher thread before parsing or marshaling to the UI thread;
@@ -133,6 +138,7 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
             var model = AppleAdvert.Model(bytes);
             var product = AppleAdvert.Product(bytes);
             var single = AppleAdvert.Single(bytes);
+            var kind = AppleAdvert.Kind(bytes);
             if (parts.Count == 0 && single is null) continue;
             lock (_bleGate) { _lastRawBytes = bytes; _lastDispatchedAt = now; }
             dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
@@ -143,9 +149,11 @@ internal sealed class AppleBatteries(Dispatcher dispatcher, Action<DeviceSource,
                 // A known model's family must be the one the connected device's name tells: AirPods for "Koooki's AirPods Pro",
                 // Beats for "Powerbeats Pro". An unknown model, or a renamed device found by Apple's id, takes any.
                 if (!AppleAdvert.Fits(model, target.Name)) return;
+                bool learned = kind is { } told && (!_kinds.TryGetValue(target.Key, out var known) || known != told);
+                if (kind is { } k) _kinds[target.Key] = k;
                 bool same = _last is { } last && last.Parts.SequenceEqual(parts) && last.Single == single && last.Product == product;
                 _last = (parts, single, product, DateTimeOffset.UtcNow);
-                if (!same) Publish();
+                if (!same || learned) Publish();
             });
         }
     }

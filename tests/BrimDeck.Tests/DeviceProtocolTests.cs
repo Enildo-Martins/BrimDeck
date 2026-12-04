@@ -575,6 +575,20 @@ static class DeviceProtocolTests
             && AppleAdvert.Fits("AirPods Pro", "Koooki's AirPods Pro") && !AppleAdvert.Fits("AirPods Pro", "Powerbeats Pro")
             && AppleAdvert.Fits("AirPods Pro", "我的耳机 - Find My") && AppleAdvert.Fits(null, "Powerbeats Pro"));
 
+        // Regression (#415): renamed AirPods 3 showed the headphones of their Bluetooth class; the advertisement's model tells
+        // the kind, and the roster keeps it for the device also while the buds are quiet in their case.
+        byte[] three = [0x07, 0x19, 0x01, 0x13, 0x20, 0x2B, 0x87, 0x43, 0, 0];
+        byte[] studio = [0x07, 0x19, 0x01, 0x17, 0x20, 0x2B, 0x07, 0x1F, 0, 0];
+        var renamed = new DeviceBattery("bt:AABBCCDDEEFF", "我的耳机 - Find My", DeviceKind.Headphones, DeviceSource.Bluetooth, null) { Address = "AABBCCDDEEFF", Hardware = "004C:2013" };
+        var told = new Dictionary<string, DeviceKind> { ["bt:AABBCCDDEEFF"] = DeviceKind.Earbuds };
+        check("AirPods kind from the advertisement (#415): in-ear and over-ear models, unknown models, and the roster keeping it",
+            AppleAdvert.Kind(three) == DeviceKind.Earbuds && AppleAdvert.Kind(pro) == DeviceKind.Earbuds && AppleAdvert.Kind(four) == DeviceKind.Earbuds
+            && AppleAdvert.Kind(max) == DeviceKind.Headphones && AppleAdvert.Kind(maxUsbC) == DeviceKind.Headphones && AppleAdvert.Kind(studio) == DeviceKind.Headphones
+            && AppleAdvert.Kind(unknownBuds) == DeviceKind.Earbuds && AppleAdvert.Kind(loneLow) is null && AppleAdvert.Kind([0x10, 0x05, 0, 0, 0, 0, 0, 0]) is null
+            && DeviceRoster.Merge([renamed], told: told) is [{ Kind: DeviceKind.Earbuds }]
+            && DeviceRoster.Merge([renamed, renamed with { Source = DeviceSource.Apple, Percent = 70 }], told: told) is [{ Kind: DeviceKind.Earbuds, Percent: 70 }]
+            && DeviceRoster.Merge([renamed]) is [{ Kind: DeviceKind.Headphones }]);
+
         // Apple Magic Trackpad / Mouse / Keyboard (merged from AppleMagicTests).
         var rep90 = new HashSet<byte> { 0x90 };
         check("Apple Magic: BT (004C) & USB (05AC) trackpad/mouse/keyboard matching, AA-cell exclusion, 0x90 report parsing and BT roster merge",
