@@ -166,7 +166,7 @@ public partial class MainWindow
     {
         double total = ContentCanvas.Width - PageMargin.Left - PageMargin.Right;
         if (!double.IsFinite(total) || total <= 0) return EditorColumn;
-        double list = Math.Max(ListMinimum, total * 308 / 760);
+        double list = NoticeListWidth(total);
         return Math.Max(FocusMinimum, total - list) - 20;
     }
 

@@ -28,8 +28,8 @@ public partial class MainWindow
             _questionForms[notice.Id] = form = new QuestionForm(notice, Look, AgendaKeyboard, answers => SubmitAnswers(notice, answers));
         if (form.Parent is Panel panel) panel.Children.Remove(form);
         else if (form.Parent is ContentControl holder) holder.Content = null;
-        return new ScrollViewer { Content = form, Margin = new Thickness(0, 12, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Focusable = false, PanningMode = PanningMode.VerticalOnly, Background = Brushes.Transparent };
+        return PassWheel(new ScrollViewer { Content = form, Margin = new Thickness(0, 12, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false, PanningMode = PanningMode.VerticalOnly, Background = Brushes.Transparent });
     }
 
     // While the user types an answer for the notice in front, the page is not drawn again for a tick or a change of data: a rebuild

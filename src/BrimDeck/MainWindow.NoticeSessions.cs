@@ -244,7 +244,7 @@ public partial class MainWindow
         }
         var scroll = new ScrollViewer { Content = words, Margin = new Thickness(0, 14, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false, PanningMode = PanningMode.VerticalOnly, Background = Brushes.Transparent };
-        _focusScroll = scroll;
+        _focusScroll = PassWheel(scroll);
         NoticeFade.Foot(scroll, WordsFadeHeight);
         stack.Children.Add(scroll);
         return column;
@@ -383,7 +383,8 @@ public partial class MainWindow
     private FrameworkElement TurnsColumn(AgentSession session, DateTimeOffset now)
     {
         var column = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var border = new Border { BorderBrush = UI.Brush(UI.Hairline), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(14, 0, 0, 0), Child = column };
+        // The hairline on its left can be dragged (NoticeListDivider).
+        var border = new Border { BorderBrush = UI.Brush(UI.Hairline), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(ListPadding, 0, 0, 0), Child = new Grid { Children = { column, NoticeListDivider() } } };
         var turns = TurnsOf(session);
         var head = new DroppingLine { Height = 22 };
         DockPanel.SetDock(head, System.Windows.Controls.Dock.Top); column.Children.Add(head);
@@ -409,7 +410,7 @@ public partial class MainWindow
             none.Margin = new Thickness(8, 6, 0, 0); list.Children.Add(none);
         }
         var scroll = new ScrollViewer { Content = list, Margin = new Thickness(-8, NoticeListGap, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly };
-        _pageScroll = scroll;
+        _pageScroll = PassWheel(scroll);
         NoticeFade.Foot(scroll, FadeHeight);
         column.Children.Add(scroll);
         return border;

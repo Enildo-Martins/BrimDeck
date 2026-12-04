@@ -971,10 +971,10 @@ public partial class MainWindow
         _focusKey = FocusKey(focus, now);
         RenderNoticeToolbar();
         if (focus is null) { NoticesContent.Children.Add(_pageEmpty = Empty(center)); WatchPageLive(); return; }
-        // The columns share the width by proportion, but the list never gets less than ListMinimum: at the narrowest page (440) the
-        // proportion alone left it about 170 DIP, too little for a title, a time and a header.
-        NoticesContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(452, GridUnitType.Star), MinWidth = FocusMinimum });
-        NoticesContent.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(308, GridUnitType.Star), MinWidth = ListMinimum });
+        // The columns share the width by proportion (the list's share can be dragged: MainWindow.NoticeColumns.cs), but the list
+        // never gets less than ListMinimum: at the narrowest page (440) the proportion alone left it about 170 DIP, too little for
+        // a title, a time and a header.
+        AddNoticeColumns();
         var left = FocusColumn(focus, center, now);
         // The planner's editor on a focus column too narrow for it takes the list's place as well (MainWindow.NoticeForm.cs); the
         // list stays built, hidden, so its rows and scroll are there again when the editor closes.
@@ -1084,8 +1084,11 @@ public partial class MainWindow
         // A dot and the words centred together by the letters as drawn (DotWords).
         if (color is not null) meta.Children.Add(DotWords(status, 12, 20, color, color, 6, FontWeights.SemiBold));
         else meta.Children.Add(UI.Fixed(status, 12, 20, UI.Secondary, FontWeights.SemiBold));
+        // A notice closed at its source says so here, ahead of what else the line says: the hero has no line for it.
+        string merged = group.Count > 1 ? Loc.T($"{group.Count} 条合并", $"{group.Count} merged") : "";
         string aside = asSession is not null ? SessionMeta(asSession, now)
-            : group.Count > 1 ? Loc.T($"{group.Count} 条合并", $"{group.Count} merged") : NoticeText.OriginName(notice.Origin, notice.Distro);
+            : !ShownPresent(notice) ? Loc.T("来源已关闭", "Closed at the source") + (merged.Length > 0 ? " · " + merged : "")
+            : merged.Length > 0 ? merged : NoticeText.OriginName(notice.Origin, notice.Distro);
         var asideText = UI.Fixed(aside, 11.5, 20, UI.Tertiary); asideText.HorizontalAlignment = HorizontalAlignment.Right;
         meta.Children.Add(asideText);
 
@@ -1112,7 +1115,8 @@ public partial class MainWindow
         var who = new StackPanel { Margin = new Thickness(14, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(who, 1); hero.Children.Add(who);
         // The sender's second line (a project, a branch, a session) stands between the source and the time.
-        // A session's approval or question names the session; what it asks ("请求运行命令") is the third line.
+        // A session's approval or question names the session; what it asks ("请求运行命令") is the third line. Any other notice has
+        // two lines, as a session's focus has (SessionHero): its kind ("消息") on a third said nothing the status line does not.
         string SourceWords(DateTimeOffset at) => notice.AppName + (notice.Context.Length > 0 ? " · " + notice.Context : "") + " · " + NoticeText.Relative(notice.ReceivedAt, at);
         var source = SelectableWords(asSession is not null ? asSession.Name + (asSession.Project.Length > 0 ? " · " + asSession.Project : "") : SourceWords(now), 12, 17, UI.Secondary, line: true);
         who.Children.Add(TrimmedLine(source));
@@ -1124,8 +1128,7 @@ public partial class MainWindow
         title.Margin = new Thickness(0, 2, 0, 0);
         if (asSession is null && shown.HasCode && notice.Title.Length > 0) AutomationProperties.SetName(title, shown.SpokenTitle);
         who.Children.Add(TrimmedLine(title));
-        string context = asSession is not null ? shown.Title
-            : ShownPresent(notice) ? NoticeText.CategoryName(notice.Category) : Loc.T("来源已关闭这条通知", "Closed at the source");
+        string context = asSession is not null ? shown.Title : "";
         Grid? contextLine = null;
         if (context.Length > 0) { var ctx = SelectableWords(context, 12, 17, UI.Tertiary, line: true); ctx.Margin = new Thickness(0, 2, 0, 0); contextLine = TrimmedLine(ctx); who.Children.Add(contextLine); }
         // On a narrow column the cover is smaller, and the third line is left out where it does not fit whole: cut, it says too
@@ -1191,7 +1194,7 @@ public partial class MainWindow
         }
         var scroll = new ScrollViewer { Content = words, Margin = new Thickness(0, 14, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly,
             Background = Brushes.Transparent };
-        _focusScroll = scroll;
+        _focusScroll = PassWheel(scroll);
         // A right click on the words or on the lines beside the icon offers to copy what is selected, the whole text and the title.
         // Also after a text box has marked the click handled, and marking it handled here keeps the text box's own menu away.
         void OfferCopy(object sender, MouseButtonEventArgs e)
@@ -1672,7 +1675,8 @@ public partial class MainWindow
             _turnsOf = null; _turnShown = 0;
         }
         var column = new DockPanel { Margin = new Thickness(0, 4, 0, 0) };
-        var border = new Border { BorderBrush = UI.Brush(UI.Hairline), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(14, 0, 0, 0), Child = column };
+        // The hairline on its left can be dragged (NoticeListDivider).
+        var border = new Border { BorderBrush = UI.Brush(UI.Hairline), BorderThickness = new Thickness(1, 0, 0, 0), Padding = new Thickness(ListPadding, 0, 0, 0), Child = new Grid { Children = { column, NoticeListDivider() } } };
         // The title, its count and the tools on one line; when the column is too narrow for that the count goes under them (NoticeHead).
         var head = new NoticeHead();
         DockPanel.SetDock(head, System.Windows.Controls.Dock.Top); column.Children.Add(head);
@@ -1762,7 +1766,8 @@ public partial class MainWindow
         // The space under the header lies outside the viewer too: inside it, the space scrolled away with the rows, and a scrolled
         // list was cut flush to the header.
         var scroll = new ScrollViewer { Content = list, Margin = new Thickness(-8, NoticeListGap, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly };
-        _pageScroll = scroll;
+        // With rows enough to scroll the list keeps the wheel; a short or empty list lets it through to the panel (PassWheel).
+        _pageScroll = PassWheel(scroll);
         // Scrolled to within a view's height of the end, the list adds its next page (ShowMoreNotices).
         scroll.ScrollChanged += (_, e) =>
         {

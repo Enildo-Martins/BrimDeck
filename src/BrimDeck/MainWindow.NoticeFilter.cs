@@ -441,7 +441,7 @@ public partial class MainWindow
     private double PreviewRoom()
     {
         double total = ContentCanvas.Width - PageMargin.Left - PageMargin.Right;
-        double list = Math.Max(ListMinimum, Math.Min(total - FocusMinimum, total * 308 / 760));
+        double list = NoticeListWidth(total);
         return list - 1 - 14 + 8 - 16 - 34 - 8;
     }
 
