@@ -481,9 +481,15 @@ internal sealed partial class WeatherView
         // The curve before now at 40 % and without the fill under it; from now on with it.
         var primary = (Color)ColorConverter.ConvertFromString(Look.Primary);
         List<Point> Curve(Func<int, bool> take) { var list = new List<Point>(); for (int i = 0; i < points.Length; i++) if (take(i) && points[i] is { } value) list.Add(new Point(X(i), Y(value))); return list; }
+        // The curve's lines, which a see-through surface cuts away round the points and the ring under the pointer (CutCurve).
+        var lines = new List<Path>();
         var before = Curve(i => i <= nowAt);
         if (before.Count >= 2)
-            canvas.Children.Add(new Path { Data = SmoothPath(before), Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, Opacity = .4 });
+        {
+            var line = new Path { Data = SmoothPath(before), Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round, Opacity = .4 };
+            lines.Add(line);
+            canvas.Children.Add(line);
+        }
         var curve = Curve(i => i >= nowAt);
         // The fill starts at the line at now, not at the current hour's point, and moves with it (MoveNow).
         RectangleGeometry? fillFrom = null;
@@ -501,7 +507,9 @@ internal sealed partial class WeatherView
             var under = new Path { Data = area, Fill = fill };
             if (nowAt >= 0 && nowAt < hours.Count) under.Clip = fillFrom = new RectangleGeometry(FillRect(At(now.DateTime)));
             canvas.Children.Add(under);
-            canvas.Children.Add(new Path { Data = path, Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round });
+            var line = new Path { Data = path, Stroke = UI.Brush(Look.Primary), StrokeThickness = 1.75, StrokeLineJoin = PenLineJoin.Round };
+            lines.Add(line);
+            canvas.Children.Add(line);
         }
         // A line at now, with "现在" under it among the marks under the hours (nowMark).
         MoveNow = null;
@@ -522,6 +530,19 @@ internal sealed partial class WeatherView
             };
         }
         var surface = UI.Brush(Look.Hex("surface"));
+        // The points stand clear of the curve by an outline of the surface's color, and the ring under the pointer is filled with it.
+        // Over a see-through surface that color would show as dark rounds: there the curve is cut away round them instead.
+        bool clear = Look.Translucent;
+        var holes = new GeometryGroup();
+        void CutCurve(Point? ring)
+        {
+            if (!clear) return;
+            Geometry cut = holes;
+            if (ring is { } at) cut = new GeometryGroup { Children = { holes, new EllipseGeometry(at, 4.5, 4.5) } };
+            var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-length, -height, 3 * length, 3 * height)), cut);
+            clip.Freeze();
+            foreach (var line in lines) line.Clip = clip;
+        }
         // What lies outside the window where it rests is drawn hidden, and shown while the strip slides, so that it slides in with
         // the curve: at rest one outside would show a cut piece at the window's edge.
         var outside = new List<UIElement>();
@@ -536,7 +557,14 @@ internal sealed partial class WeatherView
             if (temperatures[i] is { } value && !double.IsNaN(ringY(i)))
             {
                 double y = ringY(i);
-                var dot = new Ellipse { Width = small ? 6 : 6.5, Height = small ? 6 : 6.5, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
+                double whole = small ? 6 : 6.5;
+                var dot = new Ellipse { Width = whole, Height = whole, Fill = UI.Brush(Past(i) ? Look.Secondary : Look.Primary), Stroke = surface, StrokeThickness = 1.5 };
+                if (clear)
+                {
+                    // The point as large as it shows inside its outline, and the curve cut away where the outline was.
+                    dot.Stroke = null; dot.Width = dot.Height = whole - 3;
+                    holes.Children.Add(new EllipseGeometry(new Point(X(i), y), whole / 2, whole / 2));
+                }
                 Put(dot, X(i) - dot.Width / 2, y - dot.Height / 2, rest);
                 var degree = Words(Degree(value), small ? 11.5 : 12, 16, Past(i) ? Look.Tertiary : Look.Primary);
                 // Above the curve where the figure lies: the highest of this hour's point and its neighbours', which a figure
@@ -550,6 +578,7 @@ internal sealed partial class WeatherView
             var label = Words(WeatherText.Hour(hours[i].Time.Hour), 10.5, 14, Past(i) ? Look.Tertiary : Look.Secondary);
             Put(label, Inside(label, X(i), rest), baseline + (small ? 4 : 6), rest);
         }
+        CutCurve(null);
         // Words centred on an hour, kept inside the window's edges where it rests (those outside it, centred).
         double Inside(FrameworkElement words, double x, bool rest = true)
         {
@@ -732,9 +761,11 @@ internal sealed partial class WeatherView
             Add(hover, new Rectangle { Width = 1, Height = Math.Max(0, baseline - bandTop - 8), Fill = UI.Brush(AgendaDraw.Tint(Look.Primary, .4)) }, x - .5, bandTop + 8);
             if (!double.IsNaN(ringY(i)))
             {
-                var ring = new Ellipse { Width = 9, Height = 9, Fill = surface, Stroke = UI.Brush(Look.Primary), StrokeThickness = 2 };
+                var ring = new Ellipse { Width = 9, Height = 9, Fill = clear ? null : surface, Stroke = UI.Brush(Look.Primary), StrokeThickness = 2 };
                 Add(hover, ring, x - 4.5, ringY(i) - 4.5);
+                CutCurve(new Point(X(i), ringY(i)));
             }
+            else CutCurve(null);
             var tip = HourTip(s, hours[i].Hour, hours[i].Time, temperatures[i], width);
             tip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             double w = tip.DesiredSize.Width;
@@ -742,7 +773,7 @@ internal sealed partial class WeatherView
             double left = x + 8.5 + w <= width ? x + 8.5 : x - 8.5 - w;
             Add(hover, tip, Math.Clamp(left, 0, Math.Max(0, width - w)), icon + 6);
         }
-        window.MouseLeave += (_, _) => { hover.Children.Clear(); hover.Tag = null; };
+        window.MouseLeave += (_, _) => { hover.Children.Clear(); hover.Tag = null; CutCurve(null); };
         System.Windows.Automation.AutomationProperties.SetName(window, Loc.T("逐小时的气温与降水概率", "Hourly temperature and chance of precipitation"));
 
         // Moving the strip: eased over a quarter of a second to a whole hour, or straight to where a drag has it.

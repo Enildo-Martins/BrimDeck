@@ -14,7 +14,9 @@ namespace BrimDeck;
 
 // The collapsed row's stacks of round icons (the unread notices' applications, the coding agents' sessions): each icon round,
 // in an outline of the surface's color so that the one on top stands apart from the one it covers, each next one further right
-// and on top. The front icon of the agents carries the state of its session: a ring around it (turning while it works, slowly
+// and on top. Over a see-through surface (PanelLook.Translucent) an outline in the surface's color would show as a dark ring:
+// there the outline is left out and what lies under it is cut away instead (Stack's cut, State's badge), so that the desktop
+// shows through the gap as it does through the surface. The front icon of the agents carries the state of its session: a ring around it (turning while it works, slowly
 // brightening and dimming while it waits for the user, still once it is done) and a badge at its upper right.
 internal static class CompactStacks
 {
@@ -114,13 +116,14 @@ internal static class CompactStacks
     private static Grid Round(double size, PanelLook look)
     {
         var grid = new Grid { Width = size, Height = size, IsHitTestVisible = false, UseLayoutRounding = false };
-        grid.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
+        if (!look.Translucent) grid.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
         return grid;
     }
 
     // The icons from left to right, each next one on top. An icon may stand in a state's ring (Pad: the ring's room around it),
-    // which leaves the icons' spacing as it is: the icons themselves keep one step apart.
-    public static FrameworkElement Stack(IReadOnlyList<(FrameworkElement Icon, double Pad)> icons, double s)
+    // which leaves the icons' spacing as it is: the icons themselves keep one step apart. cut (a see-through surface): each icon
+    // is cut away where the round of any icon after it lies, as that icon's outline covers it over an opaque surface.
+    public static FrameworkElement Stack(IReadOnlyList<(FrameworkElement Icon, double Pad)> icons, double s, bool cut = false)
     {
         double size = Diameter(s), step = Step(s);
         double most = icons.Count == 0 ? 0 : icons.Max(item => item.Pad), first = icons.Count == 0 ? 0 : icons[0].Pad, last = icons.Count == 0 ? 0 : icons[^1].Pad;
@@ -132,6 +135,20 @@ internal static class CompactStacks
             Canvas.SetLeft(icon, first + i * step - pad); Canvas.SetTop(icon, most - pad);
             canvas.Children.Add(icon);
         }
+        if (cut)
+            for (int i = 0; i < icons.Count - 1; i++)
+            {
+                var (under, pad) = icons[i];
+                double left = first + i * step - pad, top = most - pad;
+                var rounds = new GeometryGroup();
+                for (int j = i + 1; j < icons.Count; j++)
+                {
+                    var (over, overPad) = icons[j];
+                    double rx = over.Width / 2, ry = over.Height / 2;
+                    rounds.Children.Add(new EllipseGeometry(new Point(first + j * step - overPad + rx - left, most - overPad + ry - top), rx, ry));
+                }
+                under.Clip = Without(under.Width, under.Height, rounds);
+            }
         return canvas;
     }
 
@@ -200,6 +217,9 @@ internal static class CompactStacks
     {
         double size = Diameter(s), pad = RingPad(s), whole = size + 2 * pad, stroke = Math.Max(1, Math.Round(1.25 * s * 2) / 2);
         var grid = new Grid { Width = whole, Height = whole, IsHitTestVisible = false, UseLayoutRounding = false };
+        // The ring and the icon, under the badge: over a see-through surface they are cut away round the badge, in place of its outline.
+        var body = new Grid { Width = whole, Height = whole, UseLayoutRounding = false };
+        grid.Children.Add(body);
         bool waits = state is AgentState.Approval or AgentState.Question;
         var color = look.ColorOf(waits ? "caution" : state == AgentState.Working ? "working" : "success");
         var brush = new SolidColorBrush(color);
@@ -209,26 +229,32 @@ internal static class CompactStacks
         {
             // A quarter and a little more of the ring in the working color, over the whole ring faint, turning once a second.
             ring.Stroke = new SolidColorBrush(Color.FromArgb(56, color.R, color.G, color.B));
-            grid.Children.Add(ring);
+            body.Children.Add(ring);
             double r = (whole - stroke) / 2, c = whole / 2;
             var arc = new PathGeometry([new PathFigure(new Point(c, c - r), [new ArcSegment(new Point(c + r, c), new Size(r, r), 0, false, SweepDirection.Clockwise, true)], false)]);
             var turn = new RotateTransform(0, c, c);
             var spinner = new Path { Data = arc, Stroke = brush, StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransform = turn };
-            grid.Children.Add(spinner);
+            body.Children.Add(spinner);
             if (animate) motion = new(spinner, () => turn.BeginAnimation(RotateTransform.AngleProperty, Paced(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever })),
                 () => turn.BeginAnimation(RotateTransform.AngleProperty, null));
         }
         else
         {
             ring.Stroke = brush;
-            grid.Children.Add(ring);
+            body.Children.Add(ring);
         }
         icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
-        grid.Children.Add(icon);
+        body.Children.Add(icon);
         if (state != AgentState.Working)
         {
             var badge = Badge(state, s, look, color);
             grid.Children.Add(badge);
+            if (look.Translucent)
+            {
+                // Where the badge lies: at the upper right, standing out by its margin (Badge).
+                double r = badge.Width / 2;
+                body.Clip = Without(whole, whole, new EllipseGeometry(new Point(whole - badge.Margin.Right - r, badge.Margin.Top + r), r, r));
+            }
             if (waits && animate)
             {
                 // The ring brightens and dims; every 2.4 s the icon gives a short shake and the badge a small pop.
@@ -261,12 +287,12 @@ internal static class CompactStacks
     }
 
     // The badge at the icon's upper right: "!" for an approval, "?" for a question, a tick once done; dark on the state's color,
-    // in an outline of the surface's color.
+    // in an outline of the surface's color (none over a see-through surface, where State cuts the icon away instead).
     private static FrameworkElement Badge(AgentState state, double s, PanelLook look, Color color)
     {
         double size = CompactMusicLayout.Whole(9.5 * s), edge = Math.Max(1, Math.Round(s * 2) / 2), inner = size - 2 * edge;
         var badge = new Grid { Width = size, Height = size, UseLayoutRounding = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -edge, -edge, 0) };
-        badge.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
+        if (!look.Translucent) badge.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
         badge.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = new SolidColorBrush(color) });
         var ink = new SolidColorBrush(Color.FromRgb(0x10, 0x10, 0x12));
         // Drawn on a 10-unit square, so each mark sits in the middle of the badge whatever the font.
@@ -283,6 +309,14 @@ internal static class CompactStacks
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         });
         return badge;
+    }
+
+    // The element's box (and well beyond it) less the given shape, as a clip; frozen, as it never moves.
+    private static Geometry Without(double width, double height, Geometry hole)
+    {
+        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-width, -height, 3 * width, 3 * height)), hole);
+        clip.Freeze();
+        return clip;
     }
 
     // The ring's and the badge's motion at 30 frames a second: it is small, and it runs as long as a session works.

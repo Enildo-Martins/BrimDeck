@@ -76,7 +76,7 @@ public partial class MainWindow
         double s = CompactMusicLayout.SafeScale(scale), dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         // Every session's icon shows its own state: three working sessions turn three rings.
         IReadOnlyList<AgentSession> shown = single ? [stack.Front] : stack.Shown;
-        var stacked = CompactStacks.Stack([.. shown.Select(session => (CompactStacks.State(AgentIcon(session, s), session.State, s, Look, Animates), CompactStacks.RingPad(s)))], s);
+        var stacked = CompactStacks.Stack([.. shown.Select(session => (CompactStacks.State(AgentIcon(session, s), session.State, s, Look, Animates), CompactStacks.RingPad(s)))], s, Look.Translucent);
         CompactWords? text = null;
         string? reserve = null;
         bool waits = stack.Label is AgentLabel.Approval or AgentLabel.Question or AgentLabel.Waiting;

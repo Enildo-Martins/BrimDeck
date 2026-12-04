@@ -301,9 +301,12 @@ internal sealed class DevicesView : FrameworkElement
         string ring = _inks.Ring(device), accent = _inks.Figure(device);
         double cx = r.X + r.Width / 2;
         var center = new Point(cx, r.Y + t.Ring / 2);
+        double badge = Math.Round(t.Ring * .28);
+        bool cut = PushBadgeCut(drawing, device.Charging, center, (t.Ring - t.Stroke) / 2, badge, Look);
         Ring(drawing, center, t.Ring, t.Stroke, device.Lowest is null ? null : Math.Clamp(card.Fill.At(now), 0, 1), ring, look: Look);
         DeviceGlyphs.Draw(drawing, device.Kind, new Rect(cx - t.Icon / 2, center.Y - t.Icon / 2, t.Icon, t.Icon), device.Lowest is null ? Look.Tertiary : Look.Primary);
-        if (device.Charging) Badge(drawing, center, (t.Ring - t.Stroke) / 2, Math.Round(t.Ring * .28), ring, look: Look);
+        if (cut) drawing.Pop();
+        if (device.Charging) Badge(drawing, center, (t.Ring - t.Stroke) / 2, badge, ring, look: Look);
         double top = r.Y + t.Ring + t.Gap;
         Figure(drawing, device, accent, cx, top, t.Figure, t.FigureLine, t.Unit, ppd, centered: true);
         top += t.FigureLine + DeviceTileStep.NameGap;
@@ -321,9 +324,12 @@ internal sealed class DevicesView : FrameworkElement
         var device = card.Device;
         string ring = _inks.Ring(device), accent = _inks.Figure(device);
         var center = new Point(r.X + s.Ring / 2, r.Y + s.Ring / 2);
+        double badge = Math.Round(s.Ring * .22);
+        bool cut = PushBadgeCut(drawing, device.Charging, center, (s.Ring - s.Stroke) / 2, badge, Look);
         Ring(drawing, center, s.Ring, s.Stroke, device.Lowest is null ? null : Math.Clamp(card.Fill.At(now), 0, 1), ring, look: Look);
         DeviceGlyphs.Draw(drawing, device.Kind, new Rect(center.X - s.Icon / 2, center.Y - s.Icon / 2, s.Icon, s.Icon), device.Lowest is null ? Look.Tertiary : Look.Primary);
-        if (device.Charging) Badge(drawing, center, (s.Ring - s.Stroke) / 2, Math.Round(s.Ring * .22), ring, look: Look);
+        if (cut) drawing.Pop();
+        if (device.Charging) Badge(drawing, center, (s.Ring - s.Stroke) / 2, badge, ring, look: Look);
         double x = r.X + s.Ring + s.Gap, width = Math.Max(10, r.Right - x);
         string what = string.Join(" · ", new[] { Devices.KindName(device.Kind), Detail(device, _inks.Level(device)) }.Distinct());
         var (name, detail) = Texts(card, device.Name, what, width, s.Name, s.Detail, Look.Primary, _inks.Detail(device), ppd);
@@ -447,14 +453,33 @@ internal sealed class DevicesView : FrameworkElement
         drawing.DrawGeometry(null, pen, geometry);
     }
 
+    private static Point BadgeAt(Point center, double radius) => new(center.X + radius * .7071, center.Y + radius * .7071);
+    private static double BadgeCut(double size) => Math.Max(1.5, size * .18);
+
+    // Drawn before the ring and the icon of a device that charges: over a see-through surface, keeps them out of the badge and its
+    // outline, as the outline in the page's color covers them over an opaque one. Returns whether a clip was pushed (Pop it after).
+    internal static bool PushBadgeCut(DrawingContext drawing, bool charging, Point center, double radius, double size, PanelLook look)
+    {
+        if (!charging || !look.Translucent) return false;
+        var at = BadgeAt(center, radius);
+        double r = size / 2 + BadgeCut(size), reach = 2 * radius + r + 4;
+        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(center.X - reach, center.Y - reach, 2 * reach, 2 * reach)),
+            new EllipseGeometry(at, r, r));
+        clip.Freeze();
+        drawing.PushClip(clip);
+        return true;
+    }
+
     // The charging mark: a disc in the ring's (charging) color on the ring at its lower right, set off from it by the page's own color, with
     // a bolt in that color inside.
+    // Over a see-through surface the page's color would show as a dark round: there the outline is left out, and what lies under
+    // the badge is cut away instead (PushBadgeCut).
     internal static void Badge(DrawingContext drawing, Point center, double radius, double size, string color, PanelLook? look = null)
     {
         var Look = look ?? PanelTheme.Main;
-        var at = new Point(center.X + radius * .7071, center.Y + radius * .7071);
-        double cut = Math.Max(1.5, size * .18);
-        drawing.DrawEllipse(UI.Brush(Look.Hex("surface")), null, at, size / 2 + cut, size / 2 + cut);
+        var at = BadgeAt(center, radius);
+        double cut = BadgeCut(size);
+        if (!Look.Translucent) drawing.DrawEllipse(UI.Brush(Look.Hex("surface")), null, at, size / 2 + cut, size / 2 + cut);
         drawing.DrawEllipse(UI.Brush(color), null, at, size / 2, size / 2);
         double bolt = size * .66;
         DeviceGlyphs.Bolt(drawing, new Rect(at.X - bolt / 2, at.Y - bolt / 2, bolt, bolt), Look.Hex("surface"));

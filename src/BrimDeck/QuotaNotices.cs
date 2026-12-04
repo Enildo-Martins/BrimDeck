@@ -80,7 +80,11 @@ internal static class QuotaNotices
     {
         if (Ring(notice, settings, look, Math.Round(size * .7), .157) is not { } ring) return null;
         ring.HorizontalAlignment = HorizontalAlignment.Center; ring.VerticalAlignment = VerticalAlignment.Center;
-        return new Grid { Width = size, Height = size, IsHitTestVisible = false, Children = { new System.Windows.Shapes.Ellipse { Fill = UI.Brush(look.Hex("surface")) }, ring } };
+        // Over a see-through surface the disc would show as a dark round: the stack cuts the icon under it away instead (CompactStacks.Stack).
+        var mark = new Grid { Width = size, Height = size, IsHitTestVisible = false };
+        if (!look.Translucent) mark.Children.Add(new System.Windows.Shapes.Ellipse { Fill = UI.Brush(look.Hex("surface")) });
+        mark.Children.Add(ring);
+        return mark;
     }
 
     // On the notices page: the ring on a plate tinted with its color, as an application without an icon shows its letter

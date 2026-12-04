@@ -2029,13 +2029,24 @@ public partial class MainWindow
         // A contact's avatar, round, as Windows shows it; on the focus's cover the application's icon sits on its corner.
         if (NoticeLetter.ShowsPicture(notice, Settings) && _app.Notices.Icons.Get(notice.Picture, out _) is { } avatar)
         {
-            plate.Children.Add(NoticeLetter.Round(avatar, size));
+            var face = NoticeLetter.Round(avatar, size);
+            plate.Children.Add(face);
             if (cover && _app.Notices.Icons.Get(notice.IconRef, out _) is { } logo)
             {
                 var small = new Image { Source = logo, Stretch = Stretch.Uniform, Width = 20, Height = 20 };
                 // A 128 pixel icon drawn at 20 DIPs is jagged and blurred unless WPF scales it down with its best filter.
                 RenderOptions.SetBitmapScalingMode(small, BitmapScalingMode.HighQuality);
-                var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = new SolidColorBrush(PanelTheme.ColorOf("surface")), Padding = new Thickness(2),
+                // The badge's frame in the surface's color sets it off from the avatar. Over a see-through surface that color would
+                // show as a dark square: there the avatar is cut away where the frame lies instead (the badge's place: below).
+                bool clear = Look.Translucent;
+                if (clear)
+                {
+                    var cut = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-4, -4, size + 8, size + 8)),
+                        new RectangleGeometry(new Rect(size - 20, size - 20, 24, 24), 8, 8));
+                    cut.Freeze();
+                    face.Clip = cut;
+                }
+                var badge = new Border { Width = 24, Height = 24, CornerRadius = new CornerRadius(8), Background = clear ? null : new SolidColorBrush(PanelTheme.ColorOf("surface")), Padding = new Thickness(2),
                     HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -4, -4), Child = small };
                 plate.Children.Add(badge);
             }

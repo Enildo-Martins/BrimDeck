@@ -65,11 +65,14 @@ internal sealed class DeviceStrip : FrameworkElement
         {
             var middle = new Point(x + ring / 2, center);
             if (device.Earlier) drawing.PushOpacity(DevicesView.EarlierOpacity);
+            double badge = Math.Round(7.5 * _scale, MidpointRounding.AwayFromZero);
+            bool cut = DevicesView.PushBadgeCut(drawing, device.Charging, middle, (ring - stroke) / 2, badge, Look);
             DevicesView.Ring(drawing, middle, ring, stroke, device.Percent is { } p ? Devices.Clamp(p) / 100.0 : null, device.Ring, look: Look);
             if (device.Percent is null) drawing.PushOpacity(.5);
             DeviceGlyphs.Draw(drawing, device.Kind, new Rect(middle.X - icon / 2, middle.Y - icon / 2, icon, icon), Look.Primary);
             if (device.Percent is null) drawing.Pop();
-            if (device.Charging) DevicesView.Badge(drawing, middle, (ring - stroke) / 2, Math.Round(7.5 * _scale, MidpointRounding.AwayFromZero), device.Ring, look: Look);
+            if (cut) drawing.Pop();
+            if (device.Charging) DevicesView.Badge(drawing, middle, (ring - stroke) / 2, badge, device.Ring, look: Look);
             if (_devices.Figures)
             {
                 CompactText.Draw(drawing, this, Devices.Figure(device.Percent), Fonts.Face(UiFontRole.Panel), _font, UI.Brush(device.Percent is null ? Look.Tertiary : device.Figure),

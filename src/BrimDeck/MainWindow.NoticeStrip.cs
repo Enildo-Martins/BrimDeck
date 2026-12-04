@@ -71,7 +71,7 @@ public partial class MainWindow
         if (apps.Count == 0) marks.Add(CompactStacks.Plate(CompactStacks.Diameter(s), s, Look, NoticeBadges.Glyph(NoticeGlyph.Bell, Math.Round(CompactStacks.Diameter(s) * .5), Look.ColorOf("textPrimary"))));
         // Oldest of those shown at the left, the newest at the right, on top.
         else foreach (var notice in (single ? apps.Take(1) : apps).Reverse()) marks.Add(NoticeStripIcon(notice, s));
-        var stack = CompactStacks.Stack([.. marks.Select(mark => (mark, 0.0))], s);
+        var stack = CompactStacks.Stack([.. marks.Select(mark => (mark, 0.0))], s, Look.Translucent);
         var number = CompactStacks.Words(count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture), s, Look.Primary);
         var badge = CompactStacks.Row(stack, number, s, dpi);
         string tip = Loc.T($"{count} 条未读通知", Loc.Count(count, "unread notice", "unread notices")) + (apps.Count > 0 ? Loc.T("：", ": ") + string.Join(Loc.T("、", ", "), apps.Select(notice => notice.AppName)) : "");

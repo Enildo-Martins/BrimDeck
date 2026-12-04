@@ -125,10 +125,31 @@ internal sealed partial class WeatherView
             brush.GradientStops.Add(new GradientStop(Color.FromRgb(cold.R, cold.G, cold.B), 0));
             brush.GradientStops.Add(new GradientStop(Color.FromRgb(middle.R, middle.G, middle.B), .55));
             brush.GradientStops.Add(new GradientStop(Color.FromRgb(warm.R, warm.G, warm.B), 1));
-            Add(canvas, new Border { Width = right - left, Height = 4, CornerRadius = new CornerRadius(2), Background = brush }, left, 2);
+            var span = new Border { Width = right - left, Height = 4, CornerRadius = new CornerRadius(2), Background = brush };
+            Add(canvas, span, left, 2);
             if (now is { } current)
-                Add(canvas, new Ellipse { Width = 8, Height = 8, Fill = UI.Brush(Look.Primary), Stroke = UI.Brush(Look.Hex("surface")), StrokeThickness = 2 }, Math.Clamp(X(current), left, right) - 4, 0);
+            {
+                double at = Math.Clamp(X(current), left, right);
+                var dot = new Ellipse { Width = 8, Height = 8, Fill = UI.Brush(Look.Primary), Stroke = UI.Brush(Look.Hex("surface")), StrokeThickness = 2 };
+                // The dot stands clear of the bar by an outline of the surface's color. Over a see-through surface that color would
+                // show as a dark ring: there the track and the span are cut away round the dot instead.
+                if (Look.Translucent)
+                {
+                    dot.Stroke = null; dot.Width = dot.Height = 4;
+                    track.Clip = Hole(width, at, 2);
+                    span.Clip = Hole(right - left, at - left, 2);
+                }
+                Add(canvas, dot, at - dot.Width / 2, 4 - dot.Height / 2);
+            }
         }
         return canvas;
+    }
+
+    // A bar 4 high less a round 8 across centred at x on its midline: where today's dot and its outline lie.
+    private static Geometry Hole(double width, double x, double middle)
+    {
+        var clip = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-8, -8, width + 16, 20)), new EllipseGeometry(new Point(x, middle), 4, 4));
+        clip.Freeze();
+        return clip;
     }
 }

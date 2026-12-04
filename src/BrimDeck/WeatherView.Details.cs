@@ -167,7 +167,21 @@ internal sealed partial class WeatherView
         double share = (band + Math.Clamp((aqi - edges[band]) / (edges[band + 1] - edges[band]), 0, 1)) / 6;
         var dot = new Ellipse { Width = 10, Height = 10, Fill = UI.Brush(Look.Primary), Stroke = UI.Brush(Look.Hex("surface")), StrokeThickness = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, -3, 0, -3) };
         grid.Children.Add(dot);
-        grid.SizeChanged += (_, e) => dot.Margin = new Thickness(Math.Clamp(share * e.NewSize.Width - 5, -5, e.NewSize.Width - 5), -3, 0, -3);
+        // The dot stands clear of the bands by an outline of the surface's color. Over a see-through surface that color would show
+        // as a dark ring: there the bands are cut away round the dot instead, and the dot is as large as it shows inside its outline.
+        if (Look.Translucent)
+        {
+            dot.Stroke = null; dot.Width = dot.Height = 6; dot.Margin = new Thickness(0, -1, 0, -1);
+            grid.SizeChanged += (_, e) =>
+            {
+                double x = Math.Clamp(share * e.NewSize.Width, 0, e.NewSize.Width);
+                dot.Margin = new Thickness(x - 3, -1, 0, -1);
+                var cut = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-8, -8, e.NewSize.Width + 16, 20)), new EllipseGeometry(new Point(x, 2), 5, 5));
+                cut.Freeze();
+                clip.Clip = cut;
+            };
+        }
+        else grid.SizeChanged += (_, e) => dot.Margin = new Thickness(Math.Clamp(share * e.NewSize.Width - 5, -5, e.NewSize.Width - 5), -3, 0, -3);
         return grid;
     }
 
