@@ -670,6 +670,20 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
             list.Add(new DeviceBattery(key, name, kind, DeviceSource.Hid, null) { Hardware = hardware });
             read.Add(hardware);
         }
+        // The MK870 in #397 has no collection that a battery reader claims. FL's driver lists its
+        // yzw_k210 on the keyboard collection itself. This descriptor is shared with other keyboards,
+        // so list the USB product name and send no vendor command. A real reading above takes priority.
+        var listedKeyboards = new HashSet<string>();
+        foreach (var info in infos.Where(info => !info.Bluetooth && info is
+            { Vendor: 0x05AC, Product: 0x024F, UsagePage: 1, Usage: 6, FeatureLength: 65 }))
+        {
+            string hardware = Devices.Hardware(info.Vendor, info.Product);
+            string key = Key("hid", info);
+            if (read.Contains(hardware) || claimed.Contains(info.Path) || !listedKeyboards.Add(key)) continue;
+            if (!found.TryGetValue(DeviceSource.Hid, out var list)) found[DeviceSource.Hid] = list = [];
+            string name = NameOf(info, Devices.KindName(DeviceKind.Keyboard) + " (" + hardware + ")");
+            list.Add(new DeviceBattery(key, name, DeviceKind.Keyboard, DeviceSource.Hid, null) { Hardware = hardware });
+        }
         return silent;
     }
 
