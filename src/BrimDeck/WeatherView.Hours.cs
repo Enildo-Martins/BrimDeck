@@ -918,7 +918,7 @@ internal sealed partial class WeatherView
     // The tip of an hour: "16时  小雨 11°C  降水概率 80%  东北风 4 级  空气 优", and the humidity and amount where the source gives them.
     private FrameworkElement HourTip(WeatherSnapshot s, HourPoint hour, DateTime time, double? temperature, double room)
     {
-        var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
+        var line = new BrowserLabel { FontFamily = UI.PanelFont, FontSize = 11.5, Foreground = UI.Brush(Look.Primary), TextWrapping = TextWrapping.NoWrap };
         Typography.SetNumeralAlignment(line, FontNumeralAlignment.Tabular);
         string hourLabel = WeatherText.Hour(time.Hour);
         line.Inlines.Add(new Run(hourLabel) { FontWeight = FontWeights.SemiBold });

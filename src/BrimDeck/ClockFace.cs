@@ -314,7 +314,7 @@ internal sealed class ClockFace : FrameworkElement
                 if (label is { } after)
                 {
                     double at = x + 3 * k;
-                    x = Draw(dc, at, CompactText.Exact(after.Face, after.Size, InkKind.Letters, middle, after.Text), paint, after);
+                    x = Draw(dc, at, ClockBaseline(after, InkKind.Letters, middle), paint, after);
                     Note(dc, after.Text, after.Face, after.Size, middle, at, x - at, InkKind.Letters);
                 }
                 return x - start;
@@ -337,9 +337,7 @@ internal sealed class ClockFace : FrameworkElement
     // (ChineseFonts), or the panel's font for the plain styles. The drawn styles draw its digits, slashes and dashes as they draw the
     // time's, and set the rest in the panel's font.
     //
-    // Its letters are drawn as text, not as outlines (AsText): the island gives its text ClearType (TextClarity), which outlines never
-    // get, and at the date's small size grayscale outlines were blurred beside the island's other text. For the same reason they are
-    // dimmed by a fainter brush, not an opacity layer, which would turn them back to grayscale.
+    // Date letters retain their own brush opacity when the clock dims them.
     private double DateLine(DrawingContext? dc, string text, double x, Brush paint, double ink, double middle)
     {
         bool dim = dc is not null && !_plain;
@@ -379,20 +377,18 @@ internal sealed class ClockFace : FrameworkElement
             {
                 // Chinese in a face of the same kind as the clock's (ChineseFace), its characters as tall as the digits; the panel's
                 // font where the style has none of its own.
-                var run = own ? new Run(part, face, ink / InkPerEm(face), spacing, AsText: true)
-                    : ChineseFace() is { } chinese ? new Run(part, chinese, ink / InkPerEm(chinese, "日"), Cells: false, AsText: true)
-                    : new Run(part, Plain, ink / InkPerEm(Plain) * other, Cells: false, AsText: true);
-                // Centred on the line by its own ink as the row's other words are (CompactText.Place): as text where it can stand on a
-                // whole pixel within a tenth of one, as its outline otherwise. Its size stays.
-                var (baseline, outline) = CompactText.Place(run.Face, run.Size * _scale, CompactText.Kind(part), middle * _scale, PixelsPerDip, part);
-                var shown = run with { AsText = !outline };
+                var run = own ? new Run(part, face, ink / InkPerEm(face), spacing)
+                    : ChineseFace() is { } chinese ? new Run(part, chinese, ink / InkPerEm(chinese, "日"), Cells: false)
+                    : new Run(part, Plain, ink / InkPerEm(Plain) * other, Cells: false);
+                // Place the measured ink on the closest whole-pixel baseline.
+                double baseline = CompactText.PlaceClockText(run.Face, run.Size * _scale, CompactText.Kind(part), middle * _scale, PixelsPerDip, part);
                 var kind = CompactText.Kind(part);
                 _dateExtent = Math.Max(_dateExtent, kind == InkKind.Digits ? DigitsInk(run).Height : CompactText.InkHeight(run.Face, run.Size, kind, part));
                 // As for the drawn digits: a narrow first digit (a 1 in its digit's cell) starts where a 0's ink would.
-                if (i == 0 && own && char.IsAsciiDigit(part[0])) x -= FontLead(part[0], shown) - FontLead('0', shown);
+                if (i == 0 && own && char.IsAsciiDigit(part[0])) x -= FontLead(part[0], run) - FontLead('0', run);
                 double from = x;
-                x = Draw(dc, x, baseline / _scale, letters, shown);
-                Note(dc, part, run.Face, run.Size, middle, from, x - from, CompactText.Kind(part), outline);
+                x = Draw(dc, x, baseline / _scale, letters, run);
+                Note(dc, part, run.Face, run.Size, middle, from, x - from, CompactText.Kind(part));
             }
             i = end;
         }
@@ -406,7 +402,7 @@ internal sealed class ClockFace : FrameworkElement
     // returns the width. face: null for glyphs drawn here (dots, pixels, segments), which are centred by their own pattern; text in
     // a font is filled as its outline unless the date's letters stand as text (outline false).
     // ink: the height of its ink, which a font's digits give by themselves.
-    private double Note(DrawingContext? dc, string text, Typeface? face, double size, double middle, double x, double width, InkKind kind = InkKind.Digits, bool outline = true, double ink = 0)
+    private double Note(DrawingContext? dc, string text, Typeface? face, double size, double middle, double x, double width, InkKind kind = InkKind.Digits, bool outline = false, double ink = 0)
     {
         if (dc is not null && CompactText.Drawn is not null)
         {
@@ -454,9 +450,8 @@ internal sealed class ClockFace : FrameworkElement
         _ => (Plain, 0)
     };
 
-    // Letter spacing is in ems and falls between characters. Digits in a cell run take the widest digit's advance. AsText: drawn as
-    // text rather than as outlines (DateLine).
-    private readonly record struct Run(string Text, Typeface Face, double Size, double Spacing = 0, double Opacity = 1, bool Cells = true, bool AsText = false);
+    // Letter spacing is in ems and falls between characters. Digits in a cell run take the widest digit's advance.
+    private readonly record struct Run(string Text, Typeface Face, double Size, double Spacing = 0, double Opacity = 1, bool Cells = true);
     private double RunWidth(Run run) => Draw(null, 0, 0, Brushes.White, run);
     // Returns where the run ends.
     private double Draw(DrawingContext? dc, double x, double baseline, Brush paint, Run run)
@@ -468,7 +463,7 @@ internal sealed class ClockFace : FrameworkElement
         if (!run.Cells && run.Spacing == 0)
         {
             var glyph = GlyphOf(run.Text, run);
-            PaintGlyph(dc, run.Text, run, glyph, new Point(x, baseline - glyph.Baseline), paint);
+            PaintGlyph(dc, glyph.Text, new Point(x, baseline - glyph.Baseline), paint);
             x += glyph.Advance;
         }
         else for (int i = 0; i < run.Text.Length; i++)
@@ -476,14 +471,14 @@ internal sealed class ClockFace : FrameworkElement
             string ch = run.Text[i] is >= '0' and <= '9' ? DigitStrings[run.Text[i] - '0'] : run.Text[i] == ':' ? ":" : run.Text[i].ToString();
             var glyph = GlyphOf(ch, run);
             double advance = glyph.Advance, box = run.Cells && char.IsAsciiDigit(run.Text[i]) ? cell : advance;
-            PaintGlyph(dc, ch, run, glyph, new Point(x + (box - advance) / 2, baseline - glyph.Baseline), paint);
+            PaintGlyph(dc, glyph.Text, new Point(x + (box - advance) / 2, baseline - glyph.Baseline), paint);
             x += box + (i < run.Text.Length - 1 ? spacing : 0);
         }
         if (dim) dc!.Pop();
         return x;
     }
     private static readonly string[] DigitStrings = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"];
-    private static readonly Dictionary<(string, Typeface, double, double), (double Advance, double Baseline, Geometry Outline)> GlyphCache = [];
+    private static readonly Dictionary<(string, Typeface, double, double), (double Advance, double Baseline, FormattedText Text)> GlyphCache = [];
     private static int s_cacheFontVersion = -1;
     private static void KeepClockCachesFresh()
     {
@@ -491,32 +486,21 @@ internal sealed class ClockFace : FrameworkElement
         s_cacheFontVersion = Fonts.Version;
         GlyphCache.Clear(); DigitCells.Clear(); Inks.Clear(); DigitsInks.Clear(); DigitHeights.Clear(); SampleHeights.Clear();
     }
-    private (double Advance, double Baseline, Geometry Outline) GlyphOf(string text, Run run)
+    private (double Advance, double Baseline, FormattedText Text) GlyphOf(string text, Run run)
     {
         var key = (text, run.Face, run.Size, PixelsPerDip);
         if (GlyphCache.TryGetValue(key, out var cached)) return cached;
         var formatted = Text(text, run, Brushes.White);
-        var outline = StreamedGeometry.From(formatted.BuildGeometry(new Point()));
         if (GlyphCache.Count >= 512) GlyphCache.Clear();
-        return GlyphCache[key] = (formatted.WidthIncludingTrailingWhitespace, formatted.Baseline, outline);
+        return GlyphCache[key] = (formatted.WidthIncludingTrailingWhitespace, formatted.Baseline, formatted);
     }
-    // DrawText moves each line to the nearest whole device pixel, which undoes the sub-pixel baseline from Baseline below:
-    // at 11.5 DIP the cap height is not a whole number of pixels, so the snapped digits end up to half a pixel off centre.
-    // Filling the glyph outlines keeps the exact position the metrics give. Solid colors reuse the cached frozen outline via
-    // TranslateTransform; gradient brushes build at origin so absolute gradient coordinates remain exact.
-    private void PaintGlyph(DrawingContext? dc, string text, Run run, (double Advance, double Baseline, Geometry Outline) glyph, Point origin, Brush paint)
+    // Keep the clock's existing cells and letter spacing, including its embedded clock faces.
+    private void PaintGlyph(DrawingContext? dc, FormattedText text, Point origin, Brush paint)
     {
-        if (dc is null) return;
-        if (run.AsText) { dc.DrawText(Text(text, run, paint), origin); return; }
-        if (paint is SolidColorBrush)
-        {
-            dc.PushTransform(new TranslateTransform(origin.X, origin.Y));
-            dc.DrawGeometry(paint, null, glyph.Outline);
-            dc.Pop();
-            return;
-        }
-        var outline = Text(text, run, paint).BuildGeometry(origin); outline.Freeze();
-        dc.DrawGeometry(paint, null, outline);
+        if (dc == null) return;
+        var grid = CompactRaster.Grid(this, PixelsPerDip);
+        grid = grid with { X = grid.X * _scale, Y = grid.Y * _scale };
+        GlyphPaint.Draw(dc, text, origin, grid, paint is SolidColorBrush ? TextSurface.Behind(this) : null, paint);
     }
     private static readonly Dictionary<(Typeface, double, double), double> DigitCells = [];
     private double DigitCell(Run run)
@@ -550,9 +534,10 @@ internal sealed class ClockFace : FrameworkElement
     // centred (CompactText), so the time does not move up or down as its digits change.
     private double Baseline(Run run, double middle)
     {
-        var ink = DigitsInk(run);
-        return middle - (ink.Top + ink.Bottom) / 2;
+        return ClockBaseline(run, InkKind.Digits, middle);
     }
+    private double ClockBaseline(Run run, InkKind kind, double middle) =>
+        CompactText.PlaceClockText(run.Face, run.Size * _scale, kind, middle * _scale, PixelsPerDip, run.Text) / _scale;
     private Rect DigitsInk(Run run)
     {
         KeepClockCachesFresh();

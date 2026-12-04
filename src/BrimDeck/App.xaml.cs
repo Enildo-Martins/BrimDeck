@@ -11,6 +11,8 @@ namespace BrimDeck;
 
 public partial class App : Application
 {
+    public App() => InputInk.Register();
+
     private Mutex? _mutex;
     private EventWaitHandle? _settingsEvent;
     private RegisteredWaitHandle? _listener;

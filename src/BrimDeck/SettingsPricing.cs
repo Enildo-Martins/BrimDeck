@@ -63,7 +63,7 @@ public sealed partial class SettingsWindow
                 style.Setters.Add(new EventSetter(ToolTipOpeningEvent,new ToolTipEventHandler((sender,e)=>{if(sender is TextBlock block&&!UI.IsCut(block))e.Handled=true;})));}
             if(column.Item2!=nameof(PriceRow.Name))style.Setters.Add(new Setter(TextBlock.TextAlignmentProperty,TextAlignment.Right));
             // The application's TextBlock style wraps; a heading stays on one line.
-            _priceTable.Columns.Add(new DataGridTextColumn {Header=new TextBlock {Text=column.Item1,TextWrapping=TextWrapping.NoWrap},Binding=new Binding(column.Item2),Width=new DataGridLength(column.Item3,DataGridLengthUnitType.Star),ElementStyle=style,
+            _priceTable.Columns.Add(new PriceTextColumn {Header=new BrowserLabel {Text=column.Item1,TextWrapping=TextWrapping.NoWrap},Binding=new Binding(column.Item2),Width=new DataGridLength(column.Item3,DataGridLengthUnitType.Star),ElementStyle=style,
                 HeaderStyle=column.Item2==nameof(PriceRow.Name)?_priceTable.ColumnHeaderStyle:numericHeader});
         }
         var factory=new FrameworkElementFactory(typeof(Button));factory.SetValue(StyleProperty,FindResource("SettingsButton"));factory.SetValue(ContentControl.ContentProperty,Loc.T("编辑", "Edit"));factory.SetValue(FontSizeProperty,11d);factory.SetValue(Control.PaddingProperty,new Thickness(4,5,4,5));
@@ -189,4 +189,14 @@ public sealed partial class SettingsWindow
         return dialog;
     }
     private static void WindowChromeVisible(UIElement element)=>System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(element,true);
+    private sealed class PriceTextColumn : DataGridTextColumn
+    {
+        protected override FrameworkElement GenerateElement(DataGridCell cell, object dataItem)
+        {
+            var label = new BrowserLabel { Style = ElementStyle };
+            if (Binding != null) BindingOperations.SetBinding(label, TextBlock.TextProperty, Binding);
+            return label;
+        }
+    }
+
 }

@@ -26,7 +26,7 @@ internal sealed record PowerOptions(PowerStyle Style, int Low, bool Battery, Rea
 // The parts come in as the page opens (PowerOptions.Animate), whether or not a reading is there yet: each rises a few DIP into place as
 // it fades in, the battery a beat after the power; the battery's fill eases to its reading and the curve is drawn from left to right.
 // The figures show each reading as it comes, as the page's other figures do. Before the first reading they are dashes.
-internal sealed class PowerBlock : FrameworkElement
+internal sealed class PowerBlock : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -144,7 +144,7 @@ internal sealed class PowerBlock : FrameworkElement
         for (int i = 0; i < rows; i++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         void Put(string text, int row, int column, bool dim, HorizontalAlignment align, Thickness margin, int span = 1)
         {
-            var block = new TextBlock { Text = text, HorizontalAlignment = align, Margin = margin, Opacity = dim ? .65 : 1 };
+            var block = new BrowserLabel { Text = text, HorizontalAlignment = align, Margin = margin, Opacity = dim ? .65 : 1 };
             System.Windows.Documents.Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
             Grid.SetRow(block, row); Grid.SetColumn(block, column); Grid.SetColumnSpan(block, span);
             grid.Children.Add(block);
@@ -166,7 +166,7 @@ internal sealed class PowerBlock : FrameworkElement
         var content = new StackPanel();
         content.Children.Add(grid);
         for (int n = 0; n < table.Notes.Count; n++)
-            content.Children.Add(new TextBlock
+            content.Children.Add(new BrowserLabel
             {
                 Text = table.Notes[n], TextWrapping = TextWrapping.Wrap, MaxWidth = 420,
                 HorizontalAlignment = HorizontalAlignment.Left, Opacity = .65,

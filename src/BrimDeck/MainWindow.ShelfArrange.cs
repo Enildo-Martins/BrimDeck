@@ -339,19 +339,19 @@ public partial class MainWindow
             double step = nameSize + (compact ? 1 : 2);
             var letters = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center };
             foreach (char letter in name)
-                letters.Children.Add(new TextBlock { Text = letter.ToString(), FontFamily = UI.PanelFont, FontSize = nameSize, FontWeight = FontWeights.SemiBold, Foreground = inkBrush,
+                letters.Children.Add(new BrowserLabel { Text = letter.ToString(), FontFamily = UI.PanelFont, FontSize = nameSize, FontWeight = FontWeights.SemiBold, Foreground = inkBrush,
                     TextAlignment = TextAlignment.Center, Height = step, LineHeight = step, LineStackingStrategy = LineStackingStrategy.BlockLineHeight });
             label = letters; length = step * name.Length;
         }
         else
         {
-            label = new TextBlock { Text = name, FontFamily = UI.PanelFont, FontSize = nameSize, FontWeight = FontWeights.SemiBold, Foreground = inkBrush,
+            label = new BrowserLabel { Text = name, FontFamily = UI.PanelFont, FontSize = nameSize, FontWeight = FontWeights.SemiBold, Foreground = inkBrush,
                 HorizontalAlignment = HorizontalAlignment.Center, LayoutTransform = new RotateTransform(90) };
             length = Math.Ceiling(TextWidth(name, nameSize, FontWeights.SemiBold));
         }
         label.Margin = new Thickness(0, gap, 0, 0); label.VerticalAlignment = VerticalAlignment.Top;
 
-        var number = new TextBlock { Text = count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture), FontFamily = UI.PanelFont, FontSize = countSize, Foreground = faintBrush,
+        var number = new BrowserLabel { Text = count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture), FontFamily = UI.PanelFont, FontSize = countSize, Foreground = faintBrush,
             HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, compact ? 4 : 6, 0, 0) };
         Typography.SetNumeralAlignment(number, FontNumeralAlignment.Tabular);
 

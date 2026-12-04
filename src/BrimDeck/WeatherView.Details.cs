@@ -69,7 +69,7 @@ internal sealed partial class WeatherView
 
     private FrameworkElement GroupHead(string title, string? note = null)
     {
-        var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 22, TextTrimming = TextTrimming.CharacterEllipsis };
+        var line = new BrowserLabel { FontFamily = UI.PanelFont, FontSize = 11.5, LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = 22, TextTrimming = TextTrimming.CharacterEllipsis };
         line.Inlines.Add(new System.Windows.Documents.Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(Look.Secondary) });
         if (note is not null) line.Inlines.Add(new System.Windows.Documents.Run(" " + note) { Foreground = UI.Brush(Look.Tertiary) });
         return line;

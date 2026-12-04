@@ -1217,7 +1217,7 @@ internal sealed partial class IslandNotice : Window
         double middle = CompactLine.Middle(_island.Height, _dpi);
         Canvas.SetTop(icon, middle - plate / 2);
         _content.Children.Add(icon);
-        var line = new TextBlock { FontFamily = UI.PanelFont, FontSize = 12.5 * scale, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
+        var line = new BrowserLabel { FontFamily = UI.PanelFont, FontSize = 12.5 * scale, TextWrapping = TextWrapping.NoWrap, VerticalAlignment = VerticalAlignment.Center };
         line.Inlines.Add(new Run(title) { FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(TitleInk()) });
         if (summary.Length > 0) line.Inlines.Add(new Run("  " + summary) { Foreground = UI.Brush(_look.Secondary), FontSize = 12 * scale });
         Directed(line, title + summary);
@@ -1321,7 +1321,7 @@ internal sealed partial class IslandNotice : Window
 
         Border Face(NoticeActions.Button button)
         {
-            var label = new TextBlock
+            var label = new BrowserLabel
             {
                 // One line: the application's style for TextBlock wraps, which put a long label in two lines over the button's edges.
                 Text = button.Label, FontFamily = UI.PanelFont, FontSize = 11.5 * scale, FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap,

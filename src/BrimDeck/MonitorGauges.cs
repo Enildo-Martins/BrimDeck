@@ -18,7 +18,7 @@ namespace BrimDeck;
 // end, which is also the curve's top, so it shows how far the frames stay below what the display can show (a game drawing faster
 // than its display raises the top to its highest reading). A dash while there is no reading, as without permission to read
 // Windows' frame events.
-internal sealed class FramesBlock : FrameworkElement
+internal sealed class FramesBlock : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -118,7 +118,7 @@ internal sealed class FramesBlock : FrameworkElement
 // it, on one baseline: "(C) 47 % 3.41 GHz". Aligned right, the dial still leads and the whole line ends at the right edge. As a
 // button it lights its dial under the pointer and takes clicks.
 // The main gauge fills the room after its figure (and its detail) with the last minute's trend (Trend), a soft line in its own color.
-internal sealed class FigureGauge : FrameworkElement
+internal sealed class FigureGauge : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -298,7 +298,7 @@ internal sealed record GraphColumn(double Value, double? Tick, string Color, int
 
 // Columns side by side, ftop's core columns: the fill is the value, the tick the frequency. Used for the processor's cores, the
 // graphics adapter's engines, and small for the gauge shown beside the main one. As a button the whole graph takes clicks.
-internal sealed class ColumnGraph : FrameworkElement
+internal sealed class ColumnGraph : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -516,9 +516,9 @@ internal sealed class ColumnGraph : FrameworkElement
             drawing.DrawRoundedRectangle(track, null, new Rect(xs[i], 0, column, h), radius, radius);
             if (!_labels) continue;
             if (c.Label is { Length: > 0 } label && MonitorDraw.Text(label, _label, Look.Primary, ppd, strong: true) is var top && top.Width <= column + 4)
-                drawing.DrawText(top, new Point(xs[i] + (column - top.Width) / 2, h + 3));
+                GlyphPaint.Draw(drawing, top, new Point(xs[i] + (column - top.Width) / 2, h + 3), this);
             if (c.Sub is { Length: > 0 } sub && MonitorDraw.Text(sub, _label - 1.5, Look.Tertiary, ppd) is var bottom && bottom.Width <= column + 6)
-                drawing.DrawText(bottom, new Point(xs[i] + (column - bottom.Width) / 2, h + 3 + _label * 1.25));
+                GlyphPaint.Draw(drawing, bottom, new Point(xs[i] + (column - bottom.Width) / 2, h + 3 + _label * 1.25), this);
         }
     }
 
@@ -548,7 +548,7 @@ internal sealed class ColumnGraph : FrameworkElement
 // One wide column, as ftop draws the GPU beside the cores: the fill is usage, the line its memory in use against its size, which
 // is also written at the top ("显存 18%", or the share alone where the column is too narrow for the words, or nothing where it is too short),
 // so the memory shows without pointing at the block.
-internal sealed class BlockGauge : FrameworkElement
+internal sealed class BlockGauge : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -634,7 +634,7 @@ internal sealed class BlockGauge : FrameworkElement
 // level; under it a thin line, the committed memory against its limit. The words and the other figures are in the tooltip.
 // Short of room (compact), the figure and the bar share one line. Showing what is free (DeckSettings.MonitorShowFree), the arc, the
 // figure and the bar show the memory available, the cache within it lighter; the color still follows the memory in use.
-internal sealed class MemoryBlock : FrameworkElement
+internal sealed class MemoryBlock : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -765,7 +765,7 @@ internal sealed class MemoryBlock : FrameworkElement
 // Download and upload: a badge with the arrow, the rate, and the last minute as a soft line, each scaled to its own highest
 // reading: after the rate on a line (Lines, and Blocks too: a block of its own under the rate took twice the height for a line that
 // says little more, and the core columns use it better), or not at all where both share a line with memory (Line).
-internal sealed class NetworkBlock : FrameworkElement
+internal sealed class NetworkBlock : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -902,7 +902,7 @@ internal sealed class NetworkBlock : FrameworkElement
 // one's share and their rates summed, its bar a part for each drive. The tooltip lists each drive's space, temperature, rates and
 // busy share (StorageTip). The bars ease to each reading, and the entries fade in when the first reading arrives; a rate not read
 // yet shows a dash.
-internal sealed class StorageBlock : FrameworkElement
+internal sealed class StorageBlock : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -1182,7 +1182,7 @@ internal sealed class StorageTip
         for (int i = 0; i < entries.Count; i++)
         {
             var (drive, lines) = entries[i];
-            var heading = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, i == 0 ? 0 : 10, 0, 3) };
+            var heading = new BrowserLabel { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, i == 0 ? 0 : 10, 0, 3) };
             heading.Inlines.Add(new System.Windows.Documents.Run(drive.Letters) { FontWeight = FontWeights.SemiBold });
             if (drive.Model.Length > 0)
             {
@@ -1198,9 +1198,9 @@ internal sealed class StorageTip
             {
                 grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
                 var line = lines[k];
-                var name = new TextBlock { Text = line.Name, Margin = new Thickness(line.Volume ? 10 : 0, 0, 14, 0) };
+                var name = new BrowserLabel { Text = line.Name, Margin = new Thickness(line.Volume ? 10 : 0, 0, 14, 0) };
                 name.SetResourceReference(TextBlock.ForegroundProperty, line.Volume ? "PanelTertiary" : "PanelSecondary");
-                var value = new TextBlock { Text = line.Value };
+                var value = new BrowserLabel { Text = line.Value };
                 if (line.Volume) value.SetResourceReference(TextBlock.ForegroundProperty, "PanelSecondary");
                 Grid.SetRow(name, k); Grid.SetRow(value, k); Grid.SetColumn(value, 1);
                 grid.Children.Add(name); grid.Children.Add(value);

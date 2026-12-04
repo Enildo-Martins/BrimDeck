@@ -11,7 +11,7 @@ namespace BrimDeck;
 // (DeviceBattery.Earlier). The icon tells the devices apart, so it stays whatever the state. It draws itself once
 // per reading; a device more or fewer builds the row again (Holds), as it changes the part's width. In the column of a notch on a
 // side edge (MainWindow.CompactColumn) the devices stand one below the other instead, a line each (Stack).
-internal sealed class DeviceStrip : FrameworkElement
+internal sealed class DeviceStrip : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);

@@ -327,7 +327,7 @@ public partial class MainWindow
         string name = on ? Loc.T("返回列表", "Back to the list") : Loc.T("查看各轮记录", "Show the turns");
         var button = PillButton("", name, () => { _turnsOf = on ? null : key; _turnShown = 0; RenderNotices(); }, fill: on ? UI.FillSelected : null);
         var face = (Border)button.Content;
-        face.Child = new TextBlock { Text = "", FontFamily = NoticeIconFont, FontSize = 13, Foreground = UI.Brush(UI.Primary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        face.Child = new BrowserLabel { Text = "", FontFamily = NoticeIconFont, FontSize = 13, Foreground = UI.Brush(UI.Primary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         face.Padding = new Thickness(0); button.Width = 32; button.ToolTip = name;
         if (on) AutomationProperties.SetItemStatus(button, Loc.T("已打开", "On"));
         return button;
@@ -428,7 +428,7 @@ public partial class MainWindow
         var when = UI.Fixed(Clock(turn.StartedAt, now), 11, NoticeLines.RowTitleLine, UI.Tertiary);
         texts.Children.Add(when);
         var (word, color) = TurnWord(turn, session);
-        var second = new TextBlock { FontFamily = UI.PanelFont, FontSize = 12, LineHeight = NoticeLines.RowPreviewLine, Foreground = UI.Brush(UI.Secondary), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+        var second = new BrowserLabel { FontFamily = UI.PanelFont, FontSize = 12, LineHeight = NoticeLines.RowPreviewLine, Foreground = UI.Brush(UI.Secondary), TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
         second.Inlines.Add(new System.Windows.Documents.Run(word) { Foreground = UI.Brush(color) });
         second.Inlines.Add(new System.Windows.Documents.Run(" · " + TurnTime(turn, now)));
         texts.Children.Add(second);

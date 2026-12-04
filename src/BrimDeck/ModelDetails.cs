@@ -331,7 +331,7 @@ public partial class MainWindow
         var grid = new Grid();
         void Cell(string text, int row, int column, string? color = null, bool right = false, int span = 1, Thickness margin = default)
         {
-            var block = new TextBlock { Text = text, TextAlignment = right ? TextAlignment.Right : TextAlignment.Left, Margin = margin };
+            var block = new BrowserLabel { Text = text, TextAlignment = right ? TextAlignment.Right : TextAlignment.Left, Margin = margin };
             if (color is not null) block.Foreground = UI.Brush(color);
             Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
             while (grid.RowDefinitions.Count <= row) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

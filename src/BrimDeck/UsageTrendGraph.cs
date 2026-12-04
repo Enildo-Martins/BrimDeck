@@ -13,7 +13,7 @@ internal sealed record UsageTrendSeries(string Name, string Color, IReadOnlyList
 
 // Usage bars by day or by hour for the model-details page. Values are tokens or USD cost. With several applications each bar is
 // their parts stacked in the order given, the first at the bottom; the tooltip names the day or hour and each application's amount.
-internal sealed class UsageTrendGraph : FrameworkElement
+internal sealed class UsageTrendGraph : RasterTextElement
 {
     private PanelLook Look => PanelLook.Of(this);
     private readonly IReadOnlyList<UsageTrendSeries> _series;
@@ -50,7 +50,7 @@ internal sealed class UsageTrendGraph : FrameworkElement
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         void Line(string text, int column, int span = 1, TextAlignment alignment = TextAlignment.Left, double left = 0)
         {
-            var block = new TextBlock { Text = text, TextAlignment = alignment, Margin = new Thickness(left, 0, 0, 0) };
+            var block = new BrowserLabel { Text = text, TextAlignment = alignment, Margin = new Thickness(left, 0, 0, 0) };
             Grid.SetRow(block, grid.RowDefinitions.Count - 1); Grid.SetColumn(block, column); Grid.SetColumnSpan(block, span);
             grid.Children.Add(block);
         }
@@ -211,6 +211,6 @@ internal sealed class UsageTrendGraph : FrameworkElement
             }
             if (faded) dc.Pop();
         }
-        for (int i = 0; i < _cachedLabels.Count; i++) dc.DrawText(_cachedLabels[i].Text, _cachedLabels[i].Position);
+        for (int i = 0; i < _cachedLabels.Count; i++) GlyphPaint.Draw(dc, _cachedLabels[i].Text, _cachedLabels[i].Position, this);
     }
 }

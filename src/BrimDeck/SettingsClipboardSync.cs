@@ -180,7 +180,7 @@ public sealed partial class SettingsWindow
         arrow.RenderTransformOrigin = new Point(0.5, 0.5); arrow.Margin = new Thickness(6, 1, 0, 0);
         arrow.SetBinding(Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.FindAncestor, typeof(Button), 1) });
         var label = new StackPanel { Orientation = Orientation.Horizontal };
-        label.Children.Add(new TextBlock { Text = Loc.T("高级", "Advanced"), FontSize = 12.5 });
+        label.Children.Add(new BrowserLabel { Text = Loc.T("高级", "Advanced"), FontSize = 12.5 });
         label.Children.Add(arrow);
         var open = ActionButton("", () => { }); open.Content = label;
         open.HorizontalAlignment = HorizontalAlignment.Left; open.Padding = new Thickness(6, 5, 6, 5); open.Margin = new Thickness(-6, 6, 0, 6);

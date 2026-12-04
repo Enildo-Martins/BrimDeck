@@ -21,7 +21,7 @@ namespace BrimDeck;
 // A row shows CPU, memory and GPU, each under its pill, where the list is wide enough for them beside the name; a narrower list
 // shows the sorted figure alone at the right. The rest is on the app's card. On a machine that gives no process's GPU (ProcessList.GpuReadable) the GPU pill is left out and a GPU sort
 // chosen before shows as CPU, without changing the choice.
-internal sealed class ProcessListView : FrameworkElement
+internal sealed class ProcessListView : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -195,7 +195,7 @@ internal sealed class ProcessListView : FrameworkElement
         if (_message.Length > 0 || rows == 0)
         {
             var text = MonitorDraw.Text(_message, _layout.Caption, Look.Tertiary, ppd);
-            if (_message.Length > 0) drawing.DrawText(text, new Point((w - text.Width) / 2, MonitorLayout.ListHead + 6));
+            if (_message.Length > 0) GlyphPaint.Draw(drawing, text, new Point((w - text.Width) / 2, MonitorLayout.ListHead + 6), this);
             return;
         }
         double columnWidth = ColumnWidth(columns);
@@ -320,7 +320,7 @@ internal sealed class ProcessListView : FrameworkElement
             // Without an icon (a process this user cannot open) its first letter stands in, in a faint disc.
             drawing.DrawEllipse(UI.Brush(Look.Fill), null, new Point(iconRect.X + icon / 2, iconRect.Y + icon / 2), icon / 2, icon / 2);
             var letter = MonitorDraw.Text(sample.Name.Length > 0 ? char.ToUpperInvariant(sample.Name[0]).ToString() : "?", Math.Max(8, icon * .55), Look.Secondary, ppd, strong: true);
-            drawing.DrawText(letter, new Point(iconRect.X + (icon - letter.Width) / 2, iconRect.Y + (icon - letter.Height) / 2));
+            GlyphPaint.Draw(drawing, letter, new Point(iconRect.X + (icon - letter.Width) / 2, iconRect.Y + (icon - letter.Height) / 2), this, paintedBackground: true);
         }
         var sort = Shown;
         string cpu = MonitorFormat.ProcessShare(sample.CpuPercent, _cores) + "%", gpu = MonitorFormat.ProcessGpu(sample.GpuPercent),

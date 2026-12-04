@@ -373,7 +373,7 @@ public partial class MainWindow
         return detail;
     }
 
-    private static TextBlock StripLine(double size, double height, string color, FontWeight weight) => IslandNotice.Directed(new TextBlock
+    private static TextBlock StripLine(double size, double height, string color, FontWeight weight) => IslandNotice.Directed(new BrowserLabel
     {
         FontFamily = UI.PanelFont, FontSize = size, LineHeight = height, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Height = height, FontWeight = weight,
         Foreground = UI.Brush(color), TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center

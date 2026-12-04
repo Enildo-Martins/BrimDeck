@@ -88,7 +88,7 @@ internal static class MonitorDraw
         { MaxTextWidth = Math.Max(1, width), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
 
     // The text's baseline placed at y, so figures of different sizes on one line sit on one baseline.
-    public static void Baseline(DrawingContext drawing, FormattedText text, double x, double baseline) => drawing.DrawText(text, new Point(x, baseline - text.Baseline));
+    public static void Baseline(DrawingContext drawing, FormattedText text, double x, double baseline) => GlyphPaint.Draw(drawing, text, new Point(x, baseline - text.Baseline));
 
     // The same for a text drawn again and again at one height, as most of the collapsed row's figures are from one reading to
     // the next. DrawText lays a text's glyphs out again on every call, whether the text is kept (Text) or not: drawn this way,
@@ -102,7 +102,7 @@ internal static class MonitorDraw
         if (!Drawn.TryGetValue((text, y), out var made))
         {
             var group = new DrawingGroup();
-            using (var context = group.Open()) context.DrawText(text, new Point(0, y));
+            using (var context = group.Open()) GlyphPaint.Draw(context, text, new Point(0, y));
             group.Freeze();
             if (Drawn.Count > 1024) Drawn.Clear();
             Drawn[(text, y)] = made = group;

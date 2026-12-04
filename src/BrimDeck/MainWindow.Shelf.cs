@@ -683,7 +683,7 @@ public partial class MainWindow
     {
         var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 6, 0) };
         if (color is not null) content.Children.Add(CategoryDot(color, layout));
-        var label = new TextBlock { Text = text, FontFamily = UI.PanelFont, FontSize = layout.Body, Foreground = UI.Brush(selected ? Look.Primary : Look.Tertiary),
+        var label = new BrowserLabel { Text = text, FontFamily = UI.PanelFont, FontSize = layout.Body, Foreground = UI.Brush(selected ? Look.Primary : Look.Tertiary),
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 140 };
         content.Children.Add(label);
         var face = new Grid();
@@ -831,7 +831,7 @@ public partial class MainWindow
             case ClipKind.Link:
             {
                 var (host, rest) = Shelf.SplitLink(clip.Text);
-                var block = new TextBlock { FontFamily = UI.PanelFont, FontSize = layout.Body, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
+                var block = new BrowserLabel { FontFamily = UI.PanelFont, FontSize = layout.Body, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
                 if (Searching) AddHighlighted(block.Inlines, Shelf.Shown(clip.Text.Trim(), room, layout.Body), Look.Primary);
                 else { block.Inlines.Add(new Run(Shelf.Shown(host, room, layout.Body)) { Foreground = UI.Brush(Look.Primary) }); block.Inlines.Add(new Run(Shelf.Shown(rest, room, layout.Body)) { Foreground = UI.Brush(Look.Tertiary) }); }
                 return block;
@@ -857,7 +857,7 @@ public partial class MainWindow
     }
     private TextBlock Highlighted(string text, double size, string color, bool mono = false)
     {
-        var block = new TextBlock { FontFamily = mono ? MonoFont : UI.PanelFont, FontSize = mono ? size - .5 : size, Foreground = UI.Brush(color),
+        var block = new BrowserLabel { FontFamily = mono ? MonoFont : UI.PanelFont, FontSize = mono ? size - .5 : size, Foreground = UI.Brush(color),
             VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap };
         AddHighlighted(block.Inlines, text, color);
         return block;
@@ -1322,7 +1322,7 @@ public partial class MainWindow
         {
             _shelfNotice = new Border { CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 6, 12, 6), BorderThickness = new Thickness(1), IsHitTestVisible = false,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(12, 0, 12, 10),
-                Child = new TextBlock { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis } };
+                Child = new BrowserLabel { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis } };
             Grid.SetRow(_shelfNotice, 1); Panel.SetZIndex(_shelfNotice, 10);
             ContentCanvas.Children.Add(_shelfNotice);
             _shelfNoticeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(3) };
@@ -1500,7 +1500,7 @@ public partial class MainWindow
         }
         return geometry;
     }
-    private static TextBlock Label(string text, double size, string color, HorizontalAlignment align, double top = 0, double left = 0) => new()
+    private static TextBlock Label(string text, double size, string color, HorizontalAlignment align, double top = 0, double left = 0) => new BrowserLabel()
     {
         Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), HorizontalAlignment = align, VerticalAlignment = VerticalAlignment.Center,
         TextTrimming = TextTrimming.CharacterEllipsis, TextWrapping = TextWrapping.NoWrap, Margin = new Thickness(left, top, 0, 0)
@@ -1530,7 +1530,7 @@ public partial class MainWindow
     // A capsule button: 26 high, corner 13, 12 px text; the main action is white with black text, the others 12 % white.
     private Button PillButton(string text, bool primary, Action click)
     {
-        var label = new TextBlock { Text = text, FontFamily = UI.PanelFont, FontSize = 12, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
+        var label = new BrowserLabel { Text = text, FontFamily = UI.PanelFont, FontSize = 12, FontWeight = primary ? FontWeights.SemiBold : FontWeights.Normal,
             Foreground = primary ? UI.Brush(Look.Hex("surface")) : UI.Brush(Look.Primary), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         var face = new Border { Height = 26, CornerRadius = new CornerRadius(Look.Corner(13)), Padding = new Thickness(12, 0, 12, 0), Child = label,
             Background = primary ? UI.Brush(Look.Primary) : UI.Brush(Look.FillSelected) };

@@ -32,7 +32,7 @@ internal sealed class ModelDatePicker : Border
     internal UsageDateRange? SelectedRange => _start <= _end ? new(_start, _end) : null;
 
     private readonly StackPanel _body = new();
-    private readonly TextBlock[] _fieldValues = new TextBlock[2];
+    private readonly TextBlock[] _fieldValues = new BrowserLabel[2];
     private readonly Border _fieldMark;
     private readonly TranslateTransform _fieldShift = new();
     private readonly Button _previous, _next, _apply;
@@ -44,7 +44,7 @@ internal sealed class ModelDatePicker : Border
     private readonly Image _leaving = new() { Stretch = Stretch.None, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private readonly TranslateTransform _leavingShift = new();
     private readonly Button[] _days = new Button[DatePickerMotion.Cells];
-    private readonly TextBlock[] _dayText = new TextBlock[DatePickerMotion.Cells];
+    private readonly TextBlock[] _dayText = new BrowserLabel[DatePickerMotion.Cells];
     private readonly Ellipse[] _todayDots = new Ellipse[DatePickerMotion.Cells];
     private readonly Rectangle[] _band = new Rectangle[DatePickerMotion.Cells * 2];
     private readonly Marker[] _markers = new Marker[2];
@@ -76,7 +76,7 @@ internal sealed class ModelDatePicker : Border
         public required Grid Ink;
         public readonly TranslateTransform Shift = new();
         public readonly RectangleGeometry Clip = new() { RadiusX = Radius, RadiusY = Radius };
-        public readonly TextBlock[] Figures = new TextBlock[DatePickerMotion.Cells];
+        public readonly TextBlock[] Figures = new BrowserLabel[DatePickerMotion.Cells];
         public readonly Ellipse[] Dots = new Ellipse[DatePickerMotion.Cells];
         public Eased Column, Row, Presence;
         public int Cell = -1;

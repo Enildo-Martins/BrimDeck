@@ -9,7 +9,7 @@ namespace BrimDeck;
 // handles. Dragging moves the nearer handle in 15-minute steps; with the bar focused, Left and Right move the active
 // handle and Up and Down switch handles. Positions are minutes after noon, 0 to 1440; Start and End are minutes after
 // midnight, as OffPeakPeriod keeps them.
-internal sealed class OffPeakBar : FrameworkElement
+internal sealed class OffPeakBar : RasterTextElement
 {
     public const int Step = 15;
     private const int Day = 24 * 60;
@@ -133,7 +133,7 @@ internal sealed class OffPeakBar : FrameworkElement
             int position = ScaleTicks[i].Position;
             var text = _cachedTicks[i];
             double x = position == 0 ? 0 : position == Day ? width - text.Width : X(position) - text.Width / 2;
-            dc.DrawText(text, new Point(x, Middle + Knob / 2 + 1));
+            GlyphPaint.Draw(dc, text, new Point(x, Middle + Knob / 2 + 1), this);
         }
         // Midnight is marked on the track, where the day changes.
         dc.DrawRectangle(Scale, null, new Rect(X(Day / 2) - .5, Middle - Line / 2 - 3, 1, Line + 6));

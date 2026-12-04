@@ -255,7 +255,7 @@ internal sealed partial class MonitorView : Grid
             }
             if (custom.AwaitingDrives)
             {
-                var waiting = new TextBlock { Text = Loc.T("正在读取硬盘", "Reading drives"), FontSize = layout.Caption, Margin = new Thickness(5, 2, 0, 2) };
+                var waiting = new BrowserLabel { Text = Loc.T("正在读取硬盘", "Reading drives"), FontSize = layout.Caption, Margin = new Thickness(5, 2, 0, 2) };
                 waiting.SetResourceReference(TextBlock.ForegroundProperty, "PanelSecondary");
                 SetRow(waiting, cards.RowDefinitions.Count); SetColumnSpan(waiting, 2);
                 cards.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

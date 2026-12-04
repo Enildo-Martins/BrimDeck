@@ -532,7 +532,7 @@ internal sealed class MusicMarquee : FrameworkElement
     private readonly Glyphs? _glyphs;
     private Brush? _fade;
     private UIElement Painter => _glyphs ?? (UIElement)this;
-    private sealed class Glyphs(MusicMarquee owner) : FrameworkElement
+    private sealed class Glyphs(MusicMarquee owner) : RasterTextElement
     {
         protected override void OnRender(DrawingContext dc) => owner.Draw(dc, RenderSize);
     }
@@ -685,10 +685,12 @@ internal sealed class MusicMarquee : FrameworkElement
             // before it left the fades of its sweep on the text the cache holds.
             _drawnFirst = -1; _drawnRow = -1;
             if (!_faded) return;
+            GlyphPaint.Invalidate(text);
             text.SetForegroundBrush(_ink ?? Foreground, 0, total); _faded = false;
             return;
         }
         _faded = true;
+        GlyphPaint.Invalidate(text);
         text.SetForegroundBrush(_ink ?? Foreground, 0, total);
         if (Wrap)
         {
@@ -1046,7 +1048,7 @@ internal sealed class MusicMarquee : FrameworkElement
         else
         {
             double y = Wrap ? Snap(Math.Max(0, (size.Height - text.Height) / 2)) : Snap((size.Height - text.Height) / 2 + text.Baseline) - text.Baseline;
-            dc.DrawText(text, new Point(x, y));
+            GlyphPaint.Draw(dc, text, new Point(x, y), this);
         }
         dc.Pop();
         if (_glyphs is null) dc.Pop(); else if (_fade is not null) dc.DrawRectangle(_fade, null, new Rect(size));

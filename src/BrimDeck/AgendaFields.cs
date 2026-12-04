@@ -19,7 +19,7 @@ internal static class AgendaDraw
 {
     public static TextBlock Words(string text, double size, double line, string color, FontWeight? weight = null, bool wrap = false)
     {
-        var block = new TextBlock
+        var block = new BrowserLabel
         {
             Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), FontWeight = weight ?? FontWeights.Normal,
             LineHeight = line, LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
@@ -145,7 +145,7 @@ internal static class AgendaDraw
     // The text keeps the font's own line height: InkCentredText measures the letters in that line.
     public static InkCentredText Label(string text, double size, string color, FontWeight? weight = null)
     {
-        var block = new TextBlock { Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
+        var block = new BrowserLabel { Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
         Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
         return new InkCentredText(block) { VerticalAlignment = VerticalAlignment.Stretch };
     }

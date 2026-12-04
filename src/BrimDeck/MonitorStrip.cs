@@ -18,7 +18,7 @@ namespace BrimDeck;
 // (CompactMonitor.Fit) so it never cuts through a figure: a reading that no longer fits fades and shrinks out of its place while
 // the others slide together. The panel keeps those transitions (StripPresence) across rebuilds of the row, which happen on every
 // change of its width.
-internal sealed class MonitorStrip : FrameworkElement
+internal sealed class MonitorStrip : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);

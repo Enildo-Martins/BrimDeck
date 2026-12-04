@@ -168,7 +168,7 @@ internal sealed class WeatherInkText : FrameworkElement
     // A word of the weather page: the panel font at a size, color and weight.
     public static WeatherInkText Of(string text, double size, string color, FontWeight? weight = null)
     {
-        var block = new TextBlock { Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
+        var block = new BrowserLabel { Text = text, FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(color), FontWeight = weight ?? FontWeights.Normal, TextTrimming = TextTrimming.CharacterEllipsis };
         Typography.SetNumeralAlignment(block, FontNumeralAlignment.Tabular);
         return new WeatherInkText(block);
     }

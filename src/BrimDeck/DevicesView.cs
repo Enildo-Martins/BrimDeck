@@ -15,7 +15,7 @@ namespace BrimDeck;
 // close up, and a ring eases to each reading (a first reading grows from empty); figures change in place, never cross-faded. The
 // empty page and the search before the first listing fade in and out. The page is built again (and crossfades,
 // MonitorCrossfade) only when its layout step changes.
-internal sealed class DevicesView : FrameworkElement
+internal sealed class DevicesView : RasterTextElement
 {
     // The look of the panel this element is drawn in (PanelLook.Of); the main look outside a panel.
     private PanelLook Look => PanelLook.Of(this);
@@ -293,8 +293,8 @@ internal sealed class DevicesView : FrameworkElement
             drawing.Pop();
         }
         double y = top + ringSize + (ring ? 12 : 0);
-        drawing.DrawText(heading, new Point(Math.Round((w - heading.WidthIncludingTrailingWhitespace) / 2), y));
-        drawing.DrawText(lines, new Point(Math.Round((w - lines.MaxTextWidth) / 2), y + heading.Height + 3));
+        GlyphPaint.Draw(drawing, heading, new Point(Math.Round((w - heading.WidthIncludingTrailingWhitespace) / 2), y), this, paintedBackground: true);
+        GlyphPaint.Draw(drawing, lines, new Point(Math.Round((w - lines.MaxTextWidth) / 2), y + heading.Height + 3), this, paintedBackground: true);
         if (opacity < .999) drawing.Pop();
     }
 
@@ -311,7 +311,7 @@ internal sealed class DevicesView : FrameworkElement
             Ring(drawing, center, size, size / 12, null, Look.Primary, look: Look);
             Arc(drawing, center, (size - size / 12) / 2, size / 12, i / 3.0, .14, MonitorDraw.Faint(Look.Primary, .35));
         }
-        drawing.DrawText(words, new Point(Math.Round((w - words.WidthIncludingTrailingWhitespace) / 2), top + size + 12));
+        GlyphPaint.Draw(drawing, words, new Point(Math.Round((w - words.WidthIncludingTrailingWhitespace) / 2), top + size + 12), this, paintedBackground: true);
         if (opacity < .999) drawing.Pop();
     }
 
@@ -334,9 +334,9 @@ internal sealed class DevicesView : FrameworkElement
         top += t.FigureLine + DeviceTileStep.NameGap;
         var (name, detail) = Texts(card, device.Name, t.DetailLine > 0 ? Detail(card, _inks.Level(device)) : null,
             r.Width - 8, t.Name, t.Detail, Look.Primary, _inks.Detail(device), ppd);
-        drawing.DrawText(name, new Point(Math.Round(cx - name.WidthIncludingTrailingWhitespace / 2), Math.Round(top + (t.NameLine - name.Height) / 2)));
+        GlyphPaint.Draw(drawing, name, new Point(Math.Round(cx - name.WidthIncludingTrailingWhitespace / 2), Math.Round(top + (t.NameLine - name.Height) / 2)), this, paintedBackground: true);
         if (detail is not null)
-            drawing.DrawText(detail, new Point(Math.Round(cx - detail.WidthIncludingTrailingWhitespace / 2), Math.Round(top + t.NameLine + (t.DetailLine - detail.Height) / 2)));
+            GlyphPaint.Draw(drawing, detail, new Point(Math.Round(cx - detail.WidthIncludingTrailingWhitespace / 2), Math.Round(top + t.NameLine + (t.DetailLine - detail.Height) / 2)), this, paintedBackground: true);
     }
 
     // One device alone: its ring at the left, the figure, the name and what it is beside it.
@@ -359,8 +359,8 @@ internal sealed class DevicesView : FrameworkElement
         double block = s.FigureLine + 2 + s.NameLine + s.DetailLine, top = Math.Round(center.Y - block / 2);
         Figure(drawing, device, accent, x, top, s.Figure, s.FigureLine, s.Unit, ppd, centered: false);
         top += s.FigureLine + 2;
-        drawing.DrawText(name, new Point(x, Math.Round(top + (s.NameLine - name.Height) / 2)));
-        drawing.DrawText(detail!, new Point(x, Math.Round(top + s.NameLine + (s.DetailLine - detail!.Height) / 2)));
+        GlyphPaint.Draw(drawing, name, new Point(x, Math.Round(top + (s.NameLine - name.Height) / 2)), this, paintedBackground: true);
+        GlyphPaint.Draw(drawing, detail!, new Point(x, Math.Round(top + s.NameLine + (s.DetailLine - detail!.Height) / 2)), this, paintedBackground: true);
     }
 
     // A line of the list: the icon, the name and the line under it, then a small ring (with a bolt in it while charging) and the
@@ -386,8 +386,8 @@ internal sealed class DevicesView : FrameworkElement
         double textX = r.X + 18 + 10, textWidth = Math.Max(10, ringX - 10 - textX);
         var (name, detail) = Texts(card, device.Name, Detail(card, _inks.Level(device)), textWidth, 12, 10.5, Look.Primary, _inks.Detail(device), ppd);
         double block = 15 + 13, top = Math.Round(middle - block / 2);
-        drawing.DrawText(name, new Point(textX, Math.Round(top + (15 - name.Height) / 2)));
-        drawing.DrawText(detail!, new Point(textX, Math.Round(top + 15 + (13 - detail!.Height) / 2)));
+        GlyphPaint.Draw(drawing, name, new Point(textX, Math.Round(top + (15 - name.Height) / 2)), this, paintedBackground: true);
+        GlyphPaint.Draw(drawing, detail!, new Point(textX, Math.Round(top + 15 + (13 - detail!.Height) / 2)), this, paintedBackground: true);
     }
 
     // The figure in the display face with "%" small after it, on one baseline; "—" for a device that reports no battery.
@@ -398,7 +398,7 @@ internal sealed class DevicesView : FrameworkElement
         var unit = device.Lowest is null ? null : MonitorDraw.Text("%", unitSize, Look.Secondary, ppd);
         double width = number.WidthIncludingTrailingWhitespace + (unit is null ? 0 : 1 + unit.WidthIncludingTrailingWhitespace);
         double left = Math.Round(centered ? x - width / 2 : x), y = Math.Round(top + (line - number.Height) / 2);
-        drawing.DrawText(number, new Point(left, y));
+        GlyphPaint.Draw(drawing, number, new Point(left, y), this, paintedBackground: true);
         if (unit is not null) MonitorDraw.Baseline(drawing, unit, left + number.WidthIncludingTrailingWhitespace + 1, y + number.Baseline);
     }
 

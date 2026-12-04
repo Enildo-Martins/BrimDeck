@@ -66,9 +66,9 @@ internal static class UI
     internal static void ClearStaticCaches() { Brushes.Clear(); ColorBrushes.Clear(); }
     public static string ColorFor(ProviderId id) => PanelTheme.DefaultAppColor(id);
     public static TextBlock Text(string text, double size = 13, string color = "#E6E8EF", FontWeight? weight = null)
-        => new() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
+        => new BrowserLabel() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.Wrap };
     public static TextBlock Line(string text, double size = 13, string color = "#E6E6E9", FontWeight? weight = null)
-        => new() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        => new BrowserLabel() { Text = text, FontFamily = TextFont, FontSize = size, Foreground = Brush(color), FontWeight = weight ?? FontWeights.Normal, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
     // Keep the font's natural line box so a parent can center it within a taller row or button.
     public static TextBlock Centered(string text, double size, string color, FontWeight? weight = null, FontFamily? font = null)
     {
@@ -241,7 +241,7 @@ internal static class UI
 // One line of text set to a given width: the space between its characters grows evenly to fill it, and the glyphs keep their
 // shapes. Captions stacked in a column, such as "Today" over "Week", then start and end on the same vertical lines.
 // Text that already has the width, such as "今日" and "七日", is drawn as it is.
-internal sealed class JustifiedText(string text, double size, string color, double width) : FrameworkElement
+internal sealed class JustifiedText(string text, double size, string color, double width) : RasterTextElement
 {
     private static FormattedText Format(string text, double size, Brush brush, double pixelsPerDip) =>
         new(text, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, new Typeface(UI.PanelFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, brush, pixelsPerDip);
@@ -254,12 +254,12 @@ internal sealed class JustifiedText(string text, double size, string color, doub
         var brush = UI.Brush(color);
         var whole = Format(text, size, brush, pixelsPerDip);
         double extra = text.Length > 1 ? (width - whole.WidthIncludingTrailingWhitespace) / (text.Length - 1) : 0;
-        if (extra <= 0) { drawing.DrawText(whole, new Point()); return; }
+        if (extra <= 0) { GlyphPaint.Draw(drawing, whole, new Point()); return; }
         // Each character keeps its natural place, the width of the text before it, plus the added spacing.
         for (int i = 0; i < text.Length; i++)
         {
             double x = (i == 0 ? 0 : Format(text[..i], size, brush, pixelsPerDip).WidthIncludingTrailingWhitespace) + i * extra;
-            drawing.DrawText(Format(text[i].ToString(), size, brush, pixelsPerDip), new Point(x, 0));
+            GlyphPaint.Draw(drawing, Format(text[i].ToString(), size, brush, pixelsPerDip), new Point(x, 0));
         }
     }
 }

@@ -90,7 +90,7 @@ public partial class MainWindow
 
     private TextBlock LyricNeighbor(Brush brush, double size, double lineHeight, TextAlignment align)
     {
-        var block = new TextBlock
+        var block = new BrowserLabel
         {
             FontSize = size,
             Foreground = brush,

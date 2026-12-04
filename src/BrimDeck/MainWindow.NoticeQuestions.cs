@@ -101,7 +101,7 @@ internal sealed class QuestionForm : StackPanel
             if (Children.Count > 0) Children.Add(new Border { Height = 1, Background = UI.Brush(UI.Hairline), Margin = new Thickness(0, 10, 0, 10) });
             if (question.Header is { Length: > 0 } header && notice.Questions.Count > 1)
                 Children.Add(UI.Fixed(header, 11, 16, UI.Tertiary, FontWeights.SemiBold));
-            Children.Add(new TextBlock { Text = question.Question, FontFamily = UI.PanelFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(UI.Primary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+            Children.Add(new BrowserLabel { Text = question.Question, FontFamily = UI.PanelFont, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = UI.Brush(UI.Primary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
             if (question.MultiSelect == true) Children.Add(UI.Fixed(Loc.T("可多选", "Pick any"), 11, 16, UI.Tertiary));
             foreach (var option in question.Options ?? []) Children.Add(OptionRow(item, option, look));
             if (question.AllowOther == true) Children.Add(OtherBox(item, look, keyboard, question.Options is { Count: > 0 }));
@@ -127,9 +127,9 @@ internal sealed class QuestionForm : StackPanel
         bool multi = item.Question.MultiSelect == true;
         var mark = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(multi ? 3 : 7), BorderThickness = new Thickness(1.5), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 10, 0) };
         var words = new StackPanel();
-        words.Children.Add(new TextBlock { Text = option.Label, FontFamily = UI.PanelFont, FontSize = 13, Foreground = UI.Brush(UI.Primary), TextWrapping = TextWrapping.Wrap });
+        words.Children.Add(new BrowserLabel { Text = option.Label, FontFamily = UI.PanelFont, FontSize = 13, Foreground = UI.Brush(UI.Primary), TextWrapping = TextWrapping.Wrap });
         if (option.Description is { Length: > 0 } description)
-            words.Children.Add(new TextBlock { Text = description, FontFamily = UI.PanelFont, FontSize = 11.5, Foreground = UI.Brush(UI.Secondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) });
+            words.Children.Add(new BrowserLabel { Text = description, FontFamily = UI.PanelFont, FontSize = 11.5, Foreground = UI.Brush(UI.Secondary), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) });
         var line = new DockPanel();
         DockPanel.SetDock(mark, Dock.Left); line.Children.Add(mark); line.Children.Add(words);
         var row = new Border { Child = line, Padding = new Thickness(10, 7, 10, 7), CornerRadius = new CornerRadius(PanelTheme.Corner(10)), Background = Brushes.Transparent, Cursor = Cursors.Hand, Margin = new Thickness(0, 0, 0, 2) };

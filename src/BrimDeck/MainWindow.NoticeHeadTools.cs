@@ -140,7 +140,7 @@ public partial class MainWindow
     private Button HeadMoreButton(NoticeCenter center, bool sessions)
     {
         string name = Loc.T("更多操作", "More");
-        var glyph = new TextBlock { Text = "", FontFamily = NoticeIconFont, FontSize = 12, Foreground = UI.Brush(UI.Secondary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var glyph = new BrowserLabel { Text = "", FontFamily = NoticeIconFont, FontSize = 12, Foreground = UI.Brush(UI.Secondary), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Button? self = null;
         bool Open() => self is not null && _shelfMenu is { IsOpen: true } open && ReferenceEquals(open.PlacementTarget, self);
         var (button, face) = HeadButton(glyph, Open);

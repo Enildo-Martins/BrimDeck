@@ -85,7 +85,7 @@ internal abstract class FileTransferDialog : Window
         var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
         chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
         chrome.SetValue(Border.BackgroundProperty, Brushes.Transparent);
-        var glyph = new FrameworkElementFactory(typeof(TextBlock), "Glyph");
+        var glyph = new FrameworkElementFactory(typeof(BrowserLabel), "Glyph");
         glyph.SetValue(TextBlock.TextProperty, "");
         glyph.SetValue(TextBlock.FontFamilyProperty, Icons);
         glyph.SetValue(TextBlock.FontSizeProperty, 10.0);
@@ -108,7 +108,7 @@ internal abstract class FileTransferDialog : Window
         return close;
     }
 
-    protected static TextBlock Glyph(string glyph, double size, string color) => new()
+    protected static TextBlock Glyph(string glyph, double size, string color) => new BrowserLabel()
     {
         Text = glyph, FontFamily = Icons, FontSize = size, Foreground = UI.Brush(color),
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center

@@ -249,7 +249,7 @@ public partial class MainWindow
         var (icon, picture) = LargeIcon(file, layout, exists);
         icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Top; icon.Margin = new Thickness(0, layout.TileTop - 1, 0, 0);
 
-        TextBlock Line() => new()
+        TextBlock Line() => new BrowserLabel()
         {
             FontFamily = UI.PanelFont, FontSize = size, Foreground = UI.Brush(Look.Primary), TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.NoWrap,
             Height = line, LineHeight = line, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, Opacity = exists ? 1 : .45
@@ -513,7 +513,7 @@ public partial class MainWindow
     {
         bool code = clip.Kind == ClipKind.Code, color = clip.Kind == ClipKind.Color;
         lineCount = 1;
-        var block = new TextBlock
+        var block = new BrowserLabel
         {
             FontFamily = code || color ? MonoFont : UI.PanelFont, FontSize = code || color ? size - .5 : size, Foreground = UI.Brush(Look.Primary),
             VerticalAlignment = VerticalAlignment.Top, TextWrapping = code ? TextWrapping.NoWrap : TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis,
