@@ -630,7 +630,7 @@ public partial class App : Application
     // Starts the recognition tick while estimates are on; stops it when they are off.
     internal void SyncDevicePaceTick()
     {
-        if (!Settings.DeviceBatteryEstimates) { _devicePaceTick?.Stop(); return; }
+        if (!Settings.DeviceBatteryEstimates) { _devicePaceTick?.Stop(); DevicePace.Pause(); return; }
         if (_devicePaceTick is null)
         {
             _devicePaceTick = new DispatcherTimer(DispatcherPriority.Background) { Interval = DeviceBatteryPace.TickEvery };

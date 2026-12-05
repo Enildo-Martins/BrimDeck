@@ -42,6 +42,9 @@ public sealed class DeviceBatteryPace
     private sealed class DeviceRow
     {
         public string Key { get; set; } = "";
+        // The device's recognized-time clock when the file was written; each sample keeps the clock it was recorded at.
+        // Null in files written before the clock was stored on its own.
+        public double? ActiveHours { get; set; }
         public List<SampleRow> Samples { get; set; } = [];
     }
 
@@ -55,6 +58,10 @@ public sealed class DeviceBatteryPace
     // Set when the kept samples changed; cleared by Serialize.
     public bool Dirty { get; private set; }
 
+    // Set when recognized time has accrued since the last Serialize without a new sample. Not Dirty, so the tick does not write
+    // for it, but a save on exit should (DeviceBatteryPaceStore.Finish).
+    public bool HasUnsavedTime { get; private set; }
+
     // Drops every kept reading (Clear readings in the settings); DeviceBatteryPaceStore.Erase removes the file.
     public void Clear()
     {
@@ -64,7 +71,14 @@ public sealed class DeviceBatteryPace
             _lastSeen.Clear();
             _activeHours.Clear();
             Dirty = false;
+            HasUnsavedTime = false;
         }
+    }
+
+    // Estimates were turned off: the next Observe must not count the time in between. Readings and accrued time are kept.
+    public void Pause()
+    {
+        lock (_gate) _lastSeen.Clear();
     }
 
     // Replaces what is kept with a file's contents (Start), trimmed to what is still worth keeping.
@@ -75,12 +89,13 @@ public sealed class DeviceBatteryPace
             _series.Clear();
             _lastSeen.Clear();
             _activeHours.Clear();
-            foreach (var (key, list) in Parse(json, now))
+            foreach (var (key, (list, clock)) in Parse(json, now))
             {
                 _series[key] = list;
-                _activeHours[key] = list[^1].ActiveHours;
+                _activeHours[key] = Math.Max(clock, list[^1].ActiveHours);
             }
             Dirty = false;
+            HasUnsavedTime = false;
         }
     }
 
@@ -102,12 +117,14 @@ public sealed class DeviceBatteryPace
                 if (Trim(list, now)) Dirty = true;
 
                 double active = _activeHours.TryGetValue(key, out var hours) ? hours : list.Count > 0 ? list[^1].ActiveHours : 0;
+                double carried = active;
                 if (_lastSeen.TryGetValue(key, out var lastSeen))
                 {
                     var gap = now - lastSeen;
                     if (gap > TimeSpan.Zero && gap <= MaxAway) active += gap.TotalHours;
                 }
                 _lastSeen[key] = now;
+                if (active > carried) HasUnsavedTime = true;
                 _activeHours[key] = active;
 
                 if (list.Count > 0)
@@ -181,18 +198,13 @@ public sealed class DeviceBatteryPace
     {
         lock (_gate)
         {
-            // Stamp accrued recognition onto the latest sample so a restart does not lose time since the last percent change.
-            foreach (var (key, list) in _series)
-            {
-                if (list.Count == 0 || !_activeHours.TryGetValue(key, out var active)) continue;
-                var last = list[^1];
-                if (active > last.ActiveHours) list[^1] = last with { ActiveHours = active };
-            }
             Dirty = false;
+            HasUnsavedTime = false;
             var rows = _series.OrderBy(pair => pair.Key, StringComparer.Ordinal)
                 .Select(pair => new DeviceRow
                 {
                     Key = pair.Key,
+                    ActiveHours = _activeHours.TryGetValue(pair.Key, out var clock) ? clock : null,
                     Samples = [.. pair.Value.Select(sample => new SampleRow
                     {
                         At = sample.At,
@@ -212,9 +224,9 @@ public sealed class DeviceBatteryPace
         return pace;
     }
 
-    private static Dictionary<string, List<Sample>> Parse(string? json, DateTimeOffset now)
+    private static Dictionary<string, (List<Sample> Samples, double Clock)> Parse(string? json, DateTimeOffset now)
     {
-        var series = new Dictionary<string, List<Sample>>(StringComparer.Ordinal);
+        var series = new Dictionary<string, (List<Sample> Samples, double Clock)>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(json)) return series;
         try
         {
@@ -243,7 +255,7 @@ public sealed class DeviceBatteryPace
                 }
                 Trim(list, now);
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
-                if (list.Count > 0) series[row.Key] = list;
+                if (list.Count > 0) series[row.Key] = (list, row.ActiveHours is { } clock && double.IsFinite(clock) ? clock : 0);
             }
         }
         catch (JsonException) { }

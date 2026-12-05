@@ -169,6 +169,36 @@ static class DevicesTests
             && roundTrip.Of(mouse with { Percent = 60 }, start.AddMinutes(10)).TimeLeft == TimeSpan.FromMinutes(30) && !roundTrip.Dirty
             && nulls.Serialize().Contains("\"percent\": 80", StringComparison.Ordinal));
 
+        // Saving must not move a device's slope base: the clock is stored beside the samples, and each sample keeps its own.
+        var clocked = new DeviceBatteryPace();
+        clocked.Observe([mouse], start);
+        clocked.Serialize();
+        Watch(clocked, mouse, start, start.AddHours(2));
+        var unsaved = clocked.HasUnsavedTime && !clocked.Dirty;
+        var saved = clocked.Serialize();
+        var cleanAfterSave = !clocked.HasUnsavedTime && !clocked.Dirty;
+        Watch(clocked, mouse, start.AddHours(2), start.AddHours(3));
+        clocked.Observe([mouse with { Percent = 79 }], start.AddHours(3));
+        // 1 % over 3 hours of recognition -> 79 / (1 / 3) = 237 h.
+        var sameBase = clocked.Of(mouse with { Percent = 79 }, start.AddHours(3)).TimeLeft is { } sameLeft && Nearly(sameLeft, TimeSpan.FromHours(237));
+        // A restart keeps the time accrued while the percent stayed the same.
+        var restarted = DeviceBatteryPace.FromFile(saved, start.AddHours(2));
+        Watch(restarted, mouse, start.AddHours(2), start.AddHours(2).AddMinutes(20));
+        restarted.Observe([mouse with { Percent = 79 }], start.AddHours(2).AddMinutes(20));
+        var restartLeft = restarted.Of(mouse with { Percent = 79 }, start.AddHours(2).AddMinutes(20)).TimeLeft is { } rl && Nearly(rl, TimeSpan.FromHours(79 * (2 + 20 / 60.0)));
+        check("Devices pace: unsaved recognized time is flagged, saving keeps each sample's clock, and a restart keeps accrued time",
+            unsaved && cleanAfterSave && sameBase && restartLeft);
+
+        // Turning estimates off must not let the time until they are turned on again count.
+        var paused = new DeviceBatteryPace();
+        paused.Observe([mouse], start);
+        Watch(paused, mouse, start, start.AddMinutes(10));
+        paused.Pause();
+        paused.Observe([mouse with { Percent = 70 }], start.AddMinutes(11));
+        // 10 % over 10 minutes of recognition -> 60 %/h -> 70 / 60 h.
+        check("Devices pace: pause drops the last-seen time but keeps the readings",
+            paused.Of(mouse with { Percent = 70 }, start.AddMinutes(11)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromMinutes(70)));
+
         // Regressions (c31b4422): case recharge / unreported cable charge resets slope, multi-day discharge estimates, full/slow stop collecting.
         var buds = new DeviceBatteryPace();
         var earbuds = Bt("BB", 70, "Buds", DeviceKind.Earbuds);
