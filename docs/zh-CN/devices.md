@@ -17,6 +17,8 @@ BrimDeck 只读取电量：不配对、不断开，也不改动任何设备与 W
 
 带有标准 HID 电量报告的设备也会显示。
 
+三模腹灵 MK870 使用 USB 线连接时，BrimDeck 会列出键盘。键盘通过 USB 报告百分比时显示电量，报告正在充电时显示“充电中”。即使没有百分比，也可以单独显示充电状态。两项都读不到时显示“未报告电量”。多款键盘共用同一个硬件 ID，具体型号以设备上报的名称为准。使用 `05AC:024F` 的 MK870 也会按 USB 产品名称列出。这个版本目前只确认可以通过键盘灯光查看电量。
+
 ## 支持的品牌
 
 “整个品牌”表示按品牌的协议识别，不限于已知型号；其余为已知型号。
@@ -35,7 +37,7 @@ BrimDeck 只读取电量：不配对、不断开，也不改动任何设备与 W
 | --- | --- |
 | 罗技（经接收器或数据线连接） | 整个品牌 |
 | 雷蛇、华硕 ROG | 已知的无线型号 |
-| 迈从（含 K87S、G87 V2、K99 V3、G75 V2、G98 V3、K87 V3）、狼蛛（含 F87、F87 Pro、F87 Pro V2、F99、F99 Pro、F75、F75 HE、F75 V2、F108 Pro、HERO 系列、MINI 60/68 HE 系列、NOVA 系列、Neos75）、凌豹 K98、珂芝（含 K75、I75、I98、Z75）、VGN（含 V108、V98 Pro V3、V87 V2、N75 V2 的有线与 2.4G，V98Pro V4、V87Pro V2、V108Pro，以及 N87、Neon75）、VXE V87pro、重力星球（含 Mercury K98 Pro、K1 系列、V75 Ultra）、WOBKEY（Rainy75 V2、Rainy98）、ATK（含 Z87 Pro、S87、S99、TV88、TV99、TV108、V100、A87 Pro、A98 Pro、A87 Ultra、YOGO 75）、CHERRY PIXIU75 与 MX 2.0S WL Pro、海盗船（K65 PLUS、K57）、Alienware Pro、URX Core75、Lofree Flow Lite84、MonsGeek、Akko、Epomaker（含部分 TH 系列、G84 PRO 与 HE80）、黑爵 AK870、腹灵（FL·ESPORTS，含 MK870、MK870 Pro、MK750、MK980、CMK75、GP75、Geo65/75、FL750、FL980 V3、OG98R/104R、NX87/NX98 Pro、Q75、TX87/108、Air87/108 等容圆 2.4G 方案型号）、NuPhy（WH80 等采用 NuPhyIO G-COME 协议的无线型号；其他型号支持蓝牙模式）、CAROTMAS Mars68、GANSS、前行者 X87、Teevolution、RK R98Pro V2、雷柏（V700DIY-98、V700DIY-87、V700DIY-75，V700DIY-98 与 V700DIY-75 的长续航版，A83 Air，VT68），以及与 MonsGeek 采用同一平台的其他品牌接收器、与重力星球 K1 采用同一方案的其他品牌键盘、与狼蛛 HERO 采用同一方案的其他品牌有线键盘 | 已知型号 |
+| 迈从（含 K87S、G87 V2、K99 V3、G75 V2、G98 V2（2.4G）、G98 V3、K87 V3）、狼蛛（含 F87、F87 Pro、F87 Pro V2、F99、F99 Pro、F75、F75 HE、F75 V2、F108 Pro、HERO 系列、MINI 60/68 HE 系列、NOVA 系列、Neos75）、凌豹 K98、珂芝（含 K75、I75、I98、Z75）、VGN（含 V108、V98 Pro V3、V87 V2、N75 V2 的有线与 2.4G，V98Pro V4、V87Pro V2、V108Pro，以及 N87、Neon75）、VXE V87pro、重力星球（含 Mercury K98 Pro、K1 系列、V75 Ultra）、WOBKEY（Rainy75 V2、Rainy98）、ATK（含 Z87 Pro、S87、S99、TV88、TV99、TV108、V100、A87 Pro、A98 Pro、A87 Ultra、YOGO 75）、CHERRY PIXIU75 与 MX 2.0S WL Pro、海盗船（K65 PLUS、K57）、Alienware Pro、URX Core75、Lofree Flow Lite84、MonsGeek、Akko、Epomaker（含部分 TH 系列、G84 PRO 与 HE80）、黑爵 AK870、腹灵（FL·ESPORTS，含 MK870、MK870 Pro、MK750、MK980、CMK75、GP75、Geo65/75、FL750、FL980 V3、OG98R/104R、NX87/NX98 Pro、Q75、TX87/108、Air87/108 等容圆 2.4G 方案型号）、NuPhy（WH80 等采用 NuPhyIO G-COME 协议的无线型号；其他型号支持蓝牙模式）、CAROTMAS Mars68、GANSS、前行者 X87、Teevolution、RK R98Pro V2、雷柏（V700DIY-98、V700DIY-87、V700DIY-75，V700DIY-98 与 V700DIY-75 的长续航版，A83 Air，VT68），以及与 MonsGeek 采用同一平台的其他品牌接收器、与重力星球 K1 采用同一方案的其他品牌键盘、与狼蛛 HERO 采用同一方案的其他品牌有线键盘 | 已知型号 |
 
 **耳机**
 
@@ -52,6 +54,7 @@ BrimDeck 只读取电量：不配对、不断开，也不改动任何设备与 W
 | PlayStation（DualSense、DualSense Edge、DualShock 4）、Steam Controller、NVIDIA SHIELD、Xbox 360 无线接收器 | 已知型号 |
 
 - 不少型号按公开的协议资料实现，尚未在实物上验证。读不到或读数不对时，欢迎在 [Issues](https://github.com/MoFeng2223/BrimDeck/issues) 中反馈型号，以及设备管理器中接收器的硬件 ID。
+- 北通斯巴达 2、阿修罗 2 系列、阿修罗 3S、盘古和宙斯系列增加了按北通驱动实现的读取方式，尚待实机验证。宙斯 Pro 和宙斯 2 显示电量档位。未列出的北通手柄也会在兼容的接口上尝试读取；旧版协议的回复无法区分电量和固件版本时，会显示“未报告电量”。
 - 飞智手柄、Xbox 360 无线接收器与部分耳机只报告档位，电量显示为估算值。
 - 设备休眠或超出接收范围时，显示上一次的电量。
 

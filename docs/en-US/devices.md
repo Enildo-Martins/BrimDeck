@@ -17,6 +17,8 @@ BrimDeck only reads batteries: it never pairs, disconnects or changes any device
 
 HID devices that carry the standard battery report are shown too.
 
+A tri-mode FL·ESPORTS MK870 connected by USB appears in the device list. BrimDeck shows the percentage when available and displays “Charging” whenever the keyboard reports that it is charging, even without a percentage. If neither is available, it displays “No battery reported”. Several keyboards share its USB ID, so the model name comes from the device. MK870 keyboards with USB ID `05AC:024F` also appear under their USB product name. On this variant, battery level has only been confirmed on the keyboard’s own lights.
+
 ## Supported brands
 
 "Whole brand" means devices are recognized by the brand's protocol, not only known models; the others are known models.
@@ -35,7 +37,7 @@ HID devices that carry the standard battery report are shown too.
 | --- | --- |
 | Logitech (through its receivers or cable) | Whole brand |
 | Razer, ASUS ROG | Known wireless models |
-| MCHOSE (K87S, G87 V2, K99 V3, G75 V2, G98 V3 and K87 V3 included), AULA (F87, F87 Pro, F87 Pro V2, F99, F99 Pro, F75, F75 HE, F75 V2, F108 Pro, HERO series, MINI 60/68 HE series, NOVA series and Neos75 included), LINGBAO K98, KZZI (K75, I75, I98 and Z75 included), VGN (V108, V98 Pro V3, V87 V2 and N75 V2 over their cable and 2.4 GHz, V98Pro V4, V87Pro V2, V108Pro, N87 and Neon75 included), VXE V87pro, GravaStar (Mercury K98 Pro, K1 series and V75 Ultra included), WOBKEY (Rainy75 V2, Rainy98), ATK (Z87 Pro, S87, S99, TV88, TV99, TV108, V100, A87 Pro, A98 Pro, A87 Ultra and YOGO 75 included), CHERRY PIXIU75 and MX 2.0S WL Pro, Corsair (K65 PLUS, K57), Alienware Pro, URX Core75, Lofree Flow Lite84, MonsGeek, Akko, Epomaker (some TH series models, the G84 PRO and the HE80 included), AJAZZ AK870, FL·ESPORTS (MK870, MK870 Pro, MK750, MK980, CMK75, GP75, Geo65/75, FL750, FL980 V3, OG98R/104R, NX87/NX98 Pro, Q75, TX87/108, Air87/108 and other Rongyuan 2.4 GHz models), NuPhy (WH80 and other wireless models using the NuPhyIO G-COME protocol; other models work over Bluetooth), CAROTMAS Mars68, GANSS, EWEADN X87, Teevolution, RK R98Pro V2, Rapoo (V700DIY-98, V700DIY-87, V700DIY-75, the Long Battery Editions of the V700DIY-98 and V700DIY-75, A83 Air, VT68), other brands' receivers on the same platform as MonsGeek's, other brands' keyboards on the same platform as GravaStar K1's, and other brands' wired keyboards on the same platform as AULA HERO's | Known models |
+| MCHOSE (K87S, G87 V2, K99 V3, G75 V2, G98 V2 (2.4 GHz), G98 V3 and K87 V3 included), AULA (F87, F87 Pro, F87 Pro V2, F99, F99 Pro, F75, F75 HE, F75 V2, F108 Pro, HERO series, MINI 60/68 HE series, NOVA series and Neos75 included), LINGBAO K98, KZZI (K75, I75, I98 and Z75 included), VGN (V108, V98 Pro V3, V87 V2 and N75 V2 over their cable and 2.4 GHz, V98Pro V4, V87Pro V2, V108Pro, N87 and Neon75 included), VXE V87pro, GravaStar (Mercury K98 Pro, K1 series and V75 Ultra included), WOBKEY (Rainy75 V2, Rainy98), ATK (Z87 Pro, S87, S99, TV88, TV99, TV108, V100, A87 Pro, A98 Pro, A87 Ultra and YOGO 75 included), CHERRY PIXIU75 and MX 2.0S WL Pro, Corsair (K65 PLUS, K57), Alienware Pro, URX Core75, Lofree Flow Lite84, MonsGeek, Akko, Epomaker (some TH series models, the G84 PRO and the HE80 included), AJAZZ AK870, FL·ESPORTS (MK870, MK870 Pro, MK750, MK980, CMK75, GP75, Geo65/75, FL750, FL980 V3, OG98R/104R, NX87/NX98 Pro, Q75, TX87/108, Air87/108 and other Rongyuan 2.4 GHz models), NuPhy (WH80 and other wireless models using the NuPhyIO G-COME protocol; other models work over Bluetooth), CAROTMAS Mars68, GANSS, EWEADN X87, Teevolution, RK R98Pro V2, Rapoo (V700DIY-98, V700DIY-87, V700DIY-75, the Long Battery Editions of the V700DIY-98 and V700DIY-75, A83 Air, VT68), other brands' receivers on the same platform as MonsGeek's, other brands' keyboards on the same platform as GravaStar K1's, and other brands' wired keyboards on the same platform as AULA HERO's | Known models |
 
 **Headsets**
 
@@ -52,6 +54,7 @@ HID devices that carry the standard battery report are shown too.
 | PlayStation (DualSense, DualSense Edge, DualShock 4), Steam Controller, NVIDIA SHIELD, Xbox 360 wireless receiver | Known models |
 
 - Many models are implemented from public protocol notes and have not been checked on real hardware. If a battery does not show or reads wrong, please report the model, and the receiver's hardware ID from Device Manager, in [Issues](https://github.com/MoFeng2223/BrimDeck/issues).
+- Battery reads for BETOP Sparta 2, Asura 2 series, Asura 3S, PanGu and Zeus controllers follow BETOP’s driver and await hardware verification. Zeus Pro and Zeus 2 report battery steps. Unlisted BETOP controllers are also probed on compatible interfaces. If a legacy reply could give either a battery level or a firmware version, the page shows “No battery reported”.
 - Flydigi controllers, the Xbox 360 wireless receiver and some headsets report only a few steps; their level shows as an estimate.
 - While a device sleeps or is out of range, the last level is shown.
 

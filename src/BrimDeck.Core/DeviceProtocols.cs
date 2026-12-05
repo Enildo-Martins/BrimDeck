@@ -316,7 +316,7 @@ public static class Razer
             && UnlistedWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
     public static IEnumerable<int> HeadsetProducts() => RazerHeadsets.Status2020.Concat(RazerHeadsets.Pa).Append(RazerHeadsets.BarracudaPro)
         .Concat(RazerHeadsets.MtkModels.Select(model => model.Product)).Concat(RazerHeadsets.V3x)
-        .Concat([RazerBlackSharkV3.Cable, RazerBlackSharkV3.Dongle, RazerBlackSharkV3.ProCable, RazerBlackSharkV3.ProDongle]);
+        .Concat(RazerBlackSharkV3.Products);
     public static int UnlistedOrder(int usagePage, int iface) => (usagePage is 0x0001 or 0xFF00 ? 0 : 1000) + (iface < 0 ? 999 : iface);
     // The stable name of the read with a transaction id (kept in device-reads.json).
     public static string UnlistedWay(byte transaction) => $"razer.tid-{transaction:x2}";
@@ -1255,7 +1255,8 @@ public static class Dongles
     }
 
     // MCHOSE keyboards on the 2.4 GHz receiver 41E4:2001 (a G87 in marsuyone/mchose-battery-tray's notes and
-    // kmizmal/mchose-battery's G87Protocol.cs, a K87 in HaloBattery's mchose_kb.py; each measured its own), usage page 0xFF02,
+    // kmizmal/mchose-battery's G87Protocol.cs, a K87 in HaloBattery's mchose_kb.py; each measured its own) and the
+    // G98 V2 on 41E4:2004 (measured in #387), usage page 0xFF02,
     // the collection that declares report 0x13: the output report 13 4A 01 00, zeros, and at 19 the low byte of the sum of
     // the nineteen bytes before it (5E): getBattery's wireless command as M HUB, the vendor's web driver, sends it
     // (kmizmal/mchose-battery, from M HUB's code and measured on a G87). The answer is the input report 13 4A 01 00 02
@@ -1267,7 +1268,7 @@ public static class Dongles
     // parser); on any other keyboard the high nibble set is charging. The model: the 41E4 receiver's answer to 13 05 names it as the 3554:FA09 receiver's does
     // (AulaIdentity); 3837:201B is the G87 V2 1K by M HUB's device table. The receiver's feature report 0x06 on 0xFF04 is not
     // read. Facts only from marsuyone's notes (no license); HaloBattery is MIT, kmizmal/mchose-battery GPL (facts only).
-    public const int MchoseKeyboardVendor = 0x41E4, MchoseKeyboardReceiver = 0x2001;
+    public const int MchoseKeyboardVendor = 0x41E4, MchoseKeyboardReceiver = 0x2001, MchoseG98V2Receiver = 0x2004;
     // The A5 V2 Ultra on its cable, 41E4:1101: the RealTek exchange on its 0xFF01 collection (WanCixiong/MCHOSE-Tray-Indicator,
     // MIT, measured; its receiver is 3837:100C).
     public const int MchoseA5Cable = 0x1101;
@@ -1462,8 +1463,6 @@ public static class Dongles
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3004)),
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3009)),
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3025)),
-            (Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.Dongle), Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.Cable)),
-            (Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.ProDongle), Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.ProCable)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0565), Devices.Hardware(RazerHeadsets.Vendor, 0x056E)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0568), Devices.Hardware(RazerHeadsets.Vendor, 0x0567)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0588), Devices.Hardware(RazerHeadsets.Vendor, 0x0587)),
@@ -1473,6 +1472,8 @@ public static class Dongles
             // it charges (HaloBattery's hyperx_cloud3.py, from the reporter's diagnostics, #155).
             (Devices.Hardware(Headsets.HyperXHp, 0x0995), Devices.Hardware(Headsets.HyperXHp, 0x0795)),
         };
+        foreach (var model in RazerBlackSharkV3.Models)
+            pairs.Add((Devices.Hardware(RazerBlackSharkV3.Vendor, model.Dongle), Devices.Hardware(RazerBlackSharkV3.Vendor, model.Cable)));
         foreach (var product in NuPhy.KnownNames.Keys)
             if (product is >= 0x1026 and <= 0x10FF)
                 pairs.Add((Devices.Hardware(NuPhy.Vendor, NuPhy.U1Dongle), Devices.Hardware(NuPhy.Vendor, product)));
@@ -1747,7 +1748,7 @@ public static class Dongles
         if (vendor == MchoseRealtek) return usagePage == 0xFF01 && featureLength >= 21 ? Protocol.MchoseRealtek : null;
         if (vendor == MchoseVendor) return MchoseReads(product, productName, usagePage, usage, featureLength, outputLength).Count > 0 ? Protocol.Mchose : null;
         if (vendor == MchoseKeyboardVendor && product is MchoseA5Cable or MchoseRealtekV2Receiver) return usagePage == 0xFF01 && featureLength >= 21 ? Protocol.MchoseRealtek : null;
-        if (vendor == MchoseKeyboardVendor && product == MchoseKeyboardReceiver)
+        if (vendor == MchoseKeyboardVendor && product is MchoseKeyboardReceiver or MchoseG98V2Receiver)
             return usagePage == 0xFF02 && inputLength >= 20 && outputLength >= 20 && (outputIds is null || outputIds.Contains(0x13)) ? Protocol.MchoseKeyboard : null;
         if (vendor == 0x3151 && product == 0x402D) return iface == 2 && usagePage == 0xFFFF && usage == 0x0002 && featureLength == 65 ? Protocol.Lingbao : null;
         if (vendor == 0x1E71 && product is 0x2101 or 0x2129) return usagePage == 0xFFCA && usage == 0x0001 && outputLength >= 64 ? Protocol.Nzxt : null;
@@ -2564,7 +2565,11 @@ public static class HidBattery
 {
     // 0x85/0x64 is the Battery System page's RelativeStateOfCharge (a percent), which myfinder-device-battery's standardhid.py
     // also reads.
-    public static bool IsBattery(int page, int usage) => (page, usage) is (0x06, 0x20) or (0x0D, 0x3B) or (0x85, 0x64) or (0x85, 0x65) or (0x85, 0x66);
+    public static ReadOnlySpan<ushort> Usages(int page) => page switch
+    {
+        0x06 => [0x20], 0x0D => [0x3B], 0x85 => [0x64, 0x65, 0x66], _ => [],
+    };
+    public static bool IsBattery(int page, int usage) => usage is >= 0 and <= ushort.MaxValue && Usages(page).Contains((ushort)usage);
     public static int? Percent(int value, int logicalMin, int logicalMax)
     {
         if (logicalMax <= logicalMin) logicalMax = logicalMin + 100;
@@ -2620,6 +2625,17 @@ public static class AppleAdvert
     // Whether an advertisement of this model (Model) is the device's: a known model's family must be the one the device's name
     // tells. A model not in the table, or a name that tells no family (renamed), takes it.
     public static bool Fits(string? model, string name) => model is null || Family(name) is not { } family || Family(model) == family;
+
+    // What the advertisement's model is, for the icon: a device the user renamed is otherwise only "headphones", from its
+    // Bluetooth class. Over-ear: AirPods Max, Beats Solo, Solo Pro, Studio and Studio Pro; every other known model goes in the
+    // ear (the neckband BeatsX and Flex, and Powerbeats 3, too). A model not in the table is earbuds when it carries two buds,
+    // and unknown (null) when it carries one level only (IsLone).
+    public static DeviceKind? Kind(byte[] data)
+    {
+        if (!IsProximity(data)) return null;
+        if (((data[3] << 8) | data[4]) is 0x0A20 or 0x1F20 or 0x0620 or 0x0C20 or 0x0920 or 0x1720) return DeviceKind.Headphones;
+        return Model(data) is not null || !IsLone(data) ? DeviceKind.Earbuds : null;
+    }
 
     private static bool IsProximity(byte[] data) => data.Length >= 8 && data[0] == 0x07 && data[1] == 0x19;
     private static int? Level(int nibble) => nibble <= 10 ? nibble * 10 : null;
