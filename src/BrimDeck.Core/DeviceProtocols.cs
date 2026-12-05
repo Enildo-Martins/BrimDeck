@@ -316,7 +316,7 @@ public static class Razer
             && UnlistedWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
     public static IEnumerable<int> HeadsetProducts() => RazerHeadsets.Status2020.Concat(RazerHeadsets.Pa).Append(RazerHeadsets.BarracudaPro)
         .Concat(RazerHeadsets.MtkModels.Select(model => model.Product)).Concat(RazerHeadsets.V3x)
-        .Concat([RazerBlackSharkV3.Cable, RazerBlackSharkV3.Dongle, RazerBlackSharkV3.ProCable, RazerBlackSharkV3.ProDongle]);
+        .Concat(RazerBlackSharkV3.Products);
     public static int UnlistedOrder(int usagePage, int iface) => (usagePage is 0x0001 or 0xFF00 ? 0 : 1000) + (iface < 0 ? 999 : iface);
     // The stable name of the read with a transaction id (kept in device-reads.json).
     public static string UnlistedWay(byte transaction) => $"razer.tid-{transaction:x2}";
@@ -1463,8 +1463,6 @@ public static class Dongles
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3004)),
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3009)),
             (Devices.Hardware(WobRainy.Vendor, WobRainy.RdrReceiver), Devices.Hardware(WobRainy.Vendor, 0x3025)),
-            (Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.Dongle), Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.Cable)),
-            (Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.ProDongle), Devices.Hardware(RazerBlackSharkV3.Vendor, RazerBlackSharkV3.ProCable)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0565), Devices.Hardware(RazerHeadsets.Vendor, 0x056E)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0568), Devices.Hardware(RazerHeadsets.Vendor, 0x0567)),
             (Devices.Hardware(RazerHeadsets.Vendor, 0x0588), Devices.Hardware(RazerHeadsets.Vendor, 0x0587)),
@@ -1474,6 +1472,8 @@ public static class Dongles
             // it charges (HaloBattery's hyperx_cloud3.py, from the reporter's diagnostics, #155).
             (Devices.Hardware(Headsets.HyperXHp, 0x0995), Devices.Hardware(Headsets.HyperXHp, 0x0795)),
         };
+        foreach (var model in RazerBlackSharkV3.Models)
+            pairs.Add((Devices.Hardware(RazerBlackSharkV3.Vendor, model.Dongle), Devices.Hardware(RazerBlackSharkV3.Vendor, model.Cable)));
         foreach (var product in NuPhy.KnownNames.Keys)
             if (product is >= 0x1026 and <= 0x10FF)
                 pairs.Add((Devices.Hardware(NuPhy.Vendor, NuPhy.U1Dongle), Devices.Hardware(NuPhy.Vendor, product)));

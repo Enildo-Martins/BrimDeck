@@ -21,6 +21,7 @@ static class BrandsHeadsetTests
     private static bool Light(BrandWay way) => way.Attempts is >= 1 and <= 2 && way.TimeoutMs <= 1500;
     private static byte[] XorFrame(string head, byte xor) { var f = Hex(head, 64); f[62] = xor; return f; }
     private static byte Xor62(byte[] f) { byte x = 0; for (int i = 0; i < 62; i++) x ^= f[i]; return x; }
+    private static byte[] With62(byte[] f, int from = 0, byte add = 0) { byte x = 0; for (int i = from; i < 62; i++) x ^= f[i]; f[62] = (byte)(x ^ add); return f; }
 
     public static void Run(Action<string, bool> check)
     {
@@ -36,7 +37,8 @@ static class BrandsHeadsetTests
     // Safety guard: no product overlaps Razer/Headsets/SteelSeriesMice/Asus/Pushes core readers.
     private static void Existing(Action<string, bool> check)
     {
-        int[] razer = [.. RazerHeadsets.Status2020, .. RazerHeadsets.Pa, RazerHeadsets.BarracudaPro, .. RazerHeadsets.MtkModels.Select(m => m.Product), .. RazerHeadsets.V3x];
+        int[] razer = [.. RazerHeadsets.Status2020, .. RazerHeadsets.Pa, RazerHeadsets.BarracudaPro, .. RazerHeadsets.MtkModels.Select(m => m.Product), .. RazerHeadsets.V3x,
+            .. RazerBlackSharkV3.Products];
         int[] steelseries = [0x12B3, 0x12B6, 0x12D7, 0x12D5, 0x220E, 0x2212, 0x2216, 0x2236, 0x2269, 0x226D, 0x2232, 0x2253, 0x230A, 0x2244, 0x2290];
         check("Headset brands: no product overlaps Razer, Headsets, SteelSeriesMice, Asus or Pushes core readers",
             razer.All(p => BrimDeck.Core.Razer.Find(p) is null)
@@ -108,6 +110,7 @@ static class BrandsHeadsetTests
             && RazerHeadsets.MtkBattery(XorFrame("02 02 60 00 00 00 05 00 80 00 21 01 01 4E", 0x8A), 0x00) == new BatteryRead(78)
             && RazerHeadsets.MtkCharging(XorFrame("02 02 60 00 00 00 05 00 80 00 2A 01 01 01", 0xCE), 0x00) == true
             && Names(Shape(0x1532, 0x057D, 0xFF00, 1, feature: 64, featureIds: [0x07]), brand).SequenceEqual(["razer-headset.v3x"])
+            && Names(Shape(0x1532, 0x1021, 0xFF00, 1, feature: 64, featureIds: [0x07]), brand).SequenceEqual(["razer-headset.v3x"])
             && RazerHeadsets.V3xBattery(XorFrame("07 00 03 00 00 00 02 07 80 00 5C", 0xD9)) == new BatteryRead(92)
             && RazerHeadsets.V3xBattery(XorFrame("07 00 03 00 00 00 02 07 80 00 5C", 0xD8)) is null && RazerHeadsets.V3xBattery(RazerHeadsets.V3xRequest()) is null
             && Names(v3Dongle, "Razer BlackShark V3").SequenceEqual(["blackshark-v3.battery"])
@@ -117,6 +120,39 @@ static class BrandsHeadsetTests
             && RazerBlackSharkV3.Level(XorFrame("02 02 60 00 00 00 05 00 00 80 21 01 01 61", 0xA5)) == new BatteryRead(97)
             && RazerBlackSharkV3.Level(v3Push) == new BatteryRead(96) && RazerBlackSharkV3.Level(v3NotReady) is null
             && RazerBlackSharkV3.Level(RazerBlackSharkV3.Frame(0x21)) is null);
+
+        // BrimDeck #475: the BlackShark V3 Pro for PlayStation's dongle (101B) on 0xFF14 usage 1, interface 5; its cable (101C)
+        // and every other cable asked with transport 00 first, then as a dongle; the PlayStation and Xbox models named.
+        var psDongle = Shape(0x1532, 0x101B, 0xFF14, 1, 5, outputIds: [0x02], name: "BlackShark V3 Pro PS HID");
+        var psCable = Shape(0x1532, 0x101C, 0xFF14, 1, 5, outputIds: [0x02]);
+        var cableWay = Way(psCable);
+        var display = (int product) => BrandFamilies.Find(Shape(0x1532, product, 0xFF14, 1, 5, outputIds: [0x02]))!.Value.Family.DisplayName(Shape(0x1532, product, 0xFF14, 1, 5, outputIds: [0x02]));
+        check("Razer BlackShark V3 family: PlayStation and Xbox ids, cable read with transport 00 first, names and cable-wins pairs",
+            Names(psDongle, "Razer BlackShark V3").SequenceEqual(["blackshark-v3.battery"])
+            && Way(psDongle) is { Before.Count: 3, Attempts: 1, MinIntervalMs: 300_000 }
+            && Way(psDongle).Request.AsSpan(0, 13).SequenceEqual(Hex("02 00 60 00 00 00 04 00 00 80 21 00 00")) && Way(psDongle).Request[62] == 0xC7
+            && Way(psDongle).Before.Select(f => Convert.ToHexString(f, 0, 13) + f[62].ToString("X2")).SequenceEqual(
+                ["02006000000004000000020000" + "64", "020060000000040000002A0000" + "4C", "020060000000040000802A0000" + "CC"])
+            && Way(psDongle).Request.Skip(13).Take(49).All(b => b == 0) && Way(psDongle).Before.All(f => f.Length == 64 && f.Skip(13).Take(49).All(b => b == 0))
+            && new[] { 0x0579, 0x0576, 0x101C, 0x0A4E, 0x101F, 0x0A51 }.All(p => Names(Shape(0x1532, p, 0xFF14, 1, 5, outputIds: [0x02]), "Razer BlackShark V3")
+                .SequenceEqual(["blackshark-v3.cable", "blackshark-v3.battery"]))
+            && new[] { 0x057A, 0x0577, 0x101B, 0x0A55, 0x101E, 0x0A58 }.All(p => Names(Shape(0x1532, p, 0xFF14, 1, 5, outputIds: [0x02]), "Razer BlackShark V3")
+                .SequenceEqual(["blackshark-v3.battery"]))
+            && cableWay is { Before.Count: 0, Attempts: 1, MinIntervalMs: 300_000 }
+            && cableWay.Request.AsSpan(0, 13).SequenceEqual(Hex("02 00 60 00 00 00 04 00 00 00 21 00 00")) && cableWay.Request[62] == Xor62(cableWay.Request)
+            && RazerBlackSharkV3.Level(XorFrame("02 02 60 00 00 00 05 00 00 00 21 01 01 4B", 0)) is null
+            && RazerBlackSharkV3.Level(With62(XorFrame("02 02 60 00 00 00 05 00 00 00 21 01 01 4B", 0))) == new BatteryRead(75)
+            && RazerBlackSharkV3.Level(With62(XorFrame("02 02 60 00 00 00 05 00 80 00 21 01 01 4B", 0), from: 1)) == new BatteryRead(75)
+            && RazerBlackSharkV3.Level(With62(XorFrame("02 02 60 00 00 00 05 00 80 00 21 01 01 4B", 0), from: 1, add: 1)) is null
+            && RazerBlackSharkV3.Models.All(m => Dongles.CableWins.Contains((Devices.Hardware(0x1532, m.Dongle), Devices.Hardware(0x1532, m.Cable))))
+            && Untaken(Shape(0x1532, 0x101B, 0xFF13, 1, 5, outputIds: [0x02]), "Razer BlackShark V3")
+            && Untaken(Shape(0x1532, 0x101B, 0xFF14, 1, 3, outputIds: [0x02]), "Razer BlackShark V3")
+            && display(0x101B) == "Razer BlackShark V3 Pro for PlayStation" && display(0x101C) == "Razer BlackShark V3 Pro for PlayStation"
+            && display(0x0A55) == "Razer BlackShark V3 Pro for Xbox" && display(0x101F) == "Razer BlackShark V3 for PlayStation"
+            && display(0x0A51) == "Razer BlackShark V3 for Xbox" && display(0x0577) == "Razer BlackShark V3 Pro" && display(0x0579) == "Razer BlackShark V3"
+            && Dongles.CableWins.Contains((Devices.Hardware(0x1532, 0x101B), Devices.Hardware(0x1532, 0x101C)))
+            && Dongles.CableWins.Contains((Devices.Hardware(0x1532, 0x0577), Devices.Hardware(0x1532, 0x0576)))
+            && !BrimDeck.Core.Razer.Unlisted(0x101B, "BlackShark V3 Pro PS HID") && !BrimDeck.Core.Razer.Unlisted(0x0A55, "Razer BlackShark V3 Pro for Xbox"));
     }
 
     private static void Sony(Action<string, bool> check)
