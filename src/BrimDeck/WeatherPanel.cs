@@ -84,6 +84,14 @@ public partial class MainWindow
         return true;
     }
 
+#if MEM_BENCH
+    internal void BenchReleaseHiddenTransientViews()
+    {
+        if (_weatherView?.IsVisible == false) ReleaseWeatherView();
+        if (_agenda?.IsVisible == false) ReleaseAgendaPage();
+    }
+#endif
+
     private void CompactWeatherChanged() => Dispatcher.InvokeAsync(() =>
     {
         if (_expanded) { _compactWeatherDirty = true; return; }   // 展开时不重绘收起态，记下待收起补画

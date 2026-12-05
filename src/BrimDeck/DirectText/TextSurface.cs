@@ -57,6 +57,15 @@ internal static class TextSurface
                     if (other == child) break;
                     if (other is UIElement { Visibility: not Visibility.Visible }) continue;
                     if (area.IsEmpty) return null;
+                    // A sibling clipped to its RenderSize with no effect cannot paint outside that box: if our area
+                    // does not touch it, skip the expensive GetDescendantBounds walk over its visual subtree.
+                    if (other is FrameworkElement clipped && clipped.ClipToBounds && clipped.Effect is null && VisualTreeHelper.GetClip(other) is null)
+                    {
+                        var siblingMatrix = Matrix.Identity;
+                        AppendPlacement(ref siblingMatrix, other);
+                        var clipBox = Rect.Transform(new Rect(clipped.RenderSize), siblingMatrix);
+                        if (!area.IntersectsWith(clipBox)) continue;
+                    }
                     if (siblingBounds == null || !siblingBounds.TryGetValue(other, out var bounds))
                     {
                         bounds = VisualTreeHelper.GetDescendantBounds(other);

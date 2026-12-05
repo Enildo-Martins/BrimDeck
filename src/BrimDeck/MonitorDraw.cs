@@ -69,6 +69,7 @@ internal static class MonitorDraw
         DeviceGlyphs.ClearStaticCaches();
         DevicesView.ClearStaticCaches();
         MonitorThemeColors.ClearStaticCaches();
+        StreamedGeometry.ClearCaches();
     }
 
     public static FormattedText Text(string text, double size, string color, double pixelsPerDip, bool strong = false, bool display = false)
@@ -283,7 +284,7 @@ internal static class MonitorDraw
     private static readonly Dictionary<(double Radius, int Step), Geometry> ArcGeometries = [];
     private static readonly Dictionary<(double Width, double Height, double Stroke, int Step), Geometry> BoxGeometries = [];
     private static readonly Dictionary<(string Color, double Thickness, PenLineJoin Join), Pen> Pens = [];
-    private static readonly Dictionary<Matrix, Transform> Places = [];
+    private static readonly Dictionary<(double M11, double M12, double M21, double M22, double Ox, double Oy), Transform> Places = [];
     private static readonly Dictionary<(string Color, byte Alpha), string> Faints = [];
     private static readonly Dictionary<(string Color, int Step), Brush> CellBrushes = [];
     private static readonly Dictionary<int, string> TickColors = [];
@@ -328,11 +329,12 @@ internal static class MonitorDraw
 
     internal static Transform Placed(Matrix place)
     {
-        if (Places.TryGetValue(place, out var known)) return known;
+        var key = (place.M11, place.M12, place.M21, place.M22, place.OffsetX, place.OffsetY);
+        if (Places.TryGetValue(key, out var known)) return known;
         var transform = new MatrixTransform(place); transform.Freeze();
         // Room for the row's figures and a page's as well, each at its own place.
         if (Places.Count > 512) Places.Clear();
-        return Places[place] = transform;
+        return Places[key] = transform;
     }
 
     // A color made fainter, for the second segment of a bar and the fill under a sparkline.

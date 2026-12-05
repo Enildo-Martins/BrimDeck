@@ -62,9 +62,15 @@ internal static partial class BrowserRaster
     internal static void ClearRunImages()
     {
         SharedRuns.Clear();
+        SharedRuns.TrimExcess(0);
         RunOrder.Clear();
+        RunOrder.TrimExcess();
         _sharedBytes = 0;
     }
+
+#if MEM_BENCH
+    internal static object BenchStats() => new { faces = Faces.Count, modes = Modes.Count, sharedRuns = SharedRuns.Count, sharedBytes = _sharedBytes };
+#endif
 
     private readonly record struct RunKey(PixelGrid Grid, int Width, int Height, Color Ink, Color? Ground);
     private static readonly ConditionalWeakTable<WpfRun, Shape> Shapes = new();
@@ -104,7 +110,7 @@ internal static partial class BrowserRaster
 
     private static readonly Dictionary<(Shape, RunKey, double X, double Y), BitmapSource> SharedRuns = [];
     private static readonly Queue<(Shape, RunKey Key, double X, double Y)> RunOrder = [];
-    private const long RunBudget = 1024 * 1024;
+    private const long RunBudget = 512 * 1024;
     private static long _sharedBytes;
 
     // Keep WPF's chosen glyphs, advances and baseline. This preserves line breaks, inline objects,
@@ -137,7 +143,7 @@ internal static partial class BrowserRaster
             long bytes = (long)w * h * 4;
             if (bytes <= RunBudget)
             {
-                while (_sharedBytes + bytes > RunBudget || RunOrder.Count >= 512)
+                while (_sharedBytes + bytes > RunBudget || RunOrder.Count >= 256)
                 {
                     var oldest = RunOrder.Dequeue();
                     SharedRuns.Remove(oldest);

@@ -34,7 +34,8 @@ internal static class MemoryModeTests
             && saver.MediaLinger == TimeSpan.Zero && saver.MediaLinger < balanced.MediaLinger && balanced.MediaLinger < fluent.MediaLinger
             && saver.RecentCovers < balanced.RecentCovers && balanced.RecentCovers < fluent.RecentCovers);
         check("Memory modes: only Smooth, which does not trim, checks the heap for unused room while collapsed",
-            fluent.TidyEvery is { } tidy && tidy > TimeSpan.Zero && saver.TidyEvery is null && balanced.TidyEvery is null);
+            fluent.TidyEvery is { } tidy && tidy > TimeSpan.Zero && saver.TidyEvery is null && balanced.TidyEvery is null
+            && fluent.DeepReleaseIdle is { } deep && deep > TimeSpan.Zero && saver.DeepReleaseIdle is null && balanced.DeepReleaseIdle is null);
 
         // TrimDue schedule: initial startup trim in all modes, smooth stops after, quiet stretch after use, periodic repeat when idle.
         var used = new DateTime(2026, 11, 10, 9, 0, 0, DateTimeKind.Utc);
@@ -48,10 +49,10 @@ internal static class MemoryModeTests
             && saver.TrimDue(used, used.AddMinutes(4)) == used.AddMinutes(4) + saver.TrimEvery
             && balanced.TrimDue(used.AddMinutes(13), used.AddMinutes(4)) == used.AddMinutes(13) + balanced.TrimAfter);
 
-        check("Memory modes: Saver polls collapsed row every 2s, drops monitor extras, and Smooth enables caches/warm-up/quiet-open",
+        check("Memory modes: Saver polls collapsed row every 2s, drops monitor extras, and Smooth enables caches/warm-up",
             saver.ReadingSeconds(1, pageOpen: false) == 2 && saver.ReadingSeconds(1, pageOpen: true) == 1 && balanced.ReadingSeconds(1, pageOpen: false) == 1
             && !saver.LingerExtras && balanced.LingerExtras && fluent.LingerExtras && saver.PointerFarMilliseconds > balanced.PointerFarMilliseconds
-            && fluent.KeepCaches && fluent.WarmAtStart && fluent.QuietWhileOpen && !balanced.KeepCaches && !balanced.WarmAtStart && !balanced.QuietWhileOpen
-            && !saver.KeepCaches && !saver.WarmAtStart && !saver.QuietWhileOpen);
+            && fluent.KeepCaches && fluent.WarmAtStart && !balanced.KeepCaches && !balanced.WarmAtStart
+            && !saver.KeepCaches && !saver.WarmAtStart);
     }
 }

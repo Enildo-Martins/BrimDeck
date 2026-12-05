@@ -37,20 +37,39 @@ internal static class CompactRaster
         internal readonly TextPlacement? Placement = visual is FrameworkElement element ? new TextPlacement(element) : null;
         private WeakReference<DrawingContext>? _context;
         private int _next;
+        private Color? _background;
+        private bool _backgroundReady;
         internal long Bytes => _pieces.Sum(p => p.Bytes);
-        internal void Clear() { foreach (var piece in _pieces) piece.Release(); _pieces.Clear(); _context = null; _next = 0; }
+        internal void Clear() { foreach (var piece in _pieces) piece.Release(); _pieces.Clear(); _context = null; _next = 0; _backgroundReady = false; }
+        private void BeginContext(DrawingContext dc)
+        {
+            if (_context != null && _context.TryGetTarget(out var last) && last == dc) return;
+            if (_next < _pieces.Count)
+            {
+                for (int i = _next; i < _pieces.Count; i++) _pieces[i].Release();
+                _pieces.RemoveRange(_next, _pieces.Count - _next);
+            }
+            (_context ??= new(dc)).SetTarget(dc);
+            _next = 0;
+            _backgroundReady = false;
+        }
+        internal Color? Background(DrawingContext dc, Visual owner)
+        {
+            BeginContext(dc);
+            if (!_backgroundReady)
+            {
+                _background = TextSurface.Behind(owner);
+                _backgroundReady = true;
+            }
+            return _background;
+        }
         internal Slot Get(DrawingContext dc, TextImage image, DirectLayout layout)
         {
-            if (_context == null || !_context.TryGetTarget(out var last) || last != dc)
-            {
-                if (_next < _pieces.Count) _pieces.RemoveRange(_next, _pieces.Count - _next);
-                (_context ??= new(dc)).SetTarget(dc);
-                _next = 0;
-            }
+            BeginContext(dc);
             int slot = _next++;
             if (slot < _pieces.Count && _pieces[slot].Key == image.Key) return _pieces[slot];
             var entry = new Slot(image.Key, DirectTextRenderer.Current.Raster(image.Key, layout));
-            if (slot < _pieces.Count) _pieces[slot] = entry;
+            if (slot < _pieces.Count) { _pieces[slot].Release(); _pieces[slot] = entry; }
             else _pieces.Add(entry);
             return entry;
         }
@@ -67,52 +86,47 @@ internal static class CompactRaster
 
     internal static PixelGrid Grid(Visual owner, double dpi) => For(owner).Placement?.At(dpi) ?? PixelGrid.Of(owner, dpi);
 
-    private readonly record struct Calibration(LayoutRequest Sample, double Sx, double Sy, double XPhase, double MiddlePhase, bool Aliased);
+    // Vertical baseline snaps to whole device pixels in BrowserRaster, so the ink middle offset relative
+    // to the snapped baseline depends only on the sample, scale and aliasing — never on subpixel x/y phase.
+    private readonly record struct Calibration(LayoutRequest Sample, double Sx, double Sy, bool Aliased);
     private static readonly Dictionary<Calibration, double> Rises = [];
     private static int _fontVersion = -1;
+#if MEM_BENCH
+    internal static object BenchStats() => new { rises = Rises.Count };
+#endif
 
-    // Centre by the reference ink in device pixels. Hinting and the system's contrast curve affect its first
-    // and last rows. Measure that same native raster at the requested phase once per sample, scale and phase.
-    internal static double Rise(LayoutRequest request, InkKind kind, PixelGrid grid, double x, double middle, bool aliased)
+    internal static void ClearRises()
     {
-        if (_fontVersion != Fonts.Version) { Rises.Clear(); _fontVersion = Fonts.Version; }
-        var sample = request with { Text = kind switch { InkKind.Wide => request.Text.Trim(), InkKind.Digits => "0123456789", _ => "HEXZ" } };
-        double xPhase = PixelGrid.Phase(x * grid.X + grid.PhaseX);
-        double yPhase = PixelGrid.Phase(middle * grid.Y + grid.PhaseY);
-        var key = new Calibration(sample, grid.X, grid.Y, xPhase, yPhase, aliased);
-        if (Rises.TryGetValue(key, out double known)) return known;
-        var renderer = DirectTextRenderer.Current;
-        var layout = renderer.Layout(sample);
-        var phase = new PixelGrid(grid.X, grid.Y, xPhase, yPhase);
-        double top = (layout.Overhang.Top - (layout.Metrics.LayoutHeight + layout.Overhang.Bottom)) / 2;
-        var image = TextImage.At(layout, sample, phase, 0, top, Colors.White, aliased, compact: true);
-        var bitmap = renderer.Raster(image.Key, layout);
-        var pixels = new byte[image.Key.Width * image.Key.Height * 4];
-        bitmap.CopyPixels(pixels, image.Key.Width * 4, 0);
-        double error = InkMiddle(pixels, image.Key.Width, image.Key.Height) + image.Destination.Y * grid.Y;
-        double baseline = Math.Round((top + layout.Baseline) * grid.Y + yPhase);
-        double rise = double.IsFinite(error)
-            ? (Math.Round(baseline - error, MidpointRounding.AwayFromZero) - yPhase) / grid.Y
-            : top + layout.Baseline;
-        if (Rises.Count >= 2048) Rises.Clear();
-        Rises[key] = rise;
-        return rise;
+        Rises.Clear();
+        Rises.TrimExcess(0);
     }
 
-    private static double InkMiddle(byte[] pixels, int width, int height)
+    // Centre by the reference ink in device pixels. Hinting and the system's contrast curve affect its first
+    // and last rows. Measure that same native raster directly on the scratch buffer without allocating a BitmapSource.
+    internal static double Rise(LayoutRequest request, InkKind kind, PixelGrid grid, double x, double middle, bool aliased)
     {
-        int stride = 4 * width;
-        int first = -1, last = -1;
-        byte upper = 0, lower = 0;
-        for (int y = 0; y < height; y++)
+        if (_fontVersion != Fonts.Version) { ClearRises(); _fontVersion = Fonts.Version; }
+        var sample = request with { Text = kind switch { InkKind.Wide => request.Text.Trim(), InkKind.Digits => "0123456789", _ => "HEXZ" } };
+        double yPhase = PixelGrid.Phase(middle * grid.Y + grid.PhaseY);
+        var key = new Calibration(sample, grid.X, grid.Y, aliased);
+        if (!Rises.TryGetValue(key, out double inkOffsetFromBaseline))
         {
-            byte coverage = 0;
-            for (int x = y * stride + 3; x < (y + 1) * stride; x += 4) coverage = Math.Max(coverage, pixels[x]);
-            if (coverage <= 5) continue;
-            if (first < 0) { first = y; upper = coverage; }
-            last = y; lower = coverage;
+            var renderer = DirectTextRenderer.Current;
+            var layout = renderer.Layout(sample);
+            var phase = new PixelGrid(grid.X, grid.Y, 0, 0);
+            double top = (layout.Overhang.Top - (layout.Metrics.LayoutHeight + layout.Overhang.Bottom)) / 2;
+            var image = TextImage.At(layout, sample, phase, 0, top, Colors.White, aliased, compact: true);
+            double inkMidPx = BrowserRaster.MeasureInkMiddle(image.Key, layout);
+            double baseline0 = Math.Round((top + layout.Baseline) * grid.Y);
+            double topPx0 = image.Destination.Y * grid.Y;
+            inkOffsetFromBaseline = double.IsFinite(inkMidPx) ? inkMidPx - (baseline0 - topPx0) : double.NaN;
+            if (Rises.Count >= 256) ClearRises();
+            Rises[key] = inkOffsetFromBaseline;
         }
-        return first < 0 ? double.NaN : (first + 1 - upper / 255d + last + lower / 255d) / 2;
+        if (double.IsFinite(inkOffsetFromBaseline))
+            return (Math.Round(yPhase - inkOffsetFromBaseline, MidpointRounding.AwayFromZero) - yPhase) / grid.Y;
+        var fallback = DirectTextRenderer.Current.Layout(sample);
+        return (fallback.Overhang.Top - (fallback.Metrics.LayoutHeight + fallback.Overhang.Bottom)) / 2 + fallback.Baseline;
     }
 
     internal static double Draw(DrawingContext dc, Visual owner, LayoutRequest request, InkKind kind, Brush brush,
@@ -123,8 +137,9 @@ internal static class CompactRaster
         var layout = DirectTextRenderer.Current.Layout(request);
         var solid = ranges is null ? brush as SolidColorBrush : null;
         var image = TextImage.At(layout, request, grid, x, baseline - layout.Baseline, solid?.Color ?? Colors.White, aliased, compact: true);
-        if (solid != null) image = image with { Key = image.Key with { Background = TextSurface.Behind(owner) } };
-        var slot = For(owner).Get(dc, image, layout);
+        var images = For(owner);
+        if (solid != null) image = image with { Key = image.Key with { Background = images.Background(dc, owner) } };
+        var slot = images.Get(dc, image, layout);
         if (solid != null)
         {
             dc.PushOpacity(solid.Opacity);

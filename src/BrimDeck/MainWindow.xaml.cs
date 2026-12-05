@@ -115,6 +115,7 @@ public partial class MainWindow : Window
     private bool Animates => Soft.For(Settings);
     private bool TextScrolls => Soft.Scrolls(Settings);
     public bool IsExpanded => _expanded;
+    internal System.Windows.Media.Visual ExpandedHost => ExpandedContent;
     public bool IsSuppressed => !_preview && (Settings.Behavior(_context, _host.App.Name, _host.App.Path, _host.BackgroundKind) == WindowBehavior.Hide || HiddenByUser);
     // The panel is a topmost overlay: kept above other windows, or an ordinary panel a window rule turns into the indicator,
     // which shows above the window that fills the screen.
@@ -908,7 +909,6 @@ public partial class MainWindow : Window
     private void PanelClosed()
     {
         _fx?.Release();
-        _app.UpdateCollectionLatency();
         // A panel opened from the capsule of the line closes back to the line (MainWindow.Peek.cs).
         PeekPanelClosed();
         WatchOutsidePress(false);
@@ -920,7 +920,7 @@ public partial class MainWindow : Window
         ReplayCompactTitle();
         // 展开期间到达的天气变更此前被跳过：收起时补画一次，紧凑徽标不会停在旧温度。
         if (_compactWeatherDirty) { _compactWeatherDirty = false; RenderCompact(); }
-        DirectTextRenderer.ReleaseImages();
+        if (!_app.MemoryPlan.KeepCaches) DirectTextRenderer.ReleaseImages();
         _app.RequestTrim();
     }
 
@@ -966,8 +966,13 @@ public partial class MainWindow : Window
         // that arrives before it does already waits for the closing (DeckLeaving).
         if (wasExpanded && !expanded && !_preview) _app.Notices?.DeckLeaving(this, true);
         if (wasExpanded != expanded && !_preview) Dispatcher.BeginInvoke(() => _app.Notices?.DeckExpanded(this, _expanded));
-        // The smooth memory mode holds off full collections while a panel is open (App.UpdateCollectionLatency).
-        if (expanded && !wasExpanded) _app.UpdateCollectionLatency();
+        if (expanded && !wasExpanded)
+        {
+            _app.OnPanelExpanded();
+#if MEM_BENCH
+            MemBench.BeginExpand(CurrentPage.ToString());
+#endif
+        }
         _escapeDismissal?.SetEnabled(HoldsEscape);
         if (!expanded) { CloseSourceMenu(); _popupReturnArea = null; _leave.Stop(); _pageSwitchHold.Stop(); _detailPopup?.Close(); }
         if (wasExpanded && !expanded && PlannerTrace.Watching)
@@ -983,6 +988,9 @@ public partial class MainWindow : Window
         UpdateWeatherDemand();
         UpdateGrips();
         ApplyClickThrough();
+#if MEM_BENCH
+        if (expanded && !wasExpanded) MemBench.EndExpandSync(Dispatcher, CurrentPage.ToString());
+#endif
     }
 
     // Shared by a change of form and by an already open panel following the resize spring.
@@ -1329,6 +1337,7 @@ public partial class MainWindow : Window
         bool Covered() => !KeepsAbove && WindowsHost.CoveredAt(this, cursor);
         bool inCompact = area.Contains(cursor) && grip == ResizeEdges.None && !Covered();
         double dx = Math.Max(0, Math.Max(area.Left - cursor.X, cursor.X - area.Right)), dy = Math.Max(0, Math.Max(area.Top - cursor.Y, cursor.Y - area.Bottom));
+        if (!_expanded && dx * dx + dy * dy <= 240 * 240) _app.OnPointerApproaching();
         // Whole 20 ms steps, so small movements far away do not reschedule the timer on every check.
         double wait = _expanded ? TrackNear : Math.Clamp(Math.Floor(Math.Sqrt(dx * dx + dy * dy) / ApproachSpeed / 20) * 20, TrackNear, TrackFar);
         // The capsule of the line is left as quickly as the open panel is.

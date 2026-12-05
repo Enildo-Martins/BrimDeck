@@ -152,20 +152,27 @@ internal sealed class DirectTextRenderer
     {
         BrowserRaster.ClearFaces();
         BrowserRaster.ClearModes();
+        BrowserRaster.ReleaseScratchTarget();
         if (!Shared.IsValueCreated) return;
         var renderer = Shared.Value;
-        Clear(renderer._layouts); Clear(renderer._formats); Clear(renderer._fallbacks);
-        renderer._rasters.Clear(); renderer._bytes = 0;
+        Clear(renderer._layouts); renderer._layouts.TrimExcess(0);
+        Clear(renderer._formats); renderer._formats.TrimExcess(0);
+        Clear(renderer._fallbacks); renderer._fallbacks.TrimExcess(0);
+        renderer._rasters.Clear(); renderer._rasters.TrimExcess(0);
+        renderer._rasterOrder.Clear(); renderer._rasterOrder.TrimExcess();
+        renderer._bytes = 0;
     }
 
     internal static void ReleaseImages()
     {
         BrowserRaster.ClearRunImages();
+        BrowserRaster.ReleaseScratchTarget();
         if (!Shared.IsValueCreated) return;
         var renderer = Shared.Value;
-        renderer._rasters.Clear();
+        renderer._rasters.Clear(); renderer._rasters.TrimExcess(0);
+        renderer._rasterOrder.Clear(); renderer._rasterOrder.TrimExcess();
         renderer._bytes = 0;
-        Clear(renderer._layouts);
+        Clear(renderer._layouts); renderer._layouts.TrimExcess(0);
     }
 
     public DirectLayout Layout(LayoutRequest request)
@@ -177,6 +184,9 @@ internal sealed class DirectTextRenderer
         }
         if (_layouts.TryGetValue(request, out var layout)) return layout;
         if (_layouts.Count >= 256) Clear(_layouts);
+#if MEM_BENCH
+        MemBench.RecordLayout();
+#endif
         var format = Format(request.Style);
         var native = _write.CreateTextLayout(request.Text, format, request.Width, 65536);
         native.WordWrapping = request.Wrap ? WordWrapping.Wrap : WordWrapping.NoWrap;
@@ -197,6 +207,15 @@ internal sealed class DirectTextRenderer
         return _layouts[request] = new DirectLayout(native);
     }
 
+#if MEM_BENCH
+    internal static object BenchStats()
+    {
+        if (!Shared.IsValueCreated) return new { created = false };
+        var r = Shared.Value;
+        return new { layouts = r._layouts.Count, formats = r._formats.Count, rasters = r._rasters.Count, rasterBytes = r._bytes };
+    }
+#endif
+
     private static TextRange TailRange(LayoutRequest request, TextTail tail) =>
         new((uint)tail.Start, (uint)(request.Text.Length - tail.Start));
 
@@ -204,6 +223,7 @@ internal sealed class DirectTextRenderer
         double OriginX, double OriginY, Color Color, Color TailColor, bool Aliased, int FontVersion, bool Compact, Color? Background = null);
 
     private readonly Dictionary<RasterKey, BitmapSource> _rasters = [];
+    private readonly Queue<RasterKey> _rasterOrder = [];
     private long _bytes;
 
     public BitmapSource Raster(RasterKey key, DirectLayout layout)
@@ -211,12 +231,17 @@ internal sealed class DirectTextRenderer
         if (_rasters.TryGetValue(key, out var image)) return image;
         image = BrowserRaster.Render(key, layout, key.Color, key.Background);
         long bytes = (long)key.Width * key.Height * 4;
-        const long limit = 1024 * 1024;
+        const long limit = 512 * 1024;
         if (bytes <= limit)
         {
-            if (_bytes + bytes > limit || _rasters.Count >= 1024) { _rasters.Clear(); _bytes = 0; }
+            while (_bytes + bytes > limit || _rasterOrder.Count >= 256)
+            {
+                var oldest = _rasterOrder.Dequeue();
+                if (_rasters.Remove(oldest)) _bytes -= (long)oldest.Width * oldest.Height * 4;
+            }
             _bytes += bytes;
             _rasters.Add(key, image);
+            _rasterOrder.Enqueue(key);
         }
         return image;
     }

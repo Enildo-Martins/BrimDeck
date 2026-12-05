@@ -580,7 +580,7 @@ internal sealed partial class WeatherView
         if (!_failed && source.Length > 0 && WeatherText.SourceList(s.Sources) is { } parts) words.ToolTip = parts;
         row.Children.Add(words);
         grid.Children.Add(row);
-        var refresh = IconButton(RefreshIcon, Loc.T("立即更新", "Update now"), () => _ = ManualRefresh());
+        var refresh = _refreshButton = IconButton(RefreshIcon, Loc.T("立即更新", "Update now"), () => _ = ManualRefresh());
         refresh.Margin = new Thickness(0, 0, -5, 0);
         if (_fetching) Spin(refresh);
         Grid.SetColumn(refresh, 1); grid.Children.Add(refresh);

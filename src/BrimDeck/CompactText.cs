@@ -75,12 +75,38 @@ internal static class CompactText
 
     // Whether a character is Chinese, Japanese or Korean, which stand taller than digits and are fitted apart.
     public static bool Wide(char c) => c is >= '⺀' and <= '鿿' or >= '가' and <= '힯' or >= '豈' and <= '﫿' or >= '＀' and <= '￯';
-    public static bool Wide(string text) => text.Any(Wide);
+    public static bool Wide(string text)
+    {
+        for (int i = 0; i < text.Length; i++) if (Wide(text[i])) return true;
+        return false;
+    }
+
+    // Fast check for the common case where the whole string belongs to a single script (no wide/narrow boundary),
+    // avoiding the List<(string, InkKind)> and substring allocations of Split.
+    private static bool TrySinglePiece(string text, out InkKind kind)
+    {
+        bool? wide = null;
+        bool hasDigit = false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (char.IsWhiteSpace(c)) continue;
+            bool w = Wide(c);
+            if (wide is { } current && current != w) { kind = default; return false; }
+            wide = w;
+            if (!w && char.IsAsciiDigit(c)) hasDigit = true;
+        }
+        kind = wide == true ? InkKind.Wide : hasDigit ? InkKind.Digits : InkKind.Letters;
+        return true;
+    }
 
     // The width the words take, in DIPs.
     public static double Width(string text, Typeface face, double size, double dpi)
     {
         KeepFresh();
+        if (string.IsNullOrEmpty(text)) return 0;
+        if (TrySinglePiece(text, out _))
+            return DirectTextRenderer.Current.Layout(CompactRaster.Request(text, face, size)).Metrics.WidthIncludingTrailingWhitespace;
         double width = 0;
         foreach (var (piece, _) in Split(text)) width += DirectTextRenderer.Current.Layout(CompactRaster.Request(piece, face, size)).Metrics.WidthIncludingTrailingWhitespace;
         return width;
@@ -93,7 +119,17 @@ internal static class CompactText
         IReadOnlyList<(int Start, int Length, Brush Brush)>? runs = null)
     {
         KeepFresh();
+        if (string.IsNullOrEmpty(text)) return 0;
         var grid = CompactRaster.Grid(owner, Scale(dpi));
+        if (TrySinglePiece(text, out var singleKind))
+        {
+            var request = CompactRaster.Request(text, face, size);
+            if (string.IsNullOrWhiteSpace(text)) return DirectTextRenderer.Current.Layout(request).Metrics.WidthIncludingTrailingWhitespace;
+            double w = CompactRaster.Draw(drawing, owner, request, singleKind, brush, x, middle, grid,
+                runs is null ? null : Ranges(text.Length, 0, brush, runs));
+            if (Drawn is { } record) record(new Piece(owner, text, face, size, singleKind, middle, x, w, false, InkHeight(face, size, singleKind, text)));
+            return w;
+        }
         double start = x;
         int offset = 0;
         foreach (var (piece, kind) in Split(text))
@@ -146,7 +182,17 @@ internal static class CompactText
     }
 
     // The kind a piece of text is centred by (Split cuts mixed text into pieces of one kind).
-    public static InkKind Kind(string piece) => piece.Any(Wide) ? InkKind.Wide : piece.Any(char.IsAsciiDigit) ? InkKind.Digits : InkKind.Letters;
+    public static InkKind Kind(string piece)
+    {
+        bool hasDigit = false;
+        for (int i = 0; i < piece.Length; i++)
+        {
+            char c = piece[i];
+            if (Wide(c)) return InkKind.Wide;
+            if (char.IsAsciiDigit(c)) hasDigit = true;
+        }
+        return hasDigit ? InkKind.Digits : InkKind.Letters;
+    }
 
     private static double Scale(double dpi) => double.IsFinite(dpi) && dpi > 0 ? dpi : 1;
     private static double Snap(double value, double dpi) => Math.Round(value * dpi, MidpointRounding.AwayFromZero) / dpi;
@@ -160,8 +206,14 @@ internal static class CompactText
         _fontSeen = Fonts.Version; Rises.Clear();
     }
 
-    // Called on idle trim (App.Memory). The DirectWrite drawing keeps only small measures, which stay.
-    internal static void ClearCaches() => DirectTextRenderer.ClearCaches();
+    // Called on idle trim (App.Memory). Releases pixel caches and calibration cache while preserving font face metadata.
+    internal static void ClearCaches()
+    {
+        DirectTextRenderer.ReleaseImages();
+        CompactRaster.ClearRises();
+        Rises.Clear();
+        Rises.TrimExcess(0);
+    }
 
     // How far the middle of the ink of a piece of this kind lies above its baseline, in DIPs: by its outline, and as the screen
     // draws it on a whole-pixel baseline at this scale. Figures and words are measured on a sample of their kind (all ten digits, or

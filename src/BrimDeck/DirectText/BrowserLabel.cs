@@ -10,6 +10,10 @@ namespace BrimDeck;
 // Replace its retained text drawing after layout, including WPF's synthetic ellipsis.
 public sealed class BrowserLabel : TextBlock
 {
+    // In Smooth mode while active, hidden labels keep their retained text bitmaps across collapse/re-expand
+    // so re-expanding a panel needs zero re-rasterization. Released on Unloaded or Smooth deep idle release.
+    internal static bool KeepDrawingsWhenHidden { get; set; }
+
     private bool _painted;
     private bool _dirty = true;
     private bool _subscribed;
@@ -19,6 +23,7 @@ public sealed class BrowserLabel : TextBlock
 
     private ScrollContentPresenter? _viewport;
     private ScrollViewer? _scroller;
+    private UIElement? _clipHost;
     private bool _checkedViewport;
 
     private sealed class ScrolledLabels
@@ -44,6 +49,8 @@ public sealed class BrowserLabel : TextBlock
         _checkedViewport = true;
         for (Visual? node = this; node != null; node = VisualTreeHelper.GetParent(node) as Visual)
         {
+            if (_clipHost == null && node != this && node is UIElement clipped && ClipHosts.TryGetValue(clipped, out _))
+                _clipHost = clipped;
             if (node is ScrollContentPresenter presenter) _viewport ??= presenter;
             if (node is not ScrollViewer scroll || _viewport == null) continue;
             _scroller = scroll;
@@ -132,8 +139,11 @@ public sealed class BrowserLabel : TextBlock
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible) InvalidateVisual();
-            else ReleaseDrawing();
+            if (IsVisible)
+            {
+                if (!_painted || _dirty) InvalidateVisual();
+            }
+            else if (!KeepDrawingsWhenHidden) ReleaseDrawing();
         };
         Loaded += (_, _) =>
         {
@@ -151,9 +161,76 @@ public sealed class BrowserLabel : TextBlock
             if (_scroller != null && Scrollers.TryGetValue(_scroller, out var tracked)) tracked.Labels.Remove(this);
             _viewport = null;
             _scroller = null;
+            _clipHost = null;
             _checkedViewport = false;
             ReleaseDrawing();
         };
+    }
+
+    internal static void ReleaseHiddenDrawings(Dispatcher dispatcher)
+    {
+        if (!Layouts.TryGetValue(dispatcher, out var layout)) return;
+        foreach (var label in layout.Labels)
+            if (!label.IsVisible) label.ReleaseDrawing();
+    }
+
+    // Hosts whose rectangular Clip shows a window over a long moving strip (the weather timelines). Labels under one are painted
+    // only once inside or near the window; whatever moves the strip calls RefreshClipped. Other clips (a filter bar narrowed to
+    // fit, an animated reveal) are not hosts: their labels are painted whatever the clip, as nothing repaints them when it widens.
+    private static readonly ConditionalWeakTable<UIElement, object> ClipHosts = new();
+    internal static void SkipClipped(UIElement host) => ClipHosts.AddOrUpdate(host, host);
+
+    // The strip under container is about to move by `travel` DIPs horizontally (0 once it has settled): paint the labels that
+    // are in the window now, will be at the end, or pass through it on the way.
+    private static double _travel;
+    internal static void RefreshClipped(Visual container, double travel = 0)
+    {
+        if (!Layouts.TryGetValue(container.Dispatcher, out var layout)) return;
+        _travel = travel;
+        try
+        {
+            foreach (var label in layout.Labels)
+                if (label._dirty && !label._subscribed && label.IsVisible && container.IsAncestorOf(label))
+                    label.Refresh();
+        }
+        finally { _travel = 0; }
+    }
+
+    internal static void PrewarmLabels(Dispatcher dispatcher, Visual root, Action? completed = null)
+    {
+        if (!Layouts.TryGetValue(dispatcher, out var layout)) { completed?.Invoke(); return; }
+        var candidates = new List<BrowserLabel>();
+        foreach (var label in layout.Labels)
+        {
+            if (!label.IsLoaded || label._painted && !label._dirty) continue;
+            if (label.Visibility != Visibility.Visible || label.RenderSize.Width <= 0 || label.RenderSize.Height <= 0) continue;
+            if (root.IsAncestorOf(label)) candidates.Add(label);
+        }
+        if (candidates.Count == 0) { completed?.Invoke(); return; }
+        var bounds = new Dictionary<Visual, Rect>();
+        int index = 0;
+        void Step()
+        {
+            if (!KeepDrawingsWhenHidden) { completed?.Invoke(); return; }
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                while (index < candidates.Count)
+                {
+                    var label = candidates[index++];
+                    if (label.IsLoaded && (!label._painted || label._dirty) && label.RenderSize.Width > 0 && label.RenderSize.Height > 0)
+                        label.Refresh(bounds);
+                    if (index < candidates.Count && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2)
+                    {
+                        dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, Step);
+                        return;
+                    }
+                }
+                completed?.Invoke();
+            }
+            finally { bounds.Clear(); }
+        }
+        dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, Step);
     }
 
     private void ReleaseDrawing()
@@ -217,6 +294,7 @@ public sealed class BrowserLabel : TextBlock
         // glyphs when scrolling exposes them, or when their viewport grows to include them.
         if (!_checkedViewport) TrackViewport(listen: false);
         if (_viewport is { } viewport && OutsideViewport(viewport)) return;
+        if (_clipHost is { Clip: RectangleGeometry clip } host && OutsideClip(host, clip.Rect)) return;
         var grid = PixelGrid.Of(this, VisualTreeHelper.GetDpi(this).PixelsPerDip, _grid);
         // A scroll viewer can fade its entire list at the bottom. None of its
         // labels has a stable opaque backdrop while that mask is in place.
@@ -237,8 +315,14 @@ public sealed class BrowserLabel : TextBlock
         _painted = true;
         _grid = grid;
         _ground = ground;
-        using var dc = OpenDrawing(this);
-        GlyphPaint.Copy(dc, native, grid, new Point(), ground, false);
+#if MEM_BENCH
+        long benchT0 = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
+        using (var dc = OpenDrawing(this))
+            GlyphPaint.Copy(dc, native, grid, new Point(), ground, false);
+#if MEM_BENCH
+        MemBench.RecordLabel(System.Diagnostics.Stopwatch.GetElapsedTime(benchT0).TotalMilliseconds);
+#endif
         // The next label in this layout pass can overlap the one just painted.
         // Keep only sibling bounds that this drawing could not have changed.
         if (siblingBounds is { Count: > 0 })
@@ -264,5 +348,14 @@ public sealed class BrowserLabel : TextBlock
             y += offset.Y;
         }
         return false;
+    }
+
+    private bool OutsideClip(UIElement host, Rect clipRect)
+    {
+        if (!host.IsAncestorOf(this)) return false;
+        var rect = clipRect;
+        if (_travel != 0) rect.Union(new Rect(rect.X - _travel, rect.Y, rect.Width, rect.Height));
+        rect.Inflate(80, 40);
+        return !TransformToAncestor(host).TransformBounds(new Rect(RenderSize)).IntersectsWith(rect);
     }
 }

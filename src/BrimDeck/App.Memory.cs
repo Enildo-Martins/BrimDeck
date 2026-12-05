@@ -4,33 +4,35 @@ using System.Windows;
 using System.Windows.Threading;
 using BrimDeck.Core;
 using BrimDeck.Native;
+using Microsoft.Win32;
 
 namespace BrimDeck;
 
 // Gives memory back while BrimDeck sits collapsed, as far as the memory mode asks (DeckSettings.MemoryMode, MemoryPlan).
 // Starting, reading the usage logs, building a page and loading covers take memory in bursts; afterwards the garbage collector
 // keeps the room it grew into, and Windows keeps every page ever touched in the working set, which is the figure Task Manager
-// shows: a panel that had only started sat at 130 MB, of which it used some 20 MB while collapsed. A clean-up compacts the heap,
-// hands the room it no longer needs back to Windows and takes the process's pages out of the working set; what is still used
-// comes back as it is used. Compacting alone leaves the figure as it was, as little of it is on the heap.
-// What starting leaves behind is given back once in every mode. After that the saver mode cleans up soon after each use and every
-// couple of minutes while nothing is used, the balanced mode after a few minutes without use and seldom, and the smooth mode not
-// at all, so what it has used since the start stays where it is. Never while a panel is open, a surface is being resized or the
-// settings are open. The smooth mode also keeps full collections from running while a panel is open (GCLatencyMode.LowLatency),
-// unless memory runs low.
-// What a page switched off in the settings built and read with is let go a while after the switch (ReleaseUnused), in every mode.
-// With the display off, the repeated clean-up stops after the first one (DisplayPowerTrim).
-// The smooth mode still has its heap compacted while collapsed once enough of it is no longer used (Tidy), which leaves the pages
-// still used in the working set.
+// shows. A clean-up compacts the heap, drains finalizers in a second idle pass so native WIC/MIL/D3D9 handles are released,
+// compacts the process NT heap (HeapCompact), and takes the process's pages out of the working set.
+//
+// In Smooth mode:
+// - While the user is actively using the PC, text bitmaps and BrowserLabel retained drawings stay warm across collapse/re-expand,
+//   and Tidy compacts dead heap room above TidyAbove without evicting working-set pages.
+// - When the user is away (display off, session locked, or no keyboard/mouse input for DeepReleaseIdle), an invisible deep release
+//   trims secondary caches, hidden label drawings, and working set while keeping built page trees and the active weather snapshot.
+// - When the user returns (display on, session unlocked, input resumes, or pointer approaches the collapsed surface), incremental
+//   ApplicationIdle prewarm restores the scratch D2D target and hidden label drawings so the next expand does not hitch.
 public partial class App
 {
-    private DispatcherTimer? _trim, _release, _tidy;
+    private DispatcherTimer? _trim, _release, _tidy, _finalizerPass, _darkRelease;
     // When something was last used, and when memory was last given back (null: a clean-up is owed, MemoryPlan.TrimDue).
     private DateTime _usedAt = DateTime.UtcNow;
     private DateTime? _trimmedAt;
     // A clean-up ran while the display was off, so no more repeat until it comes back on; and when it last came back on.
     private bool _trimmedDark;
     private DateTime _litAt = DateTime.MinValue;
+    // Smooth mode: whether an invisible deep release ran while the user was away, and whether prewarm is queued/running.
+    private bool _smoothDeepReleased, _smoothPrewarming, _sessionLocked;
+    private bool _finalizerTrimWs;
     internal MemoryPlan MemoryPlan => MemoryPlan.For(Settings.MemoryMode);
 
     // Called whenever a panel collapses, when the settings window closes and when the mode changes: a use, which the clean-up waits
@@ -40,10 +42,19 @@ public partial class App
 
     internal void WeatherReleased()
     {
-        WeatherData.ReleaseCachedSnapshots();
+        WeatherData.ReleaseCachedSnapshots(KeepWeatherKey());
         _trimmedAt = null;
         ScheduleTrim();
     }
+
+    private string? KeepWeatherKey()
+    {
+        if (!ShownSettings.Any(s => s.WeatherPage)) return null;
+        return WeatherData.ActiveCityKey(Settings);
+    }
+
+    private bool PanelOrSettingsBusy() =>
+        Decks.Any(deck => deck.IsExpanded || deck.IsResizing) || _settingsWindow is { WindowState: not WindowState.Minimized };
 
     private void ScheduleTrim()
     {
@@ -81,19 +92,20 @@ public partial class App
         _trim?.Stop();
         if (Exiting || MemoryPlan.TrimDue(_usedAt, _trimmedAt) is null) return;
         // Someone is using a panel or the settings: try again after the next quiet stretch.
-        if (Decks.Any(deck => deck.IsExpanded || deck.IsResizing) || _settingsWindow is { WindowState: not WindowState.Minimized }) { RequestTrim(); return; }
+        if (PanelOrSettingsBusy()) { RequestTrim(); return; }
         _trimmedAt = DateTime.UtcNow;
         _trimmedDark = DisplayPower.Off;
-        WeatherData.ReleaseCachedSnapshots();
+        // Keep the single active city's weather snapshot (~20 KB) so re-opening Weather doesn't synchronously read disk JSON.
+        WeatherData.ReleaseCachedSnapshots(KeepWeatherKey());
         WeatherCache.ReleaseMemory();
         WeatherNotices.PruneExpired();
         PlaceFinder.Shared.ReleaseMemory();
+        NoticeSoundPlayer.ClearCache();
         if (!MemoryPlan.KeepCaches)
         {
             CompactText.ClearCaches();
             UI.ClearStaticCaches();
             MonitorDraw.ClearStaticCaches();
-            NoticeSoundPlayer.ClearCache();
             Notices?.Icons.TrimCache(32);
             Lyrics?.TrimCache(16);
             Shelf?.TrimCache(32);
@@ -103,19 +115,56 @@ public partial class App
             IslandDecor.ClearCaches();
         }
         foreach (var deck in Decks) deck.TrimNoticeWindowGpuCaches();
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        // Aggressive also returns the memory the heap no longer uses to the system.
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
-        SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
+        CollectAndCompact(trimWorkingSet: true, synchronous: false);
         // While nothing is used, again after the mode's period.
         ScheduleTrim();
     }
 
-    // The check of the heap in a mode that does not clean up (MemoryPlan.TidyEvery): TidyAfterUse after a panel collapses, as
-    // opening a panel and its pages is what leaves most behind (measured at 230 MB 30 seconds after a round of the pages, 2026-12-05),
-    // and every TidyEvery while the panels sit collapsed. What the heap holds beyond what the last full collection found in use is what died in
-    // its old generations since and the room left free: once that is TidyAbove or more, the heap is compacted and the room handed
-    // back to Windows. The collection touches every page still used, so they stay in the working set and nothing opens more slowly.
+    // Two-step compaction: first pass collects managed garbage and queues finalizers (such as BitmapSourceSafeMILHandle
+    // wrapping native WIC/MIL/D3D9 surfaces); the second pass runs after the finalizer thread has drained, releasing
+    // finalized wrappers, compacting the NT process heap (HeapCompact), and optionally trimming the working set.
+    private void CollectAndCompact(bool trimWorkingSet, bool synchronous)
+    {
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        if (synchronous)
+        {
+            GC.WaitForPendingFinalizers();
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+            CompactNativeHeap(trimWorkingSet);
+            return;
+        }
+        _finalizerTrimWs |= trimWorkingSet;
+        if (_finalizerPass is null)
+        {
+            _finalizerPass = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromMilliseconds(120) };
+            _finalizerPass.Tick += (_, _) => RunFinalizerCompactionPass();
+        }
+        _finalizerPass.Stop();
+        _finalizerPass.Start();
+    }
+
+    private void RunFinalizerCompactionPass()
+    {
+        _finalizerPass?.Stop();
+        bool trimWs = _finalizerTrimWs;
+        _finalizerTrimWs = false;
+        if (Exiting || PanelOrSettingsBusy()) return;
+        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        CompactNativeHeap(trimWs);
+    }
+
+    private static void CompactNativeHeap(bool trimWorkingSet)
+    {
+        var heap = GetProcessHeap();
+        if (heap != IntPtr.Zero) HeapCompact(heap, 0);
+        if (trimWorkingSet) SetProcessWorkingSetSize(GetCurrentProcess(), -1, -1);
+    }
+
+    // The check of the heap in Smooth mode (MemoryPlan.TidyEvery): TidyAfterUse after a panel collapses, and every TidyEvery
+    // while collapsed. Also checks extended user input idle (GetLastInputInfo) to trigger invisible Smooth deep release.
     private void ScheduleTidy()
     {
         if (Exiting || MemoryPlan.TidyEvery is not { } every) { _tidy?.Stop(); return; }
@@ -128,7 +177,7 @@ public partial class App
         if (!_tidy.IsEnabled) _tidy.Start();
     }
 
-    private static readonly TimeSpan TidyAfterUse = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TidyAfterUse = TimeSpan.FromSeconds(15);
     private void TidySoon()
     {
         if (Exiting || MemoryPlan.TidyEvery is null) return;
@@ -140,42 +189,152 @@ public partial class App
     {
         if (Exiting || MemoryPlan.TidyEvery is not { } every) { _tidy?.Stop(); return; }
         if (_tidy!.Interval != every) _tidy.Interval = every;
-        if (Decks.Any(deck => deck.IsExpanded || deck.IsResizing) || _settingsWindow is { WindowState: not WindowState.Minimized }) return;
+        if (PanelOrSettingsBusy()) return;
+
+        // Smooth mode: if the user has been away (no keyboard/mouse input for DeepReleaseIdle), run invisible deep release.
+        if (MemoryPlan.DeepReleaseIdle is { } idleThreshold)
+        {
+            var idle = UserInputIdle();
+            if (!_smoothDeepReleased && (DisplayPower.Off || _sessionLocked || idle >= idleThreshold))
+            {
+                SmoothDeepRelease(synchronous: false);
+                return;
+            }
+            if (_smoothDeepReleased && !DisplayPower.Off && !_sessionLocked && idle < TimeSpan.FromSeconds(30))
+            {
+                TriggerSmoothPrewarm();
+                return;
+            }
+        }
+
         long used = GC.GetGCMemoryInfo(GCKind.FullBlocking).PromotedBytes;
         if (used > 0 && GC.GetGCMemoryInfo().TotalCommittedBytes - used < MemoryPlan.TidyAbove) return;
-        GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-        GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
+        CollectAndCompact(trimWorkingSet: false, synchronous: false);
     }
 
-    // The display went off or came back on. With it off nobody looks at the figure, and a clean-up every TrimEvery only wakes the
-    // process to compact a heap that has barely changed, so after the one that falls due no more follow. Back on, the next one is
-    // TrimEvery later, not at once: the readings and the user come back then, and would bring the pages straight back in.
+    // Smooth mode invisible release while the user is away (display off, session locked, or long input idle):
+    // frees hidden label drawings, raster pixel caches, secondary caches, and trims working set while keeping
+    // built page trees and the active city's weather snapshot so returning needs no visual tree rebuild or disk read.
+    private void SmoothDeepRelease(bool synchronous)
+    {
+        _darkRelease?.Stop();
+        if (Exiting || MemoryPlan.TrimWhenIdle || PanelOrSettingsBusy()) return;
+        _smoothDeepReleased = true;
+        _smoothPrewarming = false;
+        WeatherData.ReleaseCachedSnapshots(KeepWeatherKey());
+        WeatherCache.ReleaseMemory();
+        WeatherNotices.PruneExpired();
+        PlaceFinder.Shared.ReleaseMemory();
+        NoticeSoundPlayer.ClearCache();
+        Notices?.Icons.TrimCache(48);
+        Lyrics?.TrimCache(16);
+        Shelf?.TrimCache(48);
+        ShelfFiles.TrimCache(128, 32);
+        BrowserLabel.ReleaseHiddenDrawings(Dispatcher);
+        CompactText.ClearCaches();
+        foreach (var deck in Decks) deck.TrimNoticeWindowGpuCaches();
+        CollectAndCompact(trimWorkingSet: true, synchronous: synchronous);
+    }
+
+    // Called when the user returns after a Smooth deep release (display on, session unlock, input resumes, or pointer approaches):
+    // warms the scratch D2D target, active weather snapshot, and hidden label drawings in small ApplicationIdle slices.
+    internal void TriggerSmoothPrewarm()
+    {
+        if (Exiting || !_smoothDeepReleased || _smoothPrewarming || MemoryPlan.TrimWhenIdle) return;
+        _smoothDeepReleased = false;
+        _smoothPrewarming = true;
+        if (KeepWeatherKey() is { Length: > 0 } key) WeatherData.PrewarmSnapshotAsync(key);
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (Exiting || MemoryPlan.TrimWhenIdle) { _smoothPrewarming = false; return; }
+            BrowserRaster.WarmScratchTarget();
+            var deck = Deck;
+            if (deck is null || deck.IsExpanded) { _smoothPrewarming = false; return; }
+            BrowserLabel.PrewarmLabels(Dispatcher, deck.ExpandedHost, () => _smoothPrewarming = false);
+        });
+    }
+
+    // Called from MainWindow.TrackPointer when the cursor approaches the collapsed surface.
+    internal void OnPointerApproaching()
+    {
+        if (_smoothDeepReleased && !MemoryPlan.TrimWhenIdle) TriggerSmoothPrewarm();
+    }
+
+    // Called from MainWindow.SetExpanded(true): cancels any pending dark release and marks the session active.
+    internal void OnPanelExpanded()
+    {
+        _darkRelease?.Stop();
+        _smoothDeepReleased = false;
+    }
+
+    private void OnSessionSwitchMemory(object? sender, SessionSwitchEventArgs e)
+    {
+        if (e.Reason == SessionSwitchReason.SessionLock)
+        {
+            _sessionLocked = true;
+            if (!MemoryPlan.TrimWhenIdle) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => SmoothDeepRelease(synchronous: false));
+        }
+        else if (e.Reason is SessionSwitchReason.SessionUnlock or SessionSwitchReason.SessionLogon or SessionSwitchReason.ConsoleConnect or SessionSwitchReason.RemoteConnect)
+        {
+            _sessionLocked = false;
+            if (!MemoryPlan.TrimWhenIdle) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, TriggerSmoothPrewarm);
+        }
+    }
+
+    internal void InstallMemorySessionWatch() => SystemEvents.SessionSwitch += OnSessionSwitchMemory;
+    internal void UninstallMemorySessionWatch()
+    {
+        SystemEvents.SessionSwitch -= OnSessionSwitchMemory;
+        _finalizerPass?.Stop();
+        _darkRelease?.Stop();
+    }
+
+    // The display went off or came back on.
     private void DisplayPowerTrim()
     {
-        if (DisplayPower.Off) return;
+        if (DisplayPower.Off)
+        {
+            if (!MemoryPlan.TrimWhenIdle && !_smoothDeepReleased && !Exiting)
+            {
+                _darkRelease ??= new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher) { Interval = TimeSpan.FromSeconds(10) };
+                _darkRelease.Tick -= DarkReleaseTick;
+                _darkRelease.Tick += DarkReleaseTick;
+                _darkRelease.Stop();
+                _darkRelease.Start();
+            }
+            return;
+        }
+        _darkRelease?.Stop();
         _litAt = DateTime.UtcNow;
         _trimmedDark = false;
+        if (!MemoryPlan.TrimWhenIdle && _smoothDeepReleased) TriggerSmoothPrewarm();
         ScheduleTrim();
     }
 
-    // Called whenever a panel opens or closes and when the mode changes.
-    internal void UpdateCollectionLatency()
+    private void DarkReleaseTick(object? sender, EventArgs e)
     {
-        bool quiet = !Exiting && MemoryPlan.QuietWhileOpen && Decks.Any(deck => deck.IsExpanded);
-        var mode = quiet ? GCLatencyMode.LowLatency : GCLatencyMode.Interactive;
-        if (GCSettings.LatencyMode != mode) GCSettings.LatencyMode = mode;
+        _darkRelease?.Stop();
+        if (DisplayPower.Off && !MemoryPlan.TrimWhenIdle && !_smoothDeepReleased)
+            SmoothDeepRelease(synchronous: false);
     }
 
     // The mode changed in the settings: the samplers take its linger, and the clean-up and the collector its rules.
     internal void ApplyMemoryMode()
     {
         var plan = MemoryPlan;
+        BrowserLabel.KeepDrawingsWhenHidden = plan.KeepCaches;
+        if (!plan.KeepCaches)
+        {
+            _smoothDeepReleased = false;
+            _smoothPrewarming = false;
+            _darkRelease?.Stop();
+            BrowserLabel.ReleaseHiddenDrawings(Dispatcher);
+        }
         foreach (var deck in Decks) { deck?.ScheduleWeatherRelease(); deck?.ScheduleAgendaRelease(); }
         Monitor?.UsePlan(plan);
         Devices?.UsePlan(plan);
         if (Media is not null) UseMediaPlan(Media, plan);
         if (plan.WarmAtStart) { WarmMonitor(); WarmPowerIfNeeded(); PageWarm.Start(Dispatcher, Settings); }
-        UpdateCollectionLatency();
         RequestTrim();
         ScheduleTidy();
     }
@@ -242,6 +401,49 @@ public partial class App
         if (released) { _trimmedAt = null; ScheduleTrim(); }
     }
 
+    private static TimeSpan UserInputIdle()
+    {
+        var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        if (!GetLastInputInfo(ref info)) return TimeSpan.Zero;
+        uint elapsedMs = unchecked((uint)Environment.TickCount - info.dwTime);
+        return TimeSpan.FromMilliseconds(elapsedMs);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
     [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
     [DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr process, nint minimum, nint maximum);
+    [DllImport("kernel32.dll")] private static extern IntPtr GetProcessHeap();
+    [DllImport("kernel32.dll")] private static extern nuint HeapCompact(IntPtr heap, uint flags);
+
+#if MEM_BENCH
+    internal void BenchTriggerRelease(int arg)
+    {
+        if (MemoryPlan.TrimWhenIdle)
+        {
+            foreach (var deck in Decks) { deck.BenchReleaseHiddenTransientViews(); }
+            _trimmedAt = null;
+            _usedAt = DateTime.UtcNow - TimeSpan.FromHours(1);
+            Trim();
+            // Flush the second finalizer compaction pass synchronously for deterministic benchmark checkpoints.
+            if (_finalizerPass?.IsEnabled == true)
+            {
+                _finalizerPass.Stop();
+                GC.WaitForPendingFinalizers();
+                RunFinalizerCompactionPass();
+            }
+        }
+        else
+        {
+            // Smooth mode: arg == 0 triggers the new invisible Smooth deep release; arg == 1 triggers normal active Tidy.
+            if (arg == 1) CollectAndCompact(trimWorkingSet: false, synchronous: true);
+            else SmoothDeepRelease(synchronous: true);
+        }
+    }
+
+    internal void BenchTriggerPrewarm()
+    {
+        TriggerSmoothPrewarm();
+    }
+#endif
 }

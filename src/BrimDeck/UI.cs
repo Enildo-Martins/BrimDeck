@@ -137,11 +137,14 @@ internal static class UI
     public static Grid Ring(double percent, string color, double size, double thickness, string? track = null, PanelLook? look = null)
     {
         var ring = new Grid { Width = size, Height = size };
-        ring.Children.Add(new Ellipse { Stroke = Brush(track ?? (look ?? PanelTheme.Main).Hex("ringTrack")), StrokeThickness = thickness });
+        var center = new Point(size / 2, size / 2);
+        double radius = Math.Max(0, size / 2 - thickness / 2);
+        var full = StreamedGeometry.Circle(center, radius);
+        ring.Children.Add(new Path { Data = full, Stroke = Brush(track ?? (look ?? PanelTheme.Main).Hex("ringTrack")), StrokeThickness = thickness });
         double fraction = Math.Clamp(percent / 100, 0, 1);
-        if (fraction >= .999) ring.Children.Add(new Ellipse { Stroke = Brush(color), StrokeThickness = thickness });
+        if (fraction >= .999) ring.Children.Add(new Path { Data = full, Stroke = Brush(color), StrokeThickness = thickness });
         else if (fraction > 0)
-            ring.Children.Add(new Path { Data = ShareArc(fraction, new Point(size / 2, size / 2), size / 2 - thickness / 2), Stroke = Brush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
+            ring.Children.Add(new Path { Data = ShareArc(fraction, center, radius), Stroke = Brush(color), StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
         return ring;
     }
     // Progress rings, one inside the other, outside in, gap apart between their strokes, as Ring draws one; a null share draws its
@@ -157,31 +160,34 @@ internal static class UI
         {
             if (radius <= 0) break;
             if (share is { } left && double.IsNaN(left)) { radius -= thickness + gap; continue; }
-            var trackCircle = new EllipseGeometry(center, radius, radius);
-            trackCircle.Freeze();
-            ring.Children.Add(new Path { Data = trackCircle, Stroke = track, StrokeThickness = thickness });
+            ring.Children.Add(new Path { Data = StreamedGeometry.Circle(center, radius), Stroke = track, StrokeThickness = thickness });
             double fraction = Math.Clamp((share ?? 0) / 100, 0, 1);
             if (fraction > 0) ring.Children.Add(new Path { Data = ShareArc(fraction, center, radius), Stroke = fill, StrokeThickness = thickness, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round });
             radius -= thickness + gap;
         }
         return ring;
     }
+    private static readonly Dictionary<(double Cx, double Cy, double Radius, int Step), Geometry> ShareArcs = [];
     // A ring's colored share about center: from the top, clockwise; the whole circle from .999.
     internal static Geometry ShareArc(double fraction, Point center, double radius)
     {
-        if (fraction >= .999)
+        if (radius <= 0) return Geometry.Empty;
+        if (fraction >= .999) return StreamedGeometry.Circle(center, radius);
+        int step = Math.Clamp((int)Math.Round(fraction * 1000), 1, 999);
+        var key = (center.X, center.Y, radius, step);
+        if (ShareArcs.TryGetValue(key, out var cached)) return cached;
+        double f = step / 1000.0;
+        double angle = f * Math.PI * 2;
+        var stream = new StreamGeometry();
+        using (var ctx = stream.Open())
         {
-            var full = new EllipseGeometry(center, radius, radius);
-            full.Freeze();
-            return full;
+            ctx.BeginFigure(new Point(center.X, center.Y - radius), isFilled: false, isClosed: false);
+            ctx.ArcTo(new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle)),
+                new Size(radius, radius), 0, f > .5, SweepDirection.Clockwise, isStroked: true, isSmoothJoin: false);
         }
-        double angle = fraction * Math.PI * 2;
-        var figure = new PathFigure { StartPoint = new Point(center.X, center.Y - radius), IsClosed = false };
-        figure.Segments.Add(new ArcSegment(new Point(center.X + radius * Math.Sin(angle), center.Y - radius * Math.Cos(angle)),
-            new Size(radius, radius), 0, fraction > .5, SweepDirection.Clockwise, true));
-        var geometry = new PathGeometry(); geometry.Figures.Add(figure);
-        geometry.Freeze();
-        return geometry;
+        stream.Freeze();
+        if (ShareArcs.Count > 512) ShareArcs.Clear();
+        return ShareArcs[key] = stream;
     }
     public static string Number(long number) => number switch
     { >= 1_000_000_000 => (number / 1_000_000_000d).ToString("0.##", CultureInfo.InvariantCulture) + "B", >= 1_000_000 => (number / 1_000_000d).ToString("0.##", CultureInfo.InvariantCulture) + "M", >= 1000 => (number / 1000d).ToString("0.#", CultureInfo.InvariantCulture) + "K", _ => number.ToString("N0") };

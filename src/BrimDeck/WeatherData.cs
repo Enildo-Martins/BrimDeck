@@ -78,13 +78,38 @@ internal static class WeatherData
         }
     }
 
-    internal static void ReleaseCachedSnapshots()
+    internal static void ReleaseCachedSnapshots(string? keepKey = null)
     {
         lock (SnapLock)
         {
+            if (keepKey is { Length: > 0 } && Snapshots.TryGetValue(keepKey, out var kept))
+            {
+                Written.TryGetValue(keepKey, out var writtenAt);
+                Snapshots.Clear();
+                Written.Clear();
+                Snapshots[keepKey] = kept;
+                if (writtenAt != default) Written[keepKey] = writtenAt;
+                return;
+            }
             Snapshots.Clear();
             Written.Clear();
         }
+    }
+
+    internal static string ActiveCityKey(DeckSettings settings)
+    {
+        var city = settings.WeatherCities.ElementAtOrDefault(settings.WeatherSelected);
+        if (city is not null) return CacheKey(city, settings.Weather.SourceFor(city));
+        if (!settings.Weather.UseLocation) return "";
+        string suffix = "|" + settings.Weather.SourceFor(null);
+        return _autoKey.EndsWith(suffix, StringComparison.Ordinal) ? _autoKey : "";
+    }
+
+    internal static void PrewarmSnapshotAsync(string key)
+    {
+        if (string.IsNullOrEmpty(key)) return;
+        lock (SnapLock) { if (Snapshots.ContainsKey(key)) return; }
+        ThreadPool.QueueUserWorkItem(_ => { TryReadSnapshot(key, out WeatherSnapshot _); });
     }
     internal static void SaveSnapshot(string key,WeatherSnapshot snapshot,string? autoKey=null)
     {

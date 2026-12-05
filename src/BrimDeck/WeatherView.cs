@@ -57,6 +57,7 @@ internal sealed partial class WeatherView : Grid
     private readonly DispatcherTimer _minute = new() { Interval = TimeSpan.FromMinutes(1) };
     private DateTimeOffset _due;
     private RotateTransform? _refreshTurn;
+    private Button? _refreshButton;
     private (WeatherSnapshot? Snapshot, long Minute, TemperatureUnit Unit, string Language, RainOutlook? Outlook, List<string>? Sentences) _summaryCache;
     private static readonly ConcurrentDictionary<(string Data, double Stroke), (Geometry Geometry, TranslateTransform Offset)> LineCache = new();
     private static readonly ConcurrentDictionary<string, Geometry> StateIconCache = new(StringComparer.Ordinal);
@@ -109,6 +110,16 @@ internal sealed partial class WeatherView : Grid
         if (_shownKey != key) ShowKey(key);
         // Drawn already in this view's first frame (Render) unless something it shows changed since.
         Show();
+        if (_snapshot is not null && _shownKey == key && !_failed)
+        {
+            var age = DateTimeOffset.Now - _snapshot.FetchedAt;
+            if (age < AutoInterval)
+            {
+                _tried = true;
+                Schedule(AutoInterval - age);
+                return;
+            }
+        }
         if (!_fetching && (!_tried || _snapshot is null || _shownKey != key || DateTimeOffset.Now - _snapshot.FetchedAt >= AutoInterval || _failed && DateTimeOffset.Now >= _due))
             await Refresh();
         else Schedule(_due - DateTimeOffset.Now);
@@ -119,6 +130,7 @@ internal sealed partial class WeatherView : Grid
         _timer.Stop(); _minute.Stop();
         _refreshTurn?.BeginAnimation(RotateTransform.AngleProperty, null);
         _refreshTurn = null;
+        _refreshButton = null;
         DropMove();
         CloseMenu();
         Cancel();
@@ -131,7 +143,7 @@ internal sealed partial class WeatherView : Grid
         _summaryCache = default;
         _snapshot = null;
         _hover = null; MoveNow = null; _hoursHead = null; _hoursStep = null; _moveHours = null;
-        _hoursTools = null; _place = null; _note = null;
+        _hoursTools = null; _place = null; _note = null; _refreshButton = null;
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
     }
 
@@ -192,7 +204,9 @@ internal sealed partial class WeatherView : Grid
         int request = ++_generation;
         int selected = state.Selected;
         bool Still() => request == _generation && selected == state.Selected && !token.IsCancellationRequested;
-        _fetching = true; Show(force: true);
+        _fetching = true;
+        if (_snapshot is null) Show(force: true);
+        else if (_refreshButton is not null) Spin(_refreshButton);
         bool ok = false;
         try
         {
@@ -252,8 +266,10 @@ internal sealed partial class WeatherView : Grid
                     _tried = true;
                     _failed = !ok;
                     if (ok) _reason = null;
+                    _refreshTurn?.BeginAnimation(RotateTransform.AngleProperty, null);
+                    _refreshTurn = null;
                     Schedule(ok ? AutoInterval : RetryInterval);
-                    Show(force: true);
+                    Show();
                 }
             }
             cts.Dispose();
@@ -326,7 +342,7 @@ internal sealed partial class WeatherView : Grid
                 rain is not null ? string.Join(",", rain.Bars.Select(bar => bar.ToString("0.##", CultureInfo.InvariantCulture))) : "");
         }
         return string.Join('|', _width, _height, _panelHeight, Look.Generation, Loc.Language, s?.GetHashCode() ?? 0, s?.FetchedAt.Ticks ?? 0, timed,
-            _fetching, _failed, _reason, _warning, _hourShift, Prefs.Pane, Prefs.Temperature, Prefs.Wind, Prefs.LocationChosen, HasPlace, state.Selected,
+            s is null && _fetching, _failed, _reason, _warning, _hourShift, Prefs.Pane, Prefs.Temperature, Prefs.Wind, Prefs.LocationChosen, HasPlace, state.Selected,
             WeatherData.Located, WeatherData.LocatedByWindows, SystemParameters.HighContrast);
     }
 
@@ -340,6 +356,7 @@ internal sealed partial class WeatherView : Grid
         _drawnKey = key;
         _refreshTurn?.BeginAnimation(RotateTransform.AngleProperty, null);
         _refreshTurn = null;
+        _refreshButton = null;
         _hover = null; MoveNow = null; _hoursHead = null; _hoursStep = null;
         Inks = WeatherInks.For(Look);
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();

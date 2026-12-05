@@ -40,7 +40,7 @@ internal static class PageWarm
             typeof(MusicLayout), typeof(MonitorLayout), typeof(PanelHeader), typeof(DeckPages),
             typeof(NoticeLetter), typeof(FitLine), typeof(FitLineBox), typeof(ViewportStack), typeof(NoticeRowTexts), typeof(NoticeButtons), typeof(NoticeFade),
             typeof(NoticeHead), typeof(BrimDeck.Core.Notices.RowBatches<BrimDeck.Core.Notices.Notice>),
-        ], [typeof(BrimDeck.Core.Notices.VerificationCode)]),
+        ], []),
         new(settings => DeckPages.Shown(settings, DeckPage.Agenda),
         [
             typeof(PlannerPage), typeof(PlannerTimeline), typeof(PlannerOverlay), typeof(AgendaEditor), typeof(AgendaWrapRow), typeof(AgendaDayChip),

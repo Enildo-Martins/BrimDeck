@@ -46,7 +46,7 @@ internal static class CompactStacks
         if (image is null)
         {
             face = NoticeLetter.Plate(name, inner, accent, iconRef: iconRef);
-            face.Clip = new EllipseGeometry(new Point(inner / 2, inner / 2), inner / 2, inner / 2);
+            face.Clip = StreamedGeometry.Circle(new Point(inner / 2, inner / 2), inner / 2, filled: true);
         }
         else
         {
@@ -58,14 +58,16 @@ internal static class CompactStacks
                 // A plate's rounded corners fall outside the circle: the middle of the plate shows, a little larger than the box.
                 double cut = Math.Min(box.Width, box.Height) * .06;
                 brush.Viewbox = new Rect(box.X + cut, box.Y + cut, Math.Max(.01, box.Width - 2 * cut), Math.Max(.01, box.Height - 2 * cut));
-                face = new Ellipse { Width = inner, Height = inner, Fill = brush };
+                if (brush.CanFreeze) brush.Freeze();
+                face = Disc(inner, brush);
             }
             else
             {
                 brush.Stretch = Stretch.Uniform; brush.Viewbox = box;
+                if (brush.CanFreeze) brush.Freeze();
                 // A dark mark (a logo drawn for a light taskbar) on a light plate, a light one on the panel's fill.
                 var mark = new Grid { Width = inner, Height = inner, UseLayoutRounding = false };
-                mark.Children.Add(new Ellipse { Fill = dark ? UI.Brush("#ECECF0") : UI.Brush(look.FillSelected) });
+                mark.Children.Add(Disc(inner, dark ? UI.Brush("#ECECF0") : UI.Brush(look.FillSelected)));
                 double side = Math.Round(inner * .64);
                 mark.Children.Add(new Rectangle { Width = side, Height = side, Fill = brush, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
                 face = mark;
@@ -81,7 +83,9 @@ internal static class CompactStacks
     {
         double inner = size - 2 * Outline(s);
         var grid = Round(size, look);
-        grid.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = UI.Brush(look.FillSelected), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+        var disc = Disc(inner, UI.Brush(look.FillSelected));
+        disc.HorizontalAlignment = HorizontalAlignment.Center; disc.VerticalAlignment = VerticalAlignment.Center;
+        grid.Children.Add(disc);
         glyph.HorizontalAlignment = HorizontalAlignment.Center; glyph.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(glyph);
         return grid;
@@ -94,25 +98,27 @@ internal static class CompactStacks
         if (!ringing) return Plate(size, s, look, NoticeBadges.Glyph(Core.Notices.NoticeGlyph.Call, Math.Round(size * .5), look.ColorOf("danger")));
         var green = look.ColorOf("success");
         var grid = new Grid { Width = size, Height = size, IsHitTestVisible = false, UseLayoutRounding = false };
-        var wave = new Ellipse { Stroke = UI.Brush(Color.FromArgb(150, green.R, green.G, green.B)), StrokeThickness = Math.Max(1, s), Opacity = 0 };
+        double waveStroke = Math.Max(1, s);
+        var wave = RingShape(size, waveStroke, UI.Brush(Color.FromArgb(150, green.R, green.G, green.B)));
+        wave.Opacity = 0;
         var spread = new ScaleTransform(1, 1, size / 2, size / 2);
         wave.RenderTransform = spread;
         grid.Children.Add(wave);
-        grid.Children.Add(new Ellipse { Fill = UI.Brush(green) });
+        grid.Children.Add(Disc(size, UI.Brush(green)));
         var phone = NoticeBadges.Glyph(Core.Notices.NoticeGlyph.Call, Math.Round(size * .55), Color.FromRgb(0x10, 0x10, 0x12));
         phone.HorizontalAlignment = HorizontalAlignment.Center; phone.VerticalAlignment = VerticalAlignment.Center;
         grid.Children.Add(phone);
         if (animate)
-            new Storyboarded(grid, () =>
+            new DrivenMotion(grid, t =>
             {
-                var time = TimeSpan.FromSeconds(1.6);
-                var grow = Paced(new DoubleAnimation(.9, 1.45, time) { RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new QuadraticEase { EasingMode = EasingMode.EaseOut } });
-                spread.BeginAnimation(ScaleTransform.ScaleXProperty, grow); spread.BeginAnimation(ScaleTransform.ScaleYProperty, grow.Clone());
-                wave.BeginAnimation(UIElement.OpacityProperty, Paced(new DoubleAnimation(1, 0, time) { RepeatBehavior = RepeatBehavior.Forever }));
+                double p = (t % 1.6) / 1.6;
+                double ease = 1 - (1 - p) * (1 - p);
+                spread.ScaleX = spread.ScaleY = .9 + .55 * ease;
+                wave.Opacity = 1 - p;
             }, () =>
             {
-                spread.BeginAnimation(ScaleTransform.ScaleXProperty, null); spread.BeginAnimation(ScaleTransform.ScaleYProperty, null);
-                wave.BeginAnimation(UIElement.OpacityProperty, null);
+                spread.ScaleX = spread.ScaleY = 1;
+                wave.Opacity = 0;
             }).Attach();
         return grid;
     }
@@ -122,9 +128,21 @@ internal static class CompactStacks
     private static Grid Round(double size, PanelLook look)
     {
         var grid = new Grid { Width = size, Height = size, IsHitTestVisible = false, UseLayoutRounding = false };
-        if (!look.Translucent) grid.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
+        if (!look.Translucent) grid.Children.Add(Disc(size, UI.Brush(look.Hex("surface"))));
         return grid;
     }
+
+    // A filled or stroked circle backed by a cached frozen StreamGeometry so WPF never re-converts EllipseGeometry on bounds passes.
+    private static Path Disc(double size, Brush fill) => new()
+    {
+        Width = size, Height = size, Data = StreamedGeometry.Circle(new Point(size / 2, size / 2), size / 2, filled: true),
+        Fill = fill, IsHitTestVisible = false
+    };
+    private static Path RingShape(double size, double stroke, Brush? brush = null) => new()
+    {
+        Width = size, Height = size, Data = StreamedGeometry.Circle(new Point(size / 2, size / 2), Math.Max(0, (size - stroke) / 2)),
+        Stroke = brush, StrokeThickness = stroke, IsHitTestVisible = false
+    };
 
     // The icons from left to right, each next one on top. An icon may stand in a state's ring (Pad: the ring's room around it),
     // which leaves the icons' spacing as it is: the icons themselves keep one step apart. cut (a see-through surface): each icon
@@ -207,16 +225,20 @@ internal static class CompactStacks
         // The tray on the 16 unit grid of the row's other marks (PowerIcons), scaled to the icon's size with the same 1.35 DIP line,
         // rather than a larger drawing stretched to fit, which thickened and blurred it. It spans 3 to 13, about the grid's centre.
         double grid = icon / 16;
+        var trayScale = new ScaleTransform(grid, grid); trayScale.Freeze();
         var tray = new Path
         {
             Data = s_trayGeometry,
             Stroke = UI.Brush(look.Secondary), StrokeThickness = 1.35 / grid, StrokeLineJoin = PenLineJoin.Round, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            Width = 16, Height = 16, LayoutTransform = new ScaleTransform(grid, grid), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
+            Width = 16, Height = 16, LayoutTransform = trayScale, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top,
             UseLayoutRounding = false, Margin = new Thickness(0, middle - icon / 2, 0, 0)
         };
         badge.Children.Add(tray); badge.Children.Add(number);
         return badge;
     }
+
+    private static readonly (double At, double Value)[] s_shakeFrames = [(0.0, 0.0), (1.68, 0.0), (1.82, -10.0), (1.97, 9.0), (2.11, -5.0), (2.26, 0.0)];
+    private static readonly (double At, double Value)[] s_popFrames = [(0.0, 1.0), (1.68, 1.0), (1.87, 1.25), (2.06, 1.0)];
 
     // The front icon of the agents in its state's ring, with its badge. animate false leaves everything still.
     public static FrameworkElement State(FrameworkElement icon, AgentState state, double s, PanelLook look, bool animate)
@@ -229,20 +251,18 @@ internal static class CompactStacks
         bool waits = state is AgentState.Approval or AgentState.Question;
         var color = look.ColorOf(waits ? "caution" : state == AgentState.Working ? "working" : "success");
         var brush = UI.Brush(color);
-        var ring = new Ellipse { Width = whole, Height = whole, StrokeThickness = stroke };
-        Storyboarded? motion = null;
+        var ring = RingShape(whole, stroke);
+        DrivenMotion? motion = null;
         if (state == AgentState.Working)
         {
             // A quarter and a little more of the ring in the working color, over the whole ring faint, turning once a second.
             ring.Stroke = UI.Brush(Color.FromArgb(56, color.R, color.G, color.B));
             body.Children.Add(ring);
             double r = (whole - stroke) / 2, c = whole / 2;
-            var arc = new PathGeometry([new PathFigure(new Point(c, c - r), [new ArcSegment(new Point(c + r, c), new Size(r, r), 0, false, SweepDirection.Clockwise, true)], false)]);
             var turn = new RotateTransform(0, c, c);
-            var spinner = new Path { Data = StreamedGeometry.From(arc), Stroke = brush, StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransform = turn };
+            var spinner = new Path { Data = UI.ShareArc(.25, new Point(c, c), r), Stroke = brush, StrokeThickness = stroke, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, RenderTransform = turn };
             body.Children.Add(spinner);
-            if (animate) motion = new(spinner, () => turn.BeginAnimation(RotateTransform.AngleProperty, Paced(new DoubleAnimation(0, 360, TimeSpan.FromSeconds(1.1)) { RepeatBehavior = RepeatBehavior.Forever })),
-                () => turn.BeginAnimation(RotateTransform.AngleProperty, null));
+            if (animate) motion = new(spinner, t => turn.Angle = (t % 1.1) / 1.1 * 360.0, () => turn.Angle = 0);
         }
         else
         {
@@ -268,28 +288,41 @@ internal static class CompactStacks
                 icon.RenderTransform = nudge;
                 var pop = new ScaleTransform(1, 1, badge.Width / 2, badge.Height / 2);
                 badge.RenderTransform = pop;
-                motion = new(grid, () =>
+                motion = new(grid, t =>
                 {
-                    ring.BeginAnimation(UIElement.OpacityProperty, Paced(new DoubleAnimation(1, .4, TimeSpan.FromSeconds(.8)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, EasingFunction = new SineEase() }));
-                    var shake = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(2.4), RepeatBehavior = RepeatBehavior.Forever };
-                    foreach (var (at, angle) in new[] { (0.0, 0.0), (1.68, 0.0), (1.82, -10.0), (1.97, 9.0), (2.11, -5.0), (2.26, 0.0) })
-                        shake.KeyFrames.Add(new EasingDoubleKeyFrame(angle, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(at)), new SineEase()));
-                    nudge.BeginAnimation(RotateTransform.AngleProperty, Paced(shake));
-                    var grow = new DoubleAnimationUsingKeyFrames { Duration = TimeSpan.FromSeconds(2.4), RepeatBehavior = RepeatBehavior.Forever };
-                    foreach (var (at, scale) in new[] { (0.0, 1.0), (1.68, 1.0), (1.87, 1.25), (2.06, 1.0) })
-                        grow.KeyFrames.Add(new EasingDoubleKeyFrame(scale, KeyTime.FromTimeSpan(TimeSpan.FromSeconds(at)), new SineEase()));
-                    pop.BeginAnimation(ScaleTransform.ScaleXProperty, Paced(grow));
-                    pop.BeginAnimation(ScaleTransform.ScaleYProperty, Paced(grow.Clone()));
+                    double pulse = t % 1.6;
+                    double u = pulse <= .8 ? pulse / .8 : (1.6 - pulse) / .8;
+                    ring.Opacity = 1 - .6 * Math.Sin(Math.PI * .5 * u);
+                    double cycle = t % 2.4;
+                    nudge.Angle = EvalSineKeyFrames(cycle, s_shakeFrames);
+                    double sc = EvalSineKeyFrames(cycle, s_popFrames);
+                    pop.ScaleX = pop.ScaleY = sc;
                 }, () =>
                 {
-                    ring.BeginAnimation(UIElement.OpacityProperty, null);
-                    nudge.BeginAnimation(RotateTransform.AngleProperty, null);
-                    pop.BeginAnimation(ScaleTransform.ScaleXProperty, null); pop.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                    ring.Opacity = 1;
+                    nudge.Angle = 0;
+                    pop.ScaleX = pop.ScaleY = 1;
                 });
             }
         }
         motion?.Attach();
         return grid;
+    }
+
+    private static double EvalSineKeyFrames(double t, ReadOnlySpan<(double At, double Value)> frames)
+    {
+        if (t <= frames[0].At) return frames[0].Value;
+        for (int i = 1; i < frames.Length; i++)
+        {
+            if (t <= frames[i].At)
+            {
+                double span = frames[i].At - frames[i - 1].At;
+                double u = span > 0 ? (t - frames[i - 1].At) / span : 1;
+                double ease = Math.Sin(Math.PI * .5 * u);
+                return frames[i - 1].Value + (frames[i].Value - frames[i - 1].Value) * ease;
+            }
+        }
+        return frames[^1].Value;
     }
 
     // The badge at the icon's upper right: "!" for an approval, "?" for a question, a tick once done; dark on the state's color,
@@ -298,8 +331,10 @@ internal static class CompactStacks
     {
         double size = CompactMusicLayout.Whole(9.5 * s), edge = Math.Max(1, Math.Round(s * 2) / 2), inner = size - 2 * edge;
         var badge = new Grid { Width = size, Height = size, UseLayoutRounding = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, -edge, -edge, 0) };
-        if (!look.Translucent) badge.Children.Add(new Ellipse { Fill = UI.Brush(look.Hex("surface")) });
-        badge.Children.Add(new Ellipse { Width = inner, Height = inner, Fill = UI.Brush(color) });
+        if (!look.Translucent) badge.Children.Add(Disc(size, UI.Brush(look.Hex("surface"))));
+        var disc = Disc(inner, UI.Brush(color));
+        disc.HorizontalAlignment = HorizontalAlignment.Center; disc.VerticalAlignment = VerticalAlignment.Center;
+        badge.Children.Add(disc);
         var ink = UI.Brush(Color.FromRgb(0x10, 0x10, 0x12));
         // Drawn on a 10-unit square, so each mark sits in the middle of the badge whatever the font.
         var data = state switch
@@ -308,10 +343,11 @@ internal static class CompactStacks
             AgentState.Question => s_badgeQuestion,
             _ => s_badgeDone
         };
+        var badgeScale = new ScaleTransform(inner / 10, inner / 10); badgeScale.Freeze();
         badge.Children.Add(new Path
         {
             Data = data, Stroke = ink, StrokeThickness = 1.55, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
-            Width = 10, Height = 10, Stretch = Stretch.None, LayoutTransform = new ScaleTransform(inner / 10, inner / 10),
+            Width = 10, Height = 10, Stretch = Stretch.None, LayoutTransform = badgeScale,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center
         });
         return badge;
@@ -324,14 +360,17 @@ internal static class CompactStacks
         return StreamedGeometry.From(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(-width, -height, 3 * width, 3 * height)), hole));
     }
 
-    // The ring's and the badge's motion at 30 frames a second: it is small, and it runs as long as a session works.
-    private static T Paced<T>(T timeline) where T : Timeline { Timeline.SetDesiredFrameRate(timeline, 30); return timeline; }
-
-    // A motion that runs only while its element is on screen and the display is powered on: shown, it starts; hidden,
-    // display-off or taken out of the window, it stops, so no clock runs behind a blank screen or rebuilt row.
-    private sealed class Storyboarded(FrameworkElement element, Action start, Action stop)
+    // Drives all visible repeating collapsed-row animations (agent spinners, waiting pulses, ringing calls) on one shared 30 FPS
+    // PromptTimer instead of per-element WPF RepeatBehavior.Forever AnimationClocks. Periodic WPF clocks allocate TimeIntervalCollection
+    // (TimeSpan[]/Boolean[]) on every tick and wake MediaContext's 60-80 Hz AnimatedRenderMessageHandler; one shared timer updates
+    // transforms/opacity directly with zero per-tick animation allocations and stops completely when nothing is visible or display is off.
+    private sealed class DrivenMotion(FrameworkElement element, Action<double> step, Action reset)
     {
+        private static readonly List<DrivenMotion> Active = [];
+        private static PromptTimer? s_timer;
         private bool _running, _watchingDisplay;
+        private double _start;
+
         public void Attach()
         {
             element.IsVisibleChanged += (_, _) => Update();
@@ -349,7 +388,28 @@ internal static class CompactStacks
             bool run = element.IsVisible && element.IsLoaded && !Native.DisplayPower.Off;
             if (run == _running) return;
             _running = run;
-            if (run) start(); else stop();
+            if (run)
+            {
+                _start = Eased.Now;
+                step(0);
+                if (!Active.Contains(this)) Active.Add(this);
+                s_timer ??= new PromptTimer(element.Dispatcher, Tick) { Interval = TimeSpan.FromMilliseconds(1000.0 / 30) };
+                if (!s_timer.IsEnabled) s_timer.Start();
+            }
+            else
+            {
+                Active.Remove(this);
+                reset();
+                if (Active.Count == 0) s_timer?.Stop();
+            }
+        }
+        private void Advance(double now) => step(now - _start);
+        private static void Tick()
+        {
+            if (Active.Count == 0) { s_timer?.Stop(); return; }
+            double now = Eased.Now;
+            for (int i = Active.Count - 1; i >= 0; i--)
+                Active[i].Advance(now);
         }
     }
 

@@ -55,6 +55,9 @@
   <PropertyGroup Condition="'$(PlannerTrace)' == 'true'">
     <DefineConstants>$(DefineConstants);PLANNER_TRACE</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(MemBench)' == 'true'">
+    <DefineConstants>$(DefineConstants);MEM_BENCH</DefineConstants>
+  </PropertyGroup>
 
   <Import Project="ReleaseVersion.targets" />
 

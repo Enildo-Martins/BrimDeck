@@ -16,7 +16,7 @@ namespace BrimDeck.Native;
 // A sound that cannot play (no output device, a file that is gone or not audio) is skipped and logged; it never reaches the caller.
 internal sealed class NoticeSoundPlayer : IDisposable
 {
-    private const int ClipCacheLimit = 4;
+    private const int ClipCacheLimit = 2;
     private static readonly object s_clipGate = new();
     private static readonly Dictionary<(string Sound, bool Once), (NoticeSoundClip Clip, LinkedListNode<(string, bool)> Node)> s_clips = new();
     private static readonly LinkedList<(string Sound, bool Once)> s_clipOrder = new();

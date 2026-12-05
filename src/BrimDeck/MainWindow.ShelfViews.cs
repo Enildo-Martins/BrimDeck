@@ -56,12 +56,37 @@ public partial class MainWindow
     // flash keeps the time to put back after it (ShowFlash). files: the files are asked about too; not while the panel is closed,
     // where the minute's read would ask the file system every minute (a file on a network share can keep it waiting), but as it
     // opens (ApplyDefaultMusicPage) and as the page is switched to.
+    private int _shelfFileCheckGen;
+
     private bool ShelfRowsCurrent(bool files)
     {
-        foreach (var (id, (path, facts)) in files ? _shelfFacts.ToList() : [])
+        if (files && _shelfFacts.Count > 0)
         {
-            if (!_shelfRows.ContainsKey(id)) { _shelfFacts.Remove(id); continue; }
-            if (ShelfFiles.Facts(path) != facts) return false;
+            var checks = new List<(Guid Id, string Path, ShelfFiles.PathFacts Facts)>();
+            foreach (var (id, (path, facts)) in _shelfFacts.ToList())
+            {
+                if (!_shelfRows.ContainsKey(id)) { _shelfFacts.Remove(id); continue; }
+                checks.Add((id, path, facts));
+            }
+            if (checks.Count > 0)
+            {
+                int gen = ++_shelfFileCheckGen;
+                Task.Run(() =>
+                {
+                    foreach (var (_, path, facts) in checks)
+                    {
+                        if (Volatile.Read(ref _shelfFileCheckGen) != gen) return;
+                        if (ShelfFiles.Facts(path) != facts)
+                        {
+                            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+                            {
+                                if (gen == _shelfFileCheckGen && IsShelfPage && _expanded && !_preview) RenderShelf();
+                            });
+                            return;
+                        }
+                    }
+                });
+            }
         }
         var now = DateTimeOffset.Now;
         foreach (var (id, time) in _shelfTimes.ToList())

@@ -467,7 +467,9 @@ internal sealed class DevicesView : RasterTextElement
     {
         var Look = look ?? PanelTheme.Main;
         double radius = (size - stroke) / 2;
-        drawing.DrawEllipse(null, DeviceGlyphs.Stroke(track ?? Look.Hex("ringTrack"), stroke), center, radius, radius);
+        drawing.PushTransform(MonitorDraw.Offset(center.X, center.Y));
+        drawing.DrawGeometry(null, DeviceGlyphs.Stroke(track ?? Look.Hex("ringTrack"), stroke), StreamedGeometry.Circle(default, radius));
+        drawing.Pop();
         if (share is { } s && s > .002) Arc(drawing, center, radius, stroke, 0, s, color);
     }
 
@@ -483,7 +485,13 @@ internal sealed class DevicesView : RasterTextElement
     private static void Arc(DrawingContext drawing, Point center, double radius, double stroke, double start, double length, string color)
     {
         var pen = DeviceGlyphs.Stroke(color, stroke);
-        if (length >= .999) { drawing.DrawEllipse(null, pen, center, radius, radius); return; }
+        if (length >= .999)
+        {
+            drawing.PushTransform(MonitorDraw.Offset(center.X, center.Y));
+            drawing.DrawGeometry(null, pen, StreamedGeometry.Circle(default, radius));
+            drawing.Pop();
+            return;
+        }
         int startStep = (int)Math.Round(start * 360), lengthStep = Math.Clamp((int)Math.Round(length * 360), 1, 359);
         var key = (radius, startStep, lengthStep);
         if (!RingArcs.TryGetValue(key, out var geometry))
@@ -519,9 +527,8 @@ internal sealed class DevicesView : RasterTextElement
         {
             var at = BadgeAt(center, radius);
             double r = size / 2 + BadgeCut(size), reach = 2 * radius + r + 4;
-            var built = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(center.X - reach, center.Y - reach, 2 * reach, 2 * reach)),
-                new EllipseGeometry(at, r, r));
-            built.Freeze();
+            var built = StreamedGeometry.From(new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(center.X - reach, center.Y - reach, 2 * reach, 2 * reach)),
+                new EllipseGeometry(at, r, r)));
             if (BadgeCuts.Count > 64) BadgeCuts.Clear();
             BadgeCuts[key] = clip = built;
         }
@@ -643,16 +650,17 @@ internal static class DeviceGlyphs
         return Pens[(color, thickness)] = pen;
     }
 
-    // Transforms that place a glyph, by their matrix, made once.
-    private static readonly Dictionary<Matrix, Transform> Places = [];
+    // Transforms that place a glyph, by their matrix components, made once without boxing Matrix.
+    private static readonly Dictionary<(double Scale, double Ox, double Oy), Transform> Places = [];
     private static Transform Placed(Rect grid, Rect at)
     {
         double scale = at.Width / grid.Width;
-        var matrix = new Matrix(scale, 0, 0, scale, at.X - grid.X * scale, at.Y - grid.Y * scale);
-        if (Places.TryGetValue(matrix, out var known)) return known;
-        var transform = new MatrixTransform(matrix); transform.Freeze();
+        double ox = at.X - grid.X * scale, oy = at.Y - grid.Y * scale;
+        var key = (scale, ox, oy);
+        if (Places.TryGetValue(key, out var known)) return known;
+        var transform = new MatrixTransform(new Matrix(scale, 0, 0, scale, ox, oy)); transform.Freeze();
         if (Places.Count > 128) Places.Clear();
-        return Places[matrix] = transform;
+        return Places[key] = transform;
     }
 
     public static void Draw(DrawingContext drawing, DeviceKind kind, Rect at, string color)

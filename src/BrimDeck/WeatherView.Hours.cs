@@ -373,13 +373,18 @@ internal sealed partial class WeatherView
         var cellsClip = new RectangleGeometry(new Rect(0, -40, width, tallest + 80));
         cellsClip.Freeze();
         window.Clip = cellsClip;
+        BrowserLabel.SkipClipped(window);
         window.Children.Add(strip);
         void SlideTo(int to)
         {
             double x = -to * slot;
-            if (!_app.Settings.Animations) { shift.BeginAnimation(TranslateTransform.XProperty, null); shift.X = x; return; }
+            if (!_app.Settings.Animations) { shift.BeginAnimation(TranslateTransform.XProperty, null); shift.X = x; BrowserLabel.RefreshClipped(strip); return; }
             // From wherever a slide still running has the strip.
-            shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(x, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } }, HandoffBehavior.SnapshotAndReplace);
+            var anim = new DoubleAnimation(x, Slide) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
+            anim.Completed += (_, _) => BrowserLabel.RefreshClipped(strip);
+            double travel = x - shift.X;
+            shift.BeginAnimation(TranslateTransform.XProperty, anim, HandoffBehavior.SnapshotAndReplace);
+            BrowserLabel.RefreshClipped(strip, travel);
         }
         return (window, SlideTo);
     }
@@ -406,6 +411,7 @@ internal sealed partial class WeatherView
         var winClip = new RectangleGeometry(new Rect(0, -40, width, height + 80));
         winClip.Freeze();
         window.Clip = winClip;
+        BrowserLabel.SkipClipped(window);
         var shift = new TranslateTransform(-start * slot, 0);
         var canvas = new Canvas { Width = length, Height = height, RenderTransform = shift, IsHitTestVisible = false };
         window.Children.Add(canvas);
@@ -849,6 +855,7 @@ internal sealed partial class WeatherView
             {
                 shift.BeginAnimation(TranslateTransform.XProperty, null);
                 shift.X = x;
+                BrowserLabel.RefreshClipped(canvas);
                 then?.Invoke();
                 return;
             }
@@ -861,9 +868,12 @@ internal sealed partial class WeatherView
                 running = null;
                 shift.ApplyAnimationClock(TranslateTransform.XProperty, null);
                 shift.X = x;
+                BrowserLabel.RefreshClipped(canvas);
                 then?.Invoke();
             };
+            double travel = x - shift.X;
             shift.ApplyAnimationClock(TranslateTransform.XProperty, clock, HandoffBehavior.SnapshotAndReplace);
+            BrowserLabel.RefreshClipped(canvas, travel);
         }
         return (window, SlideTo, SettleWindow, () => -shift.X / slot);
     }

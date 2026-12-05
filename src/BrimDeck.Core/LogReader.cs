@@ -115,6 +115,7 @@ public sealed class LogReader
         using var stream = SharedFile.Open(file);
         AppendedLines.Read(stream, ref item.Offset, Chunk, _maxLine, keys, line => ParseLine(line, id, item, keys), () => item.Errors++);
         item.Length = info.Length; item.Modified = info.LastWriteTimeUtc;
+        if (item.Entries.Capacity > item.Entries.Count + 16) item.Entries.TrimExcess();
     }
 
     // ParseLine reads only lines with one of the provider's own keys so unrelated large lines (e.g. Codex tool outputs mentioning "usage")

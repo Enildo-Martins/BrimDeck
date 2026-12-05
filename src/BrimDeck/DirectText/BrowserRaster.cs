@@ -184,22 +184,115 @@ internal static partial class BrowserRaster
     // for ordinary text runs instead of allocating one managed array per label.
     [ThreadStatic] private static byte[]? _scratch;
 
-    private static BitmapSource RenderMask(DirectTextRenderer.RasterKey key, Color color, Color? opaque, bool solid, Action<Runs> paint, bool preserveAdvances = false)
+    // Reuse a single software WIC bitmap + Direct2D render target + solid white brush on the UI thread
+    // instead of creating and destroying a D2D1/WARP render target thousands of times per minute.
+    private const int ScratchMaxW = 1024, ScratchMaxH = 128;
+    [ThreadStatic] private static IWICBitmap? _scratchBitmap;
+    [ThreadStatic] private static ID2D1RenderTarget? _scratchTarget;
+    [ThreadStatic] private static ID2D1SolidColorBrush? _scratchWhite;
+    [ThreadStatic] private static int _scratchW, _scratchH;
+
+    internal static void ReleaseScratchTarget()
     {
-        using var bitmap = Wic.CreateBitmap((uint)key.Width, (uint)key.Height, Vortice.WIC.PixelFormat.Format32bppBGR);
-        using var target = Draw.CreateWicBitmapRenderTarget(bitmap, new RenderTargetProperties(RenderTargetType.Software,
+        _scratchWhite?.Dispose(); _scratchWhite = null;
+        _scratchTarget?.Dispose(); _scratchTarget = null;
+        _scratchBitmap?.Dispose(); _scratchBitmap = null;
+        _scratchW = 0; _scratchH = 0;
+    }
+
+    internal static void WarmScratchTarget()
+    {
+        if (_scratchTarget is not null) return;
+        EnsureScratchTarget(512, 64);
+    }
+
+    private static (IWICBitmap Bitmap, ID2D1RenderTarget Target, ID2D1SolidColorBrush White) EnsureScratchTarget(int width, int height)
+    {
+        if (_scratchTarget is not null && _scratchW >= width && _scratchH >= height)
+            return (_scratchBitmap!, _scratchTarget, _scratchWhite!);
+        int newW = Math.Clamp(Math.Max(_scratchW, Math.Max(512, width)), 1, ScratchMaxW);
+        int newH = Math.Clamp(Math.Max(_scratchH, Math.Max(64, height)), 1, ScratchMaxH);
+        ReleaseScratchTarget();
+        var bmp = Wic.CreateBitmap((uint)newW, (uint)newH, Vortice.WIC.PixelFormat.Format32bppBGR);
+        var tgt = Draw.CreateWicBitmapRenderTarget(bmp, new RenderTargetProperties(RenderTargetType.Software,
             new Vortice.DCommon.PixelFormat(Vortice.DXGI.Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Ignore),
             96, 96, RenderTargetUsage.None, FeatureLevel.Default));
-        target.TextAntialiasMode = TextAntialiasMode.Cleartype;
-        using var white = target.CreateSolidColorBrush(new Vortice.Mathematics.Color4(1, 1, 1, 1));
-        using var runs = new Runs(target, white, (float)key.ScaleY, (float)key.ScaleX, (float)key.OriginX, preserveAdvances);
-        target.BeginDraw();
-        target.Clear(new Vortice.Mathematics.Color4(0, 0, 0, 1));
-        paint(runs);
-        target.EndDraw().CheckError();
-        int length = checked(key.Width * key.Height * 4);
+        tgt.TextAntialiasMode = TextAntialiasMode.Cleartype;
+        var brush = tgt.CreateSolidColorBrush(new Vortice.Mathematics.Color4(1, 1, 1, 1));
+        _scratchBitmap = bmp; _scratchTarget = tgt; _scratchWhite = brush;
+        _scratchW = newW; _scratchH = newH;
+        return (bmp, tgt, brush);
+    }
+
+    private static unsafe byte[] RasterizeToBuffer(DirectTextRenderer.RasterKey key, Action<Runs> paint, bool preserveAdvances, out int length)
+    {
+        length = checked(key.Width * key.Height * 4);
         var pixels = length <= 64 * 1024 ? _scratch ??= new byte[64 * 1024] : new byte[length];
-        bitmap.CopyPixels((uint)key.Width * 4, pixels);
+        if (key.Width <= ScratchMaxW && key.Height <= ScratchMaxH)
+        {
+            var (bitmap, target, white) = EnsureScratchTarget(key.Width, key.Height);
+            using var runs = new Runs(target, white, (float)key.ScaleY, (float)key.ScaleX, (float)key.OriginX, preserveAdvances);
+            target.BeginDraw();
+            target.PushAxisAlignedClip(new Vortice.RawRectF(0, 0, key.Width, key.Height), AntialiasMode.Aliased);
+            target.Clear(new Vortice.Mathematics.Color4(0, 0, 0, 1));
+            paint(runs);
+            target.PopAxisAlignedClip();
+            target.EndDraw().CheckError();
+            var rect = new Vortice.Mathematics.RectI(0, 0, key.Width, key.Height);
+            fixed (byte* dst = pixels)
+                bitmap.CopyPixels(rect, (uint)(key.Width * 4), (uint)length, (nint)dst);
+        }
+        else
+        {
+            using var bitmap = Wic.CreateBitmap((uint)key.Width, (uint)key.Height, Vortice.WIC.PixelFormat.Format32bppBGR);
+            using var target = Draw.CreateWicBitmapRenderTarget(bitmap, new RenderTargetProperties(RenderTargetType.Software,
+                new Vortice.DCommon.PixelFormat(Vortice.DXGI.Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Ignore),
+                96, 96, RenderTargetUsage.None, FeatureLevel.Default));
+            target.TextAntialiasMode = TextAntialiasMode.Cleartype;
+            using var white = target.CreateSolidColorBrush(new Vortice.Mathematics.Color4(1, 1, 1, 1));
+            using var runs = new Runs(target, white, (float)key.ScaleY, (float)key.ScaleX, (float)key.OriginX, preserveAdvances);
+            target.BeginDraw();
+            target.Clear(new Vortice.Mathematics.Color4(0, 0, 0, 1));
+            paint(runs);
+            target.EndDraw().CheckError();
+            bitmap.CopyPixels((uint)key.Width * 4, pixels);
+        }
+        return pixels;
+    }
+
+    // Measures vertical ink middle directly from the Direct2D coverage buffer without creating a WPF BitmapSource.
+    internal static double MeasureInkMiddle(DirectTextRenderer.RasterKey key, DirectLayout layout)
+    {
+        var pixels = RasterizeToBuffer(key, runs =>
+            layout.Native.Draw(0, runs, (float)(key.OriginX / key.ScaleX), (float)(key.OriginY / key.ScaleY)), preserveAdvances: false, out _);
+        var table = Table(255);
+        int width = key.Width, height = key.Height, stride = width * 4;
+        int first = -1, last = -1;
+        byte upper = 0, lower = 0;
+        for (int y = 0; y < height; y++)
+        {
+            byte coverage = 0;
+            int rowStart = y * stride, rowEnd = rowStart + stride;
+            for (int i = rowStart; i < rowEnd; i += 4)
+            {
+                byte c = table[(pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3];
+                if (c > coverage) coverage = c;
+            }
+            if (coverage <= 5) continue;
+            if (first < 0) { first = y; upper = coverage; }
+            last = y; lower = coverage;
+        }
+        return first < 0 ? double.NaN : (first + 1 - upper / 255d + last + lower / 255d) / 2;
+    }
+
+    private static BitmapSource RenderMask(DirectTextRenderer.RasterKey key, Color color, Color? opaque, bool solid, Action<Runs> paint, bool preserveAdvances = false)
+    {
+#if MEM_BENCH
+        long benchT0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+#endif
+        var pixels = RasterizeToBuffer(key, paint, preserveAdvances, out int length);
 
         if (opaque is { } back && key.Request.Style.Size * key.ScaleY <= 48) return Lcd(key, pixels, color, back, solid);
         var table = Table(Gray(color));
@@ -212,6 +305,10 @@ internal static partial class BrowserRaster
             pixels[i + 3] = (byte)coverage;
         }
         return Image(key, pixels, PixelFormats.Pbgra32);
+#if MEM_BENCH
+        }
+        finally { MemBench.RecordRaster(System.Diagnostics.Stopwatch.GetElapsedTime(benchT0).TotalMilliseconds); }
+#endif
     }
 
     // SkTMaskGamma_build_correcting_lut for the text color's luminance, bucketed to 3 bits as SkMaskGamma<3,3,3> does.
