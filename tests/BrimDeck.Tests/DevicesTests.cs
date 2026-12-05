@@ -45,6 +45,20 @@ static class DevicesTests
     private static DeviceBattery Bt(string address, int? percent, string name = "Mouse", DeviceKind kind = DeviceKind.Mouse) =>
         new("bt:" + address, name, kind, DeviceSource.Bluetooth, percent) { Address = address };
 
+    private static bool Nearly(TimeSpan actual, TimeSpan expected) => Math.Abs((actual - expected).TotalSeconds) < 1;
+
+    // Observe on TickEvery so recognized time accrues the same way the app's pace timer does.
+    private static void Watch(DeviceBatteryPace pace, DeviceBattery device, DateTimeOffset from, DateTimeOffset to)
+    {
+        for (var at = from; ; )
+        {
+            pace.Observe([device], at);
+            if (at >= to) break;
+            var next = at + DeviceBatteryPace.TickEvery;
+            at = next < to ? next : to;
+        }
+    }
+
     private static void Roster(Action<string, bool> check)
     {
         var roster = new DeviceRoster();
@@ -121,11 +135,12 @@ static class DevicesTests
         var mouse = Bt("AA", 80);
         pace.Observe([mouse], start);
         var oneSample = pace.Of(mouse, start) is { TimeLeft: null, TimeToFull: null } && pace.Status(mouse, start) is { Length: > 0 };
-        pace.Observe([mouse with { Percent = 70 }], start.AddMinutes(2));
+        Watch(pace, mouse with { Percent = 70 }, start.AddMinutes(2), start.AddMinutes(2));
         var shortSpan = pace.Of(mouse with { Percent = 70 }, start.AddMinutes(2)).TimeLeft is null;
+        Watch(pace, mouse with { Percent = 70 }, start.AddMinutes(2), start.AddMinutes(10));
         pace.Observe([mouse with { Percent = 60 }], start.AddMinutes(10));
         var left = pace.Of(mouse with { Percent = 60 }, start.AddMinutes(10));
-        // 20 % in 10 minutes -> 120 %/h -> 60 / 120 = 0.5 h.
+        // 20 % over 10 minutes of recognition -> 120 %/h -> 60 / 120 = 0.5 h.
         check("Devices pace: waits for sufficient span, then computes discharge time left",
             oneSample && shortSpan && left is { TimeLeft: var tl, TimeToFull: null } && tl == TimeSpan.FromMinutes(30)
             && pace.Status(mouse with { Percent = 60 }, start.AddMinutes(10)) is { } s && s.Contains("30", StringComparison.Ordinal));
@@ -133,6 +148,7 @@ static class DevicesTests
         var charging = mouse with { Percent = 40, Charging = true };
         pace.Observe([charging], start.AddHours(1));
         var freshCharge = pace.Of(charging, start.AddHours(1)) is { TimeLeft: null, TimeToFull: null } && pace.Status(charging, start.AddHours(1)) is { Length: > 0 };
+        Watch(pace, charging, start.AddHours(1), start.AddHours(1).AddMinutes(6));
         pace.Observe([charging with { Percent = 70 }], start.AddHours(1).AddMinutes(6));
         var full = pace.Of(charging with { Percent = 70 }, start.AddHours(1).AddMinutes(6));
         check("Devices pace: charge mode resets and computes time to full; stepped readings are never estimated",
@@ -143,6 +159,7 @@ static class DevicesTests
         pace.Clear();
         var kept = new DeviceBatteryPace();
         kept.Observe([mouse], start);
+        Watch(kept, mouse, start, start.AddMinutes(10));
         kept.Observe([mouse with { Percent = 60 }], start.AddMinutes(10));
         var roundTrip = DeviceBatteryPace.FromFile(kept.Serialize(), start.AddMinutes(10));
         var nulls = DeviceBatteryPace.FromFile("[null, {\"key\":\"bt:AA\",\"samples\":[null,{\"at\":\"2026-03-01T12:00:00+00:00\",\"percent\":80,\"charging\":false}]}]", start);
@@ -156,15 +173,22 @@ static class DevicesTests
         var earbuds = Bt("BB", 70, "Buds", DeviceKind.Earbuds);
         buds.Observe([earbuds], start);
         buds.Observe([earbuds with { Percent = 95 }], start.AddHours(3));
+        Watch(buds, earbuds with { Percent = 95 }, start.AddHours(3), start.AddHours(3.5));
         buds.Observe([earbuds with { Percent = 90 }], start.AddHours(3.5));
 
         var cable = new DeviceBatteryPace();
         cable.Observe([mouse with { Percent = 20 }], start);
         cable.Observe([mouse with { Percent = 100 }], start.AddHours(1));
+        Watch(cable, mouse with { Percent = 100 }, start.AddHours(1), start.AddHours(2));
         cable.Observe([mouse with { Percent = 95 }], start.AddHours(2));
 
         var keyboard = new DeviceBatteryPace();
-        for (int i = 0; i <= 10; i++) keyboard.Observe([mouse with { Percent = 80 - i }], start.AddHours(2 * i));
+        keyboard.Observe([mouse with { Percent = 80 }], start);
+        for (int i = 1; i <= 10; i++)
+        {
+            Watch(keyboard, mouse with { Percent = 80 - (i - 1) }, start.AddHours(2 * (i - 1)), start.AddHours(2 * i));
+            keyboard.Observe([mouse with { Percent = 80 - i }], start.AddHours(2 * i));
+        }
 
         var plugged = new DeviceBatteryPace();
         var full100 = mouse with { Percent = 100, Charging = true };
@@ -172,14 +196,52 @@ static class DevicesTests
 
         var slow = new DeviceBatteryPace();
         slow.Observe([mouse with { Percent = 51 }], start);
+        Watch(slow, mouse with { Percent = 51 }, start, start.AddHours(30));
         slow.Observe([mouse with { Percent = 50 }], start.AddHours(30));
 
         check("Devices pace: unseen recharge restarts slope, multi-day devices estimate, and full or overly slow slopes stop collecting",
-            buds.Of(earbuds with { Percent = 90 }, start.AddHours(3.5)).TimeLeft == TimeSpan.FromHours(9)
-            && cable.Of(mouse with { Percent = 95 }, start.AddHours(2)).TimeLeft == TimeSpan.FromHours(19)
-            && keyboard.Of(mouse with { Percent = 70 }, start.AddHours(20)).TimeLeft == TimeSpan.FromHours(140)
+            buds.Of(earbuds with { Percent = 90 }, start.AddHours(3.5)).TimeLeft is { } budsLeft && Nearly(budsLeft, TimeSpan.FromHours(9))
+            && cable.Of(mouse with { Percent = 95 }, start.AddHours(2)).TimeLeft is { } cableLeft && Nearly(cableLeft, TimeSpan.FromHours(19))
+            && keyboard.Of(mouse with { Percent = 70 }, start.AddHours(20)).TimeLeft is { } keyLeft && Nearly(keyLeft, TimeSpan.FromHours(140))
             && plugged.Status(full100, start.AddHours(1)) is null
             && slow.Status(mouse with { Percent = 50 }, start.AddHours(30)) is null
             && new DeviceBatteryPace().Status(mouse with { Percent = 50 }, start) is { Length: > 0 });
+
+        // Away overnight does not count; only the hour BrimDeck kept seeing the headset does.
+        var idle = new DeviceBatteryPace();
+        var headset = Bt("CC", 60, "Headset", DeviceKind.Headphones);
+        idle.Observe([headset], start);
+        idle.Observe([headset with { Percent = 55 }], start.AddHours(14));
+        Watch(idle, headset with { Percent = 55 }, start.AddHours(14), start.AddHours(15));
+        idle.Observe([headset with { Percent = 50 }], start.AddHours(15));
+        var afterIdle = idle.Of(headset with { Percent = 50 }, start.AddHours(15));
+        check("Devices pace: time away from BrimDeck does not count",
+            afterIdle.TimeLeft is { } sessionLeft && Math.Abs(sessionLeft.TotalHours - 10) < 0.05);
+
+        // A reconnect bump starts a new slope; only recognition after the bump counts.
+        var bump = new DeviceBatteryPace();
+        bump.Observe([headset], start);
+        bump.Observe([headset with { Percent = 40 }], start.AddHours(20));
+        bump.Observe([headset with { Percent = 45 }], start.AddHours(20).AddMinutes(5));
+        Watch(bump, headset with { Percent = 45 }, start.AddHours(20).AddMinutes(5), start.AddHours(22));
+        bump.Observe([headset with { Percent = 35 }], start.AddHours(22));
+        var afterBump = bump.Of(headset with { Percent = 35 }, start.AddHours(22));
+        check("Devices pace: a reverse bump starts a fresh session slope",
+            afterBump.TimeLeft is { } bumpLeft && bumpLeft < TimeSpan.FromHours(12) && bumpLeft > TimeSpan.FromHours(5));
+
+        // Device gone from the list does not accrue; heartbeats while present do, even across a slow mouse.
+        var sparse = new DeviceBatteryPace();
+        sparse.Observe([mouse with { Percent = 70 }], start);
+        Watch(sparse, mouse with { Percent = 70 }, start, start.AddHours(3));
+        sparse.Observe([mouse with { Percent = 69 }], start.AddHours(3));
+        // Gap with the device absent (empty observes) must not count.
+        for (var at = start.AddHours(3).AddMinutes(30); at <= start.AddHours(20); at += DeviceBatteryPace.TickEvery)
+            sparse.Observe([], at);
+        Watch(sparse, mouse with { Percent = 69 }, start.AddHours(20), start.AddHours(23));
+        sparse.Observe([mouse with { Percent = 68 }], start.AddHours(23));
+        var sparseLeft = sparse.Of(mouse with { Percent = 68 }, start.AddHours(23));
+        // 2 % over 6 h recognized -> about 204 h left at 68 % (absence between the drops does not count).
+        check("Devices pace: only recognized time counts for a slow mouse",
+            sparseLeft.TimeLeft is { } mouseLeft && Math.Abs(mouseLeft.TotalHours - 204) < 2);
     }
 }

@@ -118,11 +118,16 @@ public partial class SettingsWindow
         estimates.Checked += (_, _) =>
         {
             Change(s => s.DeviceBatteryEstimates = true);
+            _app.SyncDevicePaceTick();
             if (_app.Devices is not { } devices) return;
             _app.DevicePace.Observe(devices.Showing, DateTimeOffset.UtcNow);
             DeviceBatteryPaceStore.Save(_app.DevicePace);
         };
-        estimates.Unchecked += (_, _) => Change(s => s.DeviceBatteryEstimates = false);
+        estimates.Unchecked += (_, _) =>
+        {
+            Change(s => s.DeviceBatteryEstimates = false);
+            _app.SyncDevicePaceTick();
+        };
         var clear = ActionButton(Loc.T("清除历史读数", "Clear readings"), () =>
         {
             if (Confirm(Loc.T("清除历史读数", "Clear readings"),
@@ -134,8 +139,8 @@ public partial class SettingsWindow
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(clear); controls.Children.Add(estimates);
         return Row(title, controls, help: () => Loc.T(
-            "估计设备还能用多久、充满还需多久，显示在展开的设备页上。开启后需要先收集一段时间的电量读数才会显示估计。读数保存在本机 %LocalAppData%\\BrimDeck。",
-            "Estimates how long a device will last or take to charge, on the expanded devices page. Once it is on, battery readings are collected for a while before an estimate shows. The readings are kept on this PC in %LocalAppData%\\BrimDeck."));
+            "根据 BrimDeck 看见该设备时电量的变化，估计还能用多久、充满还需多久。这是使用时间，不是日历上的整天。读数保存在本机 %LocalAppData%\\BrimDeck。",
+            "Estimates time left or time to full from how the charge changes while BrimDeck can see the device. That is usage time, not calendar days. The readings are kept on this PC in %LocalAppData%\\BrimDeck."));
     }
     private StackPanel? _deviceRows;
     private Border? _devicePreview;
