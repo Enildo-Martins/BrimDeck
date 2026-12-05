@@ -32,6 +32,7 @@ BrimDeck reads only the sign-in state and usage records that apps already keep. 
 - When `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `ZCODE_HOME`, `DSH_HOME` or `KIMI_CODE_HOME` is set to an absolute path, that folder is read instead. OpenCode's database is found from `XDG_DATA_HOME` and `OPENCODE_DB`.
 - These account APIs and local data formats are not stable public interfaces. When they cannot be read, the panel shows the actual status and never makes up numbers.
 - When QueMusic plays a local song, BrimDeck finds the file in the play history in QueMusic's settings file (`%LOCALAPPDATA%\BroNekoX\QueMusic.ini`) and reads that file's tags and any `.lrc` or `.txt` file of the same name in its folder, to show the lyrics. These files are read only on this PC, never changed or uploaded. When QueMusic streams a song from NetEase Cloud Music, KuGou Music or QQ Music, BrimDeck reads the song's ID from the same play history and sends it to that platform's lyric service to look up the song's lyrics.
+- When Soda Music plays, BrimDeck reads Soda Music's play queue file (`%APPDATA%\SodaMusic\LunaStorage\QueueCache`) to find the playing song's ID by its title, artists and length, and sends the ID to Soda Music (api.qishui.com) to look up the song's lyrics. The file is read only on this PC, never changed or uploaded.
 
 ## Files stored on this PC
 
@@ -73,7 +74,7 @@ An import leaves two things as this PC has them: which agent tools are turned on
 
 ## Network and security
 
-- Connects only to: each tool's official APIs, sites you enter in settings, the OpenRouter model list and the endpoint lists of the models your records use (model prices; only the model name is sent), lyrics services (LRCLIB, NetEase Cloud Music, QQ Music, KuGou Music), the cover addresses players provide, and GitHub Releases (updates; with enhanced sensors turned on, the sensor service and PawnIO's official modules).
+- Connects only to: each tool's official APIs, sites you enter in settings, the OpenRouter model list and the endpoint lists of the models your records use (model prices; only the model name is sent), lyrics services (LRCLIB, NetEase Cloud Music, QQ Music, KuGou Music, Soda Music), the cover addresses players provide, and GitHub Releases (updates; with enhanced sensors turned on, the sensor service and PawnIO's official modules).
 - When downloading an update, BrimDeck first tests how fast GitHub answers directly and uses only GitHub when it is fast enough. Otherwise it tests the gh-proxy nodes (v4, cdn, v6 and axisnow.gh-proxy.org) at the same time and downloads the installer or portable zip from the fastest route. Those nodes see your IP address and the name of the file downloaded. The version information, `update.json`, is always read from GitHub directly, and a downloaded file is installed only if its size and SHA-256 match the ones recorded there.
 - Claude desktop data folders include `%APPDATA%\Claude`, the Store paths `%LOCALAPPDATA%\Packages\Claude_*\LocalCache\Roaming\Claude` and `%LOCALAPPDATA%\Packages\AnthropicPBC.Claude_*\LocalCache\Roaming\Claude`, and `%LOCALAPPDATA%\Claude-Data\<install>`.
 - Sign-in tokens are used only in memory and never written to disk; the sign-in caches of the Claude and Grok Bot desktop apps are decrypted in memory with Windows encryption for the current user.
