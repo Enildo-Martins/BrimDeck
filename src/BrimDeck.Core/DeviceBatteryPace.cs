@@ -135,8 +135,9 @@ public sealed class DeviceBatteryPace
 
     public DeviceBatteryEstimate Of(DeviceBattery device, DateTimeOffset now) => Estimate(device, now).Estimate;
 
-    // Collecting: the readings in the device's present mode are still too few or too short for a slope. A full battery on its
-    // charger, an empty one, or a slope too slow or out of range gives no estimate and is not collecting either.
+    // Collecting only while this device has no usable slope yet (a new device, or after Clear). After a reconnect, a bump, or a
+    // gap that starts a new slope, the last usable estimate in this mode is kept until the new slope has enough readings. A full
+    // battery, an empty one, or a slope too slow still gives no estimate and is not collecting.
     private (DeviceBatteryEstimate Estimate, bool Collecting) Estimate(DeviceBattery device, DateTimeOffset now)
     {
         if (!Eligible(device)) return (default, false);
@@ -147,6 +148,7 @@ public sealed class DeviceBatteryPace
         {
             if (!_series.TryGetValue(device.Key, out var list)) return (default, true);
             Trim(list, now);
+            if (list.Count == 0) return (default, true);
             var mode = new List<Sample>();
             for (int i = list.Count - 1; i >= 0; i--)
             {
@@ -155,26 +157,16 @@ public sealed class DeviceBatteryPace
             }
             mode.Reverse();
             var points = Session(mode, charging);
-            if (points.Count < 2) return (default, true);
-            var last = points[^1];
-            int first = -1;
-            for (int i = 0; i < points.Count; i++)
-            {
-                if (points[i].Percent != last.Percent) { first = i; break; }
-            }
-            if (first < 0) return (default, true);
-            double hours = last.ActiveHours - points[first].ActiveHours;
-            var min = charging ? MinChargeSpan : MinDischargeSpan;
-            if (hours * 3600 < min.TotalSeconds || hours <= 0) return (default, true);
-            double rate = (last.Percent - points[first].Percent) / hours;
-            if (charging)
-                return (rate < 0.5 ? default : new(null, Bounded(TimeSpan.FromHours((100 - percent) / rate))), false);
-            return (rate > -0.05 ? default : new(Bounded(TimeSpan.FromHours(percent / -rate)), null), false);
+            var kind = TrySlope(points, charging, percent, out var estimate);
+            if (kind == SlopeKind.Ready) return (estimate, false);
+            if (kind == SlopeKind.Unusable) return (default, false);
+            if (Holdover(mode, points.Count, charging, percent) is { } held) return (held, false);
+            return (default, !HasUsableHistory(list));
         }
     }
 
-    // The detail line's estimate, or that readings are still being collected; null when there is nothing to say (the device cannot
-    // be estimated, or the readings give no estimate).
+    // The detail line's estimate, or that readings are still being collected on a new device; null when there is nothing to say
+    // (the device cannot be estimated, the readings give no estimate, or a known device is starting a new slope).
     public string? Status(DeviceBattery device, DateTimeOffset now)
     {
         var (estimate, collecting) = Estimate(device, now);
@@ -256,6 +248,81 @@ public sealed class DeviceBatteryPace
         }
         catch (JsonException) { }
         return series;
+    }
+
+    private enum SlopeKind { Incomplete, Ready, Unusable }
+
+    // Turns a session into an estimate at the given percent. Incomplete: still too few or too short. Unusable: a slope that
+    // finished but is too slow, or out of range.
+    private static SlopeKind TrySlope(List<Sample> points, bool charging, int percent, out DeviceBatteryEstimate estimate)
+    {
+        estimate = default;
+        if (points.Count < 2) return SlopeKind.Incomplete;
+        var last = points[^1];
+        int first = -1;
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (points[i].Percent != last.Percent) { first = i; break; }
+        }
+        if (first < 0) return SlopeKind.Incomplete;
+        double hours = last.ActiveHours - points[first].ActiveHours;
+        var min = charging ? MinChargeSpan : MinDischargeSpan;
+        if (hours * 3600 < min.TotalSeconds || hours <= 0) return SlopeKind.Incomplete;
+        double rate = (last.Percent - points[first].Percent) / hours;
+        if (charging)
+        {
+            if (rate < 0.5) return SlopeKind.Unusable;
+            var full = Bounded(TimeSpan.FromHours((100 - percent) / rate));
+            if (full is null) return SlopeKind.Unusable;
+            estimate = new(null, full);
+            return SlopeKind.Ready;
+        }
+        if (rate > -0.05) return SlopeKind.Unusable;
+        var left = Bounded(TimeSpan.FromHours(percent / -rate));
+        if (left is null) return SlopeKind.Unusable;
+        estimate = new(left, null);
+        return SlopeKind.Ready;
+    }
+
+    // The latest earlier session in this mode that still gives an estimate at the current percent.
+    private static DeviceBatteryEstimate? Holdover(List<Sample> mode, int currentCount, bool charging, int percent)
+    {
+        int keep = mode.Count - currentCount;
+        while (keep > 0)
+        {
+            var rest = mode.GetRange(0, keep);
+            var session = Session(rest, charging);
+            if (session.Count == 0) break;
+            if (TrySlope(session, charging, percent, out var estimate) == SlopeKind.Ready) return estimate;
+            if (session.Count >= keep) break;
+            keep -= session.Count;
+        }
+        return null;
+    }
+
+    // True when any finished session, in either mode, already produced an estimate. Used so a known device does not go back
+    // to collecting after a reconnect or a mode change.
+    private static bool HasUsableHistory(List<Sample> list)
+    {
+        foreach (var charging in new[] { false, true })
+        {
+            var mode = new List<Sample>();
+            foreach (var sample in list)
+            {
+                if (sample.Charging == charging) mode.Add(sample);
+            }
+            int keep = mode.Count;
+            while (keep > 0)
+            {
+                var rest = mode.GetRange(0, keep);
+                var session = Session(rest, charging);
+                if (session.Count == 0) break;
+                if (TrySlope(session, charging, session[^1].Percent, out _) == SlopeKind.Ready) return true;
+                if (session.Count >= keep) break;
+                keep -= session.Count;
+            }
+        }
+        return false;
     }
 
     // The newest suffix that still moves with the mode. A reverse bump, or a percent step with no recognized time

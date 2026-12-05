@@ -147,7 +147,8 @@ static class DevicesTests
 
         var charging = mouse with { Percent = 40, Charging = true };
         pace.Observe([charging], start.AddHours(1));
-        var freshCharge = pace.Of(charging, start.AddHours(1)) is { TimeLeft: null, TimeToFull: null } && pace.Status(charging, start.AddHours(1)) is { Length: > 0 };
+        // A mode change on a known device is not collecting; time-to-full waits for a charge slope.
+        var freshCharge = pace.Of(charging, start.AddHours(1)) is { TimeLeft: null, TimeToFull: null } && pace.Status(charging, start.AddHours(1)) is null;
         Watch(pace, charging, start.AddHours(1), start.AddHours(1).AddMinutes(6));
         pace.Observe([charging with { Percent = 70 }], start.AddHours(1).AddMinutes(6));
         var full = pace.Of(charging with { Percent = 70 }, start.AddHours(1).AddMinutes(6));
@@ -243,5 +244,29 @@ static class DevicesTests
         // 2 % over 6 h recognized -> about 204 h left at 68 % (absence between the drops does not count).
         check("Devices pace: only recognized time counts for a slow mouse",
             sparseLeft.TimeLeft is { } mouseLeft && Math.Abs(mouseLeft.TotalHours - 204) < 2);
+
+        // A new device collects; after a slope, a reconnect or a bump keeps the last estimate until the new slope is ready.
+        var hold = new DeviceBatteryPace();
+        hold.Observe([mouse], start);
+        var newDevice = hold.Status(mouse, start) == Loc.T("正在收集电量数据…", "Collecting battery data…")
+            && hold.Of(mouse, start) is { TimeLeft: null, TimeToFull: null };
+        Watch(hold, mouse, start, start.AddMinutes(10));
+        hold.Observe([mouse with { Percent = 60 }], start.AddMinutes(10));
+        hold.Observe([mouse with { Percent = 58 }], start.AddHours(14));
+        var afterReconnect = hold.Of(mouse with { Percent = 58 }, start.AddHours(14));
+        hold.Observe([mouse with { Percent = 65 }], start.AddHours(14).AddMinutes(5));
+        var afterHoldBump = hold.Of(mouse with { Percent = 65 }, start.AddHours(14).AddMinutes(5));
+        // 20 % / 10 min → 120 %/h; 58 % ≈ 29 min, 65 % ≈ 32.5 min.
+        check("Devices pace: a new device collects, a reconnect keeps the last estimate",
+            newDevice
+            && afterReconnect.TimeLeft is { } heldLeft && Nearly(heldLeft, TimeSpan.FromMinutes(29)) && afterReconnect.TimeToFull is null
+            && hold.Status(mouse with { Percent = 58 }, start.AddHours(14)) is { } heldStatus && heldStatus.Contains("29", StringComparison.Ordinal)
+            && afterHoldBump.TimeLeft is { } bumpHeld && Nearly(bumpHeld, TimeSpan.FromMinutes(32.5))
+            && hold.Status(mouse with { Percent = 65 }, start.AddHours(14).AddMinutes(5)) is { } bumpStatus && !bumpStatus.Contains("收集", StringComparison.Ordinal));
+        hold.Clear();
+        hold.Observe([mouse], start.AddHours(15));
+        check("Devices pace: clearing readings starts collecting again",
+            hold.Of(mouse, start.AddHours(15)) is { TimeLeft: null, TimeToFull: null }
+            && hold.Status(mouse, start.AddHours(15)) == Loc.T("正在收集电量数据…", "Collecting battery data…"));
     }
 }
