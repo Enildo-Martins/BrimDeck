@@ -920,6 +920,7 @@ public partial class MainWindow : Window
         ReplayCompactTitle();
         // 展开期间到达的天气变更此前被跳过：收起时补画一次，紧凑徽标不会停在旧温度。
         if (_compactWeatherDirty) { _compactWeatherDirty = false; RenderCompact(); }
+        DirectTextRenderer.ReleaseImages();
         _app.RequestTrim();
     }
 

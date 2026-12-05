@@ -56,13 +56,18 @@ internal static partial class BrowserRaster
     {
         foreach (var face in Faces.Values) face.Dispose();
         Faces.Clear();
-        CachedRuns.Clear();
+        ClearRunImages();
+    }
+
+    internal static void ClearRunImages()
+    {
         SharedRuns.Clear();
+        RunOrder.Clear();
         _sharedBytes = 0;
     }
 
     private readonly record struct RunKey(PixelGrid Grid, int Width, int Height, Color Ink, Color? Ground);
-    private static readonly ConditionalWeakTable<WpfRun, Dictionary<RunKey, BitmapSource>> CachedRuns = new();
+    private static readonly ConditionalWeakTable<WpfRun, Shape> Shapes = new();
 
     // Fresh TextBlocks and FormattedTexts can produce distinct GlyphRuns for exactly the
     // same line. Keep the shaped data in the key, including kerning and fallback font.
@@ -84,6 +89,7 @@ internal static partial class BrowserRaster
         public override bool Equals(object? obj) => obj is Shape other && Equals(other);
         public bool Equals(Shape? other)
         {
+            if (ReferenceEquals(this, other)) return true;
             if (other == null || other._hash != _hash) return false;
             var b = other._run;
             return _run.GlyphTypeface.FontUri.AbsoluteUri == b.GlyphTypeface.FontUri.AbsoluteUri &&
@@ -97,6 +103,8 @@ internal static partial class BrowserRaster
     }
 
     private static readonly Dictionary<(Shape, RunKey, double X, double Y), BitmapSource> SharedRuns = [];
+    private static readonly Queue<(Shape, RunKey Key, double X, double Y)> RunOrder = [];
+    private const long RunBudget = 1024 * 1024;
     private static long _sharedBytes;
 
     // Keep WPF's chosen glyphs, advances and baseline. This preserves line breaks, inline objects,
@@ -115,34 +123,30 @@ internal static partial class BrowserRaster
         var solid = brush as SolidColorBrush;
         var color = solid?.Color ?? Colors.White;
         var key = new RunKey(grid with { PhaseX = PixelGrid.Phase(px), PhaseY = PixelGrid.Phase(py) }, w, h, color, solid is null ? null : ground);
-        var pictures = CachedRuns.GetOrCreateValue(run);
-        if (!pictures.TryGetValue(key, out var bitmap))
+        var shared = (Shapes.GetValue(run, static glyphs => new Shape(glyphs)), key, Math.Round(px - left, 6), Math.Round(py - top, 6));
+        if (!SharedRuns.TryGetValue(shared, out var bitmap))
         {
-            var shared = (new Shape(run), key, Math.Round(px - left, 6), Math.Round(py - top, 6));
-            if (!SharedRuns.TryGetValue(shared, out bitmap))
+            var native = new NativeRun { FontFace = Face(run.GlyphTypeface), FontEmSize = (float)run.FontRenderingEmSize,
+                BidiLevel = run.BidiLevel, IsSideways = run.IsSideways,
+                Indices = run.GlyphIndices.ToArray(), Advances = run.AdvanceWidths.Select(v => (float)v).ToArray(),
+                Offsets = run.GlyphOffsets?.Select(v => new GlyphOffset { AdvanceOffset = (float)v.X, AscenderOffset = (float)v.Y }).ToArray() };
+            var request = new LayoutRequest("", new TextStyle("", native.FontEmSize, 400));
+            var raster = new DirectTextRenderer.RasterKey(request, w, h, grid.X, grid.Y, px - left, py - top, color, default, false, Fonts.Version, false);
+            bitmap = RenderMask(raster, color, key.Ground, false, runs => runs.Paint((float)((px - left) / grid.X),
+                (float)((py - top) / grid.Y), Vortice.DCommon.MeasuringMode.Natural, native), preserveAdvances: true);
+            long bytes = (long)w * h * 4;
+            if (bytes <= RunBudget)
             {
-                var native = new NativeRun { FontFace = Face(run.GlyphTypeface), FontEmSize = (float)run.FontRenderingEmSize,
-                    BidiLevel = run.BidiLevel, IsSideways = run.IsSideways,
-                    Indices = run.GlyphIndices.ToArray(), Advances = run.AdvanceWidths.Select(v => (float)v).ToArray(),
-                    Offsets = run.GlyphOffsets?.Select(v => new GlyphOffset { AdvanceOffset = (float)v.X, AscenderOffset = (float)v.Y }).ToArray() };
-                var request = new LayoutRequest("", new TextStyle("", native.FontEmSize, 400));
-                var raster = new DirectTextRenderer.RasterKey(request, w, h, grid.X, grid.Y, px - left, py - top, color, default, false, Fonts.Version, false);
-                bitmap = RenderMask(raster, color, key.Ground, false, runs => runs.Paint((float)((px - left) / grid.X),
-                    (float)((py - top) / grid.Y), Vortice.DCommon.MeasuringMode.Natural, native), preserveAdvances: true);
-                long bytes = (long)w * h * 4;
-                if (_sharedBytes + bytes > 8 * 1024 * 1024 || SharedRuns.Count >= 2048)
+                while (_sharedBytes + bytes > RunBudget || RunOrder.Count >= 512)
                 {
-                    SharedRuns.Clear();
-                    _sharedBytes = 0;
+                    var oldest = RunOrder.Dequeue();
+                    SharedRuns.Remove(oldest);
+                    _sharedBytes -= (long)oldest.Key.Width * oldest.Key.Height * 4;
                 }
-                if (bytes <= 8 * 1024 * 1024)
-                {
-                    SharedRuns.Add(shared, bitmap);
-                    _sharedBytes += bytes;
-                }
+                SharedRuns.Add(shared, bitmap);
+                RunOrder.Enqueue(shared);
+                _sharedBytes += bytes;
             }
-            if (pictures.Count >= 2) pictures.Clear();
-            pictures.Add(key, bitmap);
         }
         if (solid is null)
         {
@@ -151,6 +155,7 @@ internal static partial class BrowserRaster
             dc.DrawRectangle(brush, null, dest);
             dc.Pop();
         }
+        else if (solid.Opacity == 1) dc.DrawImage(bitmap, dest);
         else
         {
             dc.PushOpacity(solid.Opacity);

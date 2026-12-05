@@ -24,6 +24,10 @@ internal readonly record struct PixelGrid(double X, double Y, double PhaseX, dou
         Vector location = default;
         while (VisualTreeHelper.GetParent(root) is Visual parent)
         {
+            // The opener popup translates its entire content during entry. Its HWND is
+            // pixel aligned. Rasterize in the content's resting coordinate system.
+            if (root is FrameworkElement { Parent: System.Windows.Controls.Primitives.Popup,
+                LayoutTransform.Value.IsIdentity: true, RenderTransform: TranslateTransform { HasAnimatedProperties: true } }) break;
             var placement = VisualTreeHelper.GetTransform(root);
             if (placement is { HasAnimatedProperties: true })
             {
@@ -154,6 +158,16 @@ internal sealed class DirectTextRenderer
         renderer._rasters.Clear(); renderer._bytes = 0;
     }
 
+    internal static void ReleaseImages()
+    {
+        BrowserRaster.ClearRunImages();
+        if (!Shared.IsValueCreated) return;
+        var renderer = Shared.Value;
+        renderer._rasters.Clear();
+        renderer._bytes = 0;
+        Clear(renderer._layouts);
+    }
+
     public DirectLayout Layout(LayoutRequest request)
     {
         if (_version != Fonts.Version || _locale != CultureInfo.CurrentUICulture.Name || _formats.Count >= 192)
@@ -162,7 +176,7 @@ internal sealed class DirectTextRenderer
             _version = Fonts.Version; _locale = CultureInfo.CurrentUICulture.Name;
         }
         if (_layouts.TryGetValue(request, out var layout)) return layout;
-        if (_layouts.Count >= 768) Clear(_layouts);
+        if (_layouts.Count >= 256) Clear(_layouts);
         var format = Format(request.Style);
         var native = _write.CreateTextLayout(request.Text, format, request.Width, 65536);
         native.WordWrapping = request.Wrap ? WordWrapping.Wrap : WordWrapping.NoWrap;
@@ -197,7 +211,7 @@ internal sealed class DirectTextRenderer
         if (_rasters.TryGetValue(key, out var image)) return image;
         image = BrowserRaster.Render(key, layout, key.Color, key.Background);
         long bytes = (long)key.Width * key.Height * 4;
-        const long limit = 8 * 1024 * 1024;
+        const long limit = 1024 * 1024;
         if (bytes <= limit)
         {
             if (_bytes + bytes > limit || _rasters.Count >= 1024) { _rasters.Clear(); _bytes = 0; }

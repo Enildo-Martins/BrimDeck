@@ -15,10 +15,12 @@ internal sealed class InputInk : Adorner
     private readonly Control _box;
     private readonly AdornerLayer _layer;
     private Brush _foreground;
-    private bool _pending, _retried;
+    private bool _pending, _retried, _hasSelection;
+    private bool _wrapsDirty = true;
+    private bool Wraps => _box is TextBox { AcceptsReturn: true } or TextBox { TextWrapping: not TextWrapping.NoWrap };
     private (double X, double Y)? _fromCorner;
     private (Typeface Face, double Size, double Dpi, double Baseline)? _metrics;
-    private readonly Dictionary<DirectTextRenderer.RasterKey, ImageSource> _lines = [];
+    private (DirectTextRenderer.RasterKey Key, ImageSource Image)? _singleLine;
     private DrawingGroup? _shown;
     private readonly DrawingGroup _multiline = new();
 
@@ -35,7 +37,7 @@ internal sealed class InputInk : Adorner
             Control.FontStretchProperty, Control.BackgroundProperty, FrameworkElement.FlowDirectionProperty }
         .Select(property => System.ComponentModel.DependencyPropertyDescriptor.FromProperty(property, typeof(Control))).ToArray();
 
-    private void AppearanceChanged(object? sender, EventArgs args) => InvalidateVisual();
+    private void AppearanceChanged(object? sender, EventArgs args) => ChangeInk();
 
     private static bool _registered;
     internal static void Register()
@@ -56,7 +58,7 @@ internal sealed class InputInk : Adorner
         if (d is Control box && Active.TryGetValue(box, out var ink) && value is Brush brush)
         {
             ink._foreground = brush;
-            ink.InvalidateVisual();
+            ink.ChangeInk();
             return Brushes.Transparent;
         }
         return value;
@@ -82,6 +84,7 @@ internal sealed class InputInk : Adorner
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
         if (box is TextBox text)
         {
+            _hasSelection = text.SelectionLength > 0;
             text.TextChanged += Edited;
             text.SelectionChanged += Selection;
         }
@@ -89,6 +92,7 @@ internal sealed class InputInk : Adorner
         box.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(Scrolled));
         box.Unloaded += Detached;
         box.SizeChanged += Resized;
+        box.IsVisibleChanged += VisibilityChanged;
         foreach (var property in Appearance) property.AddValueChanged(box, AppearanceChanged);
     }
 
@@ -99,29 +103,65 @@ internal sealed class InputInk : Adorner
         _box.RemoveHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(Scrolled));
         _box.Unloaded -= Detached;
         _box.SizeChanged -= Resized;
+        _box.IsVisibleChanged -= VisibilityChanged;
         foreach (var property in Appearance) property.RemoveValueChanged(_box, AppearanceChanged);
         CompositionTarget.Rendering -= BeforeFrame;
         LayoutUpdated -= PaintAfterLayout;
         _layer.Remove(this);
         Active.Remove(_box);
         _box.CoerceValue(Control.ForegroundProperty);
-        _lines.Clear(); _shown = null;
+        ClearDrawing();
+    }
+
+    private void VisibilityChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (_box.IsVisible)
+        {
+            if (Wraps)
+            {
+                _wrapsDirty = true;
+                if (AdornedElement.IsArrangeValid) PaintWrapped();
+                else Schedule();
+            }
+            else InvalidateVisual();
+        }
+        else ClearDrawing();
+    }
+
+    private void ClearDrawing()
+    {
+        _singleLine = null;
+        _shown?.Children.Clear();
+        _shown = null;
+        _multiline.Children.Clear();
+        _wrapsDirty = true;
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
-        InvalidateVisual();
+        ChangeInk();
     }
 
-    private void Resized(object sender, SizeChangedEventArgs e) => InvalidateVisual();
-    private void Scrolled(object sender, ScrollChangedEventArgs e) => InvalidateVisual();
-    private void Selection(object sender, RoutedEventArgs e) => InvalidateVisual();
+    private void Resized(object sender, SizeChangedEventArgs e) => ChangeInk();
+    private void Scrolled(object sender, ScrollChangedEventArgs e) => ChangeInk();
+    private void Selection(object sender, RoutedEventArgs e)
+    {
+        bool selected = _box is TextBox { SelectionLength: > 0 };
+        if (selected == _hasSelection) return;
+        _hasSelection = selected;
+        ChangeInk();
+    }
     private void Changed(object sender, RoutedEventArgs e) => Schedule();
     private void Edited(object sender, TextChangedEventArgs e)
     {
         _retried = false;
-        if (_box is TextBox { AcceptsReturn: true } or TextBox { TextWrapping: not TextWrapping.NoWrap }) Schedule();
+        ChangeInk();
+    }
+
+    private void ChangeInk()
+    {
+        if (Wraps) { _wrapsDirty = true; Schedule(); }
         else InvalidateVisual();
     }
 
@@ -129,6 +169,7 @@ internal sealed class InputInk : Adorner
     {
         if (_pending) return;
         _pending = true;
+        if (Wraps) LayoutUpdated += PaintAfterLayout;
         CompositionTarget.Rendering += BeforeFrame;
     }
 
@@ -136,19 +177,23 @@ internal sealed class InputInk : Adorner
     {
         CompositionTarget.Rendering -= BeforeFrame;
         _pending = false;
-        _box.UpdateLayout();
-        InvalidateVisual();
+        // Rendering runs after WPF has arranged the text view and its visible line visuals.
+        if (Wraps) PaintAfterLayout(sender, e);
+        else InvalidateVisual();
     }
 
     protected override void OnRender(DrawingContext dc)
     {
-        if (_box is TextBox { AcceptsReturn: true } or TextBox { TextWrapping: not TextWrapping.NoWrap })
+        if (Wraps)
         {
-            // An automatic scrollbar can trigger another measure pass after the
-            // adorner's arrange. Populate the retained drawing once both have settled.
+            // Populate the retained drawing immediately when arrange has already settled
+            // so visibility toggles and first frames never show a blank frame.
+            if (_wrapsDirty)
+            {
+                if (AdornedElement.IsArrangeValid) PaintWrapped();
+                else Schedule();
+            }
             dc.DrawDrawing(_multiline);
-            LayoutUpdated -= PaintAfterLayout;
-            LayoutUpdated += PaintAfterLayout;
             return;
         }
         Paint(dc);
@@ -157,9 +202,57 @@ internal sealed class InputInk : Adorner
     private void PaintAfterLayout(object? sender, EventArgs e)
     {
         LayoutUpdated -= PaintAfterLayout;
-        using var dc = _multiline.Open();
-        Paint(dc);
+        if (!AdornedElement.IsArrangeValid) { if (_box.IsVisible) Schedule(); return; }
+        CompositionTarget.Rendering -= BeforeFrame;
+        _pending = false;
+        if (_wrapsDirty) PaintWrapped();
     }
+
+    private void PaintWrapped()
+    {
+        if (_box is not TextBox box || !ReferenceEquals(box.Foreground, Brushes.Transparent)) return;
+        if (box.Text.Length == 0)
+        {
+            _wrapsDirty = false;
+            if (_multiline.Children.Count > 0) _multiline.Children.Clear();
+            return;
+        }
+        if (!HasAnyGlyphs(AdornedElement))
+        {
+            // Do not replace retained glyphs with a blank frame while WPF has not yet
+            // built its line visuals; retry once the frame settles.
+            if (!string.IsNullOrWhiteSpace(box.Text) && !_retried && _box.IsVisible)
+            {
+                _retried = true;
+                Schedule();
+                return;
+            }
+            _wrapsDirty = false;
+            if (_multiline.Children.Count > 0) _multiline.Children.Clear();
+            return;
+        }
+        _wrapsDirty = false;
+        long started = MeasuredFrame == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
+        var grid = PixelGrid.Of(this, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var ground = box.SelectionLength == 0 ? TextSurface.Behind(AdornedElement) : null;
+        // TextBox's line-index helpers estimate positions with the font's default line
+        // height. The planner sets an explicit line height. WPF's retained line visuals
+        // already contain the actual wrap boundaries, scroll offsets and shaped glyphs.
+        using (var dc = _multiline.Open())
+            PaintNativeRuns(dc, AdornedElement, grid, _foreground, ground);
+        MeasuredFrame?.Invoke(System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds, ground);
+    }
+
+    private static bool HasAnyGlyphs(Visual visual)
+    {
+        if (VisualTreeHelper.GetDrawing(visual) is { } drawing && HasGlyphRun(drawing)) return true;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
+            if (HasAnyGlyphs((Visual)VisualTreeHelper.GetChild(visual, i))) return true;
+        return false;
+    }
+
+    private static bool HasGlyphRun(Drawing drawing) => drawing is GlyphRunDrawing ||
+        drawing is DrawingGroup group && group.Children.Any(HasGlyphRun);
 
     private void Paint(DrawingContext dc)
     {
@@ -178,51 +271,40 @@ internal sealed class InputInk : Adorner
         long started = MeasuredFrame == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
         var box = (TextBox)_box;
         if (box.Template.FindName("PART_ContentHost", box) is not FrameworkElement host || box.Text.Length == 0)
-        { _shown = null; _lines.Clear(); return; }
-        bool multi = box.AcceptsReturn || box.TextWrapping != TextWrapping.NoWrap;
-        int first = multi ? box.GetFirstVisibleLineIndex() : 0, last = multi ? box.GetLastVisibleLineIndex() : 0;
-        if (first < 0 || last < first || multi && last >= box.LineCount) { Retry(dc); return; }
+        { _shown = null; _singleLine = null; return; }
         double dpi = VisualTreeHelper.GetDpi(box).PixelsPerDip;
         var face = new Typeface(box.FontFamily, box.FontStyle, box.FontWeight, box.FontStretch);
         if (_metrics is not { } m || m.Face != face || m.Size != box.FontSize || m.Dpi != dpi)
             _metrics = (face, box.FontSize, dpi, new FormattedText("国A", System.Globalization.CultureInfo.CurrentUICulture,
                 box.FlowDirection, face, box.FontSize, brush, dpi).Baseline);
         var drawing = new DrawingGroup();
-        var used = new Dictionary<DirectTextRenderer.RasterKey, ImageSource>();
         var ground = box.SelectionLength == 0 ? TextSurface.Behind(AdornedElement) : null;
         using (var lines = drawing.Open())
         {
             lines.PushClip(new RectangleGeometry(new Rect(host.TranslatePoint(new Point(), this), host.RenderSize)));
-            for (int line = first; line <= last; line++)
+            var rect = box.GetRectFromCharacterIndex(0);
+            var corner = host.TranslatePoint(new Point(-box.HorizontalOffset, -box.VerticalOffset), this);
+            Point at;
+            if (!rect.IsEmpty && double.IsFinite(rect.X))
             {
-                int start = multi ? box.GetCharacterIndexFromLineIndex(line) : 0;
-                if (start < 0 || start > box.Text.Length) { Retry(dc); return; }
-                var rect = box.GetRectFromCharacterIndex(start);
-                var corner = host.TranslatePoint(new Point(-box.HorizontalOffset, -box.VerticalOffset), this);
-                Point at;
-                if (!rect.IsEmpty && double.IsFinite(rect.X))
-                {
-                    at = box.TranslatePoint(rect.TopLeft, this);
-                    if (!multi) _fromCorner = (at.X - corner.X, at.Y - corner.Y);
-                }
-                else if (!multi && _fromCorner is { } offset) at = new Point(corner.X + offset.X, corner.Y + offset.Y);
-                else { Retry(dc); return; }
-                string value = multi ? box.GetLineText(line).TrimEnd('\r', '\n') : box.Text;
-                if (value.Length == 0) continue;
-                var request = new LayoutRequest(value, new TextStyle(box.FontFamily.Source, (float)box.FontSize, box.FontWeight.ToOpenTypeWeight(), box.FontStyle != FontStyles.Normal));
-                var renderer = DirectTextRenderer.Current;
-                var layout = renderer.Layout(request);
-                var image = TextImage.At(layout, request, grid, at.X, at.Y + _metrics.Value.Baseline - layout.Baseline, brush.Color, false);
-                var key = image.Key with { Background = ground };
-                if (!_lines.TryGetValue(key, out var bitmap)) bitmap = BrowserRaster.Render(key, layout, brush.Color, ground, preserveAdvances: true);
-                MeasuredLine?.Invoke(start, value.Length, at.X, layout);
-                used[key] = bitmap;
-                lines.DrawImage(bitmap, image.Destination);
+                at = box.TranslatePoint(rect.TopLeft, this);
+                _fromCorner = (at.X - corner.X, at.Y - corner.Y);
             }
+            else if (_fromCorner is { } offset) at = new Point(corner.X + offset.X, corner.Y + offset.Y);
+            else { Retry(dc); return; }
+            string value = box.Text;
+            var request = new LayoutRequest(value, new TextStyle(box.FontFamily.Source, (float)box.FontSize, box.FontWeight.ToOpenTypeWeight(), box.FontStyle != FontStyles.Normal));
+            var renderer = DirectTextRenderer.Current;
+            var layout = renderer.Layout(request);
+            var image = TextImage.At(layout, request, grid, at.X, at.Y + _metrics.Value.Baseline - layout.Baseline, brush.Color, false);
+            var key = image.Key with { Background = ground };
+            var bitmap = _singleLine is { } previous && previous.Key == key ? previous.Image :
+                BrowserRaster.Render(key, layout, brush.Color, ground, preserveAdvances: true);
+            MeasuredLine?.Invoke(0, value.Length, at.X, layout);
+            _singleLine = (key, bitmap);
+            lines.DrawImage(bitmap, image.Destination);
             lines.Pop();
         }
-        _lines.Clear();
-        foreach (var item in used) _lines.Add(item.Key, item.Value);
         _shown = drawing;
         dc.PushOpacity(brush.Opacity);
         dc.DrawDrawing(drawing);

@@ -34,7 +34,9 @@ internal static partial class BrowserRaster
     {
         public override void DrawGlyphRun(nint context, float x, float y, Vortice.DCommon.MeasuringMode measuring, Vortice.DirectWrite.GlyphRun run, GlyphRunDescription description, SharpGen.Runtime.IUnknown effect)
         {
-            Paint(x, y, measuring, run);
+            // Vortice's callback marshaler AddRefs the font face for this managed
+            // GlyphRun. Runs constructed by GlyphPaint instead borrow a cached face.
+            using (run) Paint(x, y, measuring, run);
         }
 
         internal void Paint(float x, float y, Vortice.DCommon.MeasuringMode measuring, Vortice.DirectWrite.GlyphRun run)
@@ -178,6 +180,10 @@ internal static partial class BrowserRaster
             layout.Native.Draw(0, runs, (float)(key.OriginX / key.ScaleX), (float)(key.OriginY / key.ScaleY)), preserveAdvances);
     }
 
+    // BitmapSource.Create copies the converted pixels. Reuse a small staging buffer
+    // for ordinary text runs instead of allocating one managed array per label.
+    [ThreadStatic] private static byte[]? _scratch;
+
     private static BitmapSource RenderMask(DirectTextRenderer.RasterKey key, Color color, Color? opaque, bool solid, Action<Runs> paint, bool preserveAdvances = false)
     {
         using var bitmap = Wic.CreateBitmap((uint)key.Width, (uint)key.Height, Vortice.WIC.PixelFormat.Format32bppBGR);
@@ -191,12 +197,13 @@ internal static partial class BrowserRaster
         target.Clear(new Vortice.Mathematics.Color4(0, 0, 0, 1));
         paint(runs);
         target.EndDraw().CheckError();
-        var pixels = new byte[key.Width * key.Height * 4];
+        int length = checked(key.Width * key.Height * 4);
+        var pixels = length <= 64 * 1024 ? _scratch ??= new byte[64 * 1024] : new byte[length];
         bitmap.CopyPixels((uint)key.Width * 4, pixels);
 
         if (opaque is { } back && key.Request.Style.Size * key.ScaleY <= 48) return Lcd(key, pixels, color, back, solid);
         var table = Table(Gray(color));
-        for (int i = 0; i < pixels.Length; i += 4)
+        for (int i = 0; i < length; i += 4)
         {
             int coverage = (table[(pixels[i] + pixels[i + 1] + pixels[i + 2]) / 3] * color.A + 127) / 255;
             pixels[i] = (byte)((color.B * coverage + 127) / 255);
@@ -204,9 +211,7 @@ internal static partial class BrowserRaster
             pixels[i + 2] = (byte)((color.R * coverage + 127) / 255);
             pixels[i + 3] = (byte)coverage;
         }
-        var image = BitmapSource.Create(key.Width, key.Height, 96 * key.ScaleX, 96 * key.ScaleY, PixelFormats.Pbgra32, null, pixels, key.Width * 4);
-        image.Freeze();
-        return image;
+        return Image(key, pixels, PixelFormats.Pbgra32);
     }
 
     // SkTMaskGamma_build_correcting_lut for the text color's luminance, bucketed to 3 bits as SkMaskGamma<3,3,3> does.
@@ -217,10 +222,11 @@ internal static partial class BrowserRaster
     // else is drawn under the text (a selection) stays visible, the text's fringes then being as over the background.
     private static BitmapSource Lcd(DirectTextRenderer.RasterKey key, byte[] pixels, Color color, Color back, bool solid)
     {
+        int length = checked(key.Width * key.Height * 4);
         byte[] r = Table(color.R), g = Table(color.G), b = Table(color.B);
         static int Expand5(int v) { v >>= 3; return (v << 3) | (v >> 2); }
         static int Expand6(int v) { v >>= 2; return (v << 2) | (v >> 4); }
-        for (int i = 0; i < pixels.Length; i += 4)
+        for (int i = 0; i < length; i += 4)
         {
             // Bgr32 from Direct2D: B, G, R.
             int cr = (Expand5(r[pixels[i + 2]]) * color.A + 127) / 255, cg = (Expand6(g[pixels[i + 1]]) * color.A + 127) / 255, cb = (Expand5(b[pixels[i]]) * color.A + 127) / 255;
@@ -233,9 +239,21 @@ internal static partial class BrowserRaster
             pixels[i] = (byte)Math.Clamp(ob - (back.B * (255 - a) + 127) / 255, 0, a);
             pixels[i + 3] = (byte)a;
         }
-        var image = BitmapSource.Create(key.Width, key.Height, 96 * key.ScaleX, 96 * key.ScaleY, solid ? PixelFormats.Bgr32 : PixelFormats.Pbgra32, null, pixels, key.Width * 4);
-        image.Freeze();
-        return image;
+        return Image(key, pixels, solid ? PixelFormats.Bgr32 : PixelFormats.Pbgra32);
+    }
+
+    private static unsafe BitmapSource Image(DirectTextRenderer.RasterKey key, byte[] pixels, System.Windows.Media.PixelFormat format)
+    {
+        // The array overload gives WIC the entire staging buffer, including unused
+        // capacity. Copy only the actual pixel rectangle into the retained image.
+        int stride = checked(key.Width * 4);
+        fixed (byte* buffer = pixels)
+        {
+            var image = BitmapSource.Create(key.Width, key.Height, 96 * key.ScaleX, 96 * key.ScaleY, format,
+                null, (nint)buffer, checked(stride * key.Height), stride);
+            image.Freeze();
+            return image;
+        }
     }
 
     // Gray text uses the luminance of the text color (SkScalerContext::PreprocessRec for A8).

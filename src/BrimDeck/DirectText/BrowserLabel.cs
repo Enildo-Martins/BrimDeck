@@ -10,7 +10,7 @@ namespace BrimDeck;
 // Replace its retained text drawing after layout, including WPF's synthetic ellipsis.
 public sealed class BrowserLabel : TextBlock
 {
-    private DrawingGroup? _lines;
+    private bool _painted;
     private bool _dirty = true;
     private bool _subscribed;
     private SettledLayout? _layout;
@@ -106,17 +106,21 @@ public sealed class BrowserLabel : TextBlock
         private void RefreshSettled(BrowserLabel[] labels, int index)
         {
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            while (index < labels.Length)
+            try
             {
-                var label = labels[index++];
-                if (label.IsLoaded && label.IsVisible) label.Refresh();
-                if (index < labels.Length && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2)
+                while (index < labels.Length)
                 {
-                    _listener.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => RefreshSettled(labels, index));
-                    return;
+                    var label = labels[index++];
+                    if (label.IsLoaded && label.IsVisible) label.Refresh(_bounds);
+                    if (index < labels.Length && System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds >= 2)
+                    {
+                        _listener.Dispatcher.BeginInvoke(DispatcherPriority.Background, () => RefreshSettled(labels, index));
+                        return;
+                    }
                 }
+                _refreshing = false;
             }
-            _refreshing = false;
+            finally { _bounds.Clear(); }
         }
     }
 
@@ -126,6 +130,11 @@ public sealed class BrowserLabel : TextBlock
     {
         SetResourceReference(StyleProperty, typeof(TextBlock));
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) InvalidateVisual();
+            else ReleaseDrawing();
+        };
         Loaded += (_, _) =>
         {
             StopWatching();
@@ -143,9 +152,17 @@ public sealed class BrowserLabel : TextBlock
             _viewport = null;
             _scroller = null;
             _checkedViewport = false;
-            _lines = null;
-            _dirty = true;
+            ReleaseDrawing();
         };
+    }
+
+    private void ReleaseDrawing()
+    {
+        if (!_painted) return;
+        using (OpenDrawing(this)) { }
+        _painted = false;
+        _grid = default;
+        _dirty = true;
     }
 
     protected override Geometry? GetLayoutClip(Size slot)
@@ -205,26 +222,23 @@ public sealed class BrowserLabel : TextBlock
         // labels has a stable opaque backdrop while that mask is in place.
         var ground = _scroller?.OpacityMask != null ? null : TextSurface.Behind(this, siblingBounds);
         if (!_dirty && _grid == grid && _ground == ground) return;
-        if (_dirty || _lines == null)
+        var native = VisualTreeHelper.GetDrawing(this);
+        if (native == null || !HasGlyphs(native))
         {
-            var native = VisualTreeHelper.GetDrawing(this);
-            if (native != null && HasGlyphs(native)) _lines = native;
-            else if (native != null && _lines != null && HasBitmap(native))
-            {
-                if (_grid == grid && _ground == ground) { _dirty = false; return; }
-            }
-            else
-            {
-                _lines = new DrawingGroup();
-                using var layout = _lines.Open();
-                base.OnRender(layout);
-            }
+            if (_painted && native != null && HasBitmap(native) && _grid == grid && _ground == ground)
+            { _dirty = false; return; }
+            // WPF already retains the text layout. Recreate its glyph drawing only
+            // when repainting a bitmap at another phase or against a new background.
+            native = new DrawingGroup();
+            using var layout = native.Open();
+            base.OnRender(layout);
         }
         _dirty = false;
+        _painted = true;
         _grid = grid;
         _ground = ground;
         using var dc = OpenDrawing(this);
-        GlyphPaint.Copy(dc, _lines, grid, new Point(), ground, false);
+        GlyphPaint.Copy(dc, native, grid, new Point(), ground, false);
         // The next label in this layout pass can overlap the one just painted.
         // Keep only sibling bounds that this drawing could not have changed.
         if (siblingBounds is { Count: > 0 })

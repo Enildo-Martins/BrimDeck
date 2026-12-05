@@ -51,8 +51,10 @@ internal sealed class WeatherInkText : FrameworkElement
 
     protected override Size MeasureOverride(Size available)
     {
-        Text.Measure(available);
-        return Text.DesiredSize;
+        // ArrangeOverride shifts the inner line box by its ink bounds, so the text
+        // needs its full natural line height even when the row itself is shorter.
+        Text.Measure(new Size(available.Width, double.PositiveInfinity));
+        return new Size(Text.DesiredSize.Width, Math.Min(available.Height, Text.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size size)

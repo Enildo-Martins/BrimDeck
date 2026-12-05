@@ -56,7 +56,11 @@ internal sealed class LetterBox : TextBox
         if (_host is not null) _host.RenderTransform = _shift;
         (_band.Parent as Panel)?.Children.Remove(_band);
         _bands = GetTemplateChild("Bands") as Canvas;
-        _bands?.Children.Add(_band);
+        if (_bands is not null)
+        {
+            _bands.Visibility = Visibility.Hidden;
+            _bands.Children.Add(_band);
+        }
     }
 
     private void Recentre(object? sender, EventArgs e)
@@ -97,7 +101,12 @@ internal sealed class LetterBox : TextBox
         bool shown = _ownBand && SelectionLength > 0 && (IsKeyboardFocusWithin || IsInactiveSelectionHighlightEnabled);
         Rect from = shown ? GetRectFromCharacterIndex(SelectionStart) : Rect.Empty, to = shown ? GetRectFromCharacterIndex(SelectionStart + SelectionLength) : Rect.Empty;
         double pixels = UI.PixelsPerDip(this);
-        if (from.IsEmpty || to.IsEmpty || from.Height <= 0 || pixels <= 0) { _band.Visibility = Visibility.Collapsed; return; }
+        if (from.IsEmpty || to.IsEmpty || from.Height <= 0 || pixels <= 0)
+        {
+            _band.Visibility = Visibility.Collapsed;
+            _bands.Visibility = Visibility.Hidden;
+            return;
+        }
         // As high as the box's own band: the line's height where it is set (a character's rect is only as high as the font's line).
         double line = TextBlock.GetLineHeight(this);
         double left = Math.Min(from.Left, to.Left), height = Math.Round((double.IsFinite(line) && line > 0 ? line : from.Height) * pixels) / pixels;
@@ -108,6 +117,7 @@ internal sealed class LetterBox : TextBox
         _band.Fill = IsKeyboardFocusWithin ? SelectionBrush : SystemColors.InactiveSelectionHighlightBrush;
         _band.Opacity = _opacity;
         _band.Visibility = Visibility.Visible;
+        _bands.Visibility = Visibility.Visible;
     }
 
     // Where Sample's letters start and end below the top of the line, in DIP, drawn in a box with this one's template and font, as

@@ -227,7 +227,7 @@ internal static class InputProbe
                         await Frames(2);
                         overlay.MeasureAlignment = false;
                         latency.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
-                        if (box == drawn && box.Text.Length % 10 == 0)
+                        if (!several && box == drawn && box.Text.Length % 10 == 0)
                         {
                             overlay.CheckAlignment();
                             alignment.Add((box.Text.Length, overlay.LastAlignment));
@@ -243,7 +243,7 @@ internal static class InputProbe
                         var ms = overlay.RenderMs.Skip(before).ToList();
                         report.Add($"   每次重画文字（排版 + 栅格化 + 灰度换算）：{ms.Count} 次，平均 {ms.Average():0.00} ms，95% {Percentile(ms, 0.95):0.00} ms，最长 {ms.Max():0.00} ms");
                         report.Add($"   沿用上一帧 {overlay.Stale} 次；跳过字符位置 {overlay.Skipped} 个");
-                        report.Add("   字符位置与输入框的偏差（设备像素，最大值）：" + string.Join("，", alignment.Select(a => $"{a.Length} 字 {a.Worst:0.00}")));
+                        if (!several) report.Add("   字符位置与输入框的偏差（设备像素，最大值）：" + string.Join("，", alignment.Select(a => $"{a.Length} 字 {a.Worst:0.00}")));
                     }
                 }
                 report.Add($"输入文字绘制底色：{overlay.Ground?.ToString() ?? "灰度"}");
@@ -298,6 +298,8 @@ internal static class InputProbe
                         }
                         report.Add($"   {phase}：" + string.Join("；", parts));
                     }
+                    await CheckWrappedTail(window, drawn);
+                    report.Add("   固定行高 19 DIP，滚动到底后末行字符可见。");
                 }
                 report.Add($"显示缩放：{VisualTreeHelper.GetDpi(window).PixelsPerDip * 100:0}%");
                 if (overlay.Stale != 0 || overlay.Skipped != 0)
@@ -309,6 +311,33 @@ internal static class InputProbe
         };
         window.Show();
         app.Run();
+    }
+
+    private static async Task CheckWrappedTail(Window window, TextBox box)
+    {
+        TextBlock.SetLineHeight(box, 19);
+        TextBlock.SetLineStackingStrategy(box, LineStackingStrategy.BlockLineHeight);
+        box.Text = new string('测', 288);
+        box.CaretIndex = box.Text.Length;
+        box.ScrollToEnd();
+        await Frames(2);
+        var left = box.GetRectFromCharacterIndex(box.Text.Length - 2);
+        var right = box.GetRectFromCharacterIndex(box.Text.Length - 2, trailingEdge: true);
+        if (left.IsEmpty || right.IsEmpty || right.X <= left.X)
+            throw new InvalidOperationException("Missing character bounds in the last wrapped line.");
+        var dpi = VisualTreeHelper.GetDpi(window);
+        var shot = new RenderTargetBitmap((int)Math.Ceiling(window.ActualWidth * dpi.DpiScaleX),
+            (int)Math.Ceiling(window.ActualHeight * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+        shot.Render(window);
+        var a = box.TranslatePoint(left.TopLeft, window);
+        var b = box.TranslatePoint(right.BottomRight, window);
+        var area = new Int32Rect((int)Math.Ceiling(a.X * dpi.DpiScaleX), (int)Math.Ceiling(a.Y * dpi.DpiScaleY),
+            (int)Math.Floor((b.X - a.X) * dpi.DpiScaleX), (int)Math.Floor((b.Y - a.Y) * dpi.DpiScaleY));
+        var pixels = new byte[area.Width * area.Height * 4];
+        shot.CopyPixels(area, pixels, area.Width * 4, 0);
+        for (int i = 0; i < pixels.Length; i += 4)
+            if (pixels[i] > 120 && pixels[i + 1] > 120 && pixels[i + 2] > 120) return;
+        throw new InvalidOperationException("The last wrapped line is visible but has no ink.");
     }
 
     private static double Percentile(List<double> values, double p)

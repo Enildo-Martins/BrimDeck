@@ -526,6 +526,10 @@ internal sealed class AgendaDatePopup
         _chosen = chosen; _today = today; _picked = picked; _clear = clear;
         _month = new DateOnly(month.Year, month.Month, 1);
         PanelTheme.Text(_frame, target);
+        // The whole month fades over the desktop. Choose its ink before the first
+        // layout so the weekday row keeps the same coverage throughout the entrance.
+        if (Soft.At(target) && TextOptions.GetTextRenderingMode(_frame) != TextRenderingMode.Aliased)
+            TextOptions.SetTextRenderingMode(_frame, TextRenderingMode.Grayscale);
         Build();
         _frame.Background = UI.Brush(_look.Glass("popup"));
         _popup.Open(target);
