@@ -158,6 +158,9 @@ internal sealed partial class Renderer(App app, string output, string language, 
         // The folder of this run goes whether or not a scene fails: it holds the invented files of the file transfer.
         try
         {
+            if (scenes.Contains("text-pages")) await TextPages(folder);
+            if (scenes.Contains("text-frames") || scenes.Contains("text-settings-frames") || scenes.Contains("text-grid-frames") || scenes.Contains("text-calendar")) await TextFrames(folder);
+            if (scenes.Contains("text-perf")) await TextPerf();
             if (Wants("stills")) await Stills();
             if (Wants("themes")) await Themes();
             if (Wants("monitor")) await Monitor();
@@ -217,6 +220,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // display scale; for checking.
             if (scenes.Contains("notice-head")) await NoticeHeadScene();
             if (scenes.Contains("notice-sessions")) await NoticeSessionsScene();
+            // The notices page's two columns: the focus's head, the list's share and its line, and the wheel; for checking.
+            if (scenes.Contains("notice-columns")) await NoticeColumnsScene();
             // The menu of a row of the notices list for each kind of source and state, and a conversation marked unread; for checking.
             if (scenes.Contains("notice-row-menu")) await NoticeRowMenuScene();
             // The notices page with a ringing call and its buttons that answer and decline it; for checking.
@@ -2372,9 +2377,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
     }
 
-    private async Task SettingsPage(string name, int page, double height = 640, bool tips = false, Action<SettingsWindow>? prepare = null, double width = 960, SettingsTheme theme = SettingsTheme.Dark)
+    private async Task SettingsPage(string name, int page, double height = 640, bool tips = false, Action<SettingsWindow>? prepare = null, double width = 960, SettingsTheme theme = SettingsTheme.Dark, double scale = 1.5, bool setDpi = false)
     {
-        const double scale = 1.5;
         _settings.Theme = theme;
         var window = new SettingsWindow(app);
         prepare?.Invoke(window);
@@ -2383,6 +2387,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var resources = window.Resources;
         window.Content = null;
         root.Resources = resources;
+        if (setDpi) VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
         TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
         root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height));
         await Settle();

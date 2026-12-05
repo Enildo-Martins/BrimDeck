@@ -28,7 +28,7 @@ namespace BrimDeck.Core;
 // vendor id 38A9:0002, and Rongyuan's own vendor id 39AB). These ids (other than 38A9:0002) are shared by many makers
 // (Epomaker, Skyloong, YUNZII, IROK, FL·ESPORTS and others), so the name is the product string's, the table's only when the
 // receiver gives none. Wired USB ids (such as 3151:4015 and 38A9:0000/0006/0015/0017/0023/0024/0025/0026) and bootloaders
-// are excluded. Not measured by us beyond the receivers named above.
+// do not use this receiver query. USB keyboards can still supply standard HID battery reports.
 [BrandFamilies]
 public static class RongyuanStatus
 {
@@ -145,7 +145,7 @@ public static class RongyuanStatus
 
     public static IEnumerable<BrandFamily> Families =>
     [
-        Family("AJAZZ", "ajazz", true, false, (0x3151, 0x4011, "AJAZZ AK870")),
+        Family("AJAZZ", "ajazz", true, false, (0x3151, 0x4011, "2.4G keyboard receiver")),
         Family("CAROTMAS", "carotmas", true, false, (0x3151, 0x502B, "CAROTMAS Mars68")),
         Family("FL·ESPORTS", "flesports", false, true, (FlEsportsVendor, FlEsportsReceiver, "FL·ESPORTS 2.4G receiver")),
         Family("MonsGeek", "monsgeek", false, false, (0x3151, 0x5026, "MonsGeek FUN60 Pro"), (0x3151, 0x5038, "MonsGeek M2 V5 HE")),
