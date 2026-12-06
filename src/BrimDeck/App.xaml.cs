@@ -107,6 +107,7 @@ public partial class App : Application
         SensorGuard.Start(folder);
         // So is a first try of a device's read that the last run ended in (DeviceReadStore), with the reads kept for each device.
         DeviceReadStore.Start(folder);
+        EnergyStore.Start(folder, Dispatcher);
         DeviceReadSwitches.Use(Settings.DeviceChoices);
         UseLanguage(); UseFont();
         PanelTheme.Use(Settings);
@@ -153,6 +154,8 @@ public partial class App : Application
         // Only for a user who has the monitor page with its power line: the rest never open it.
         Step(() => { if (Settings.MonitorPage && Settings.ShowsExpanded(ExpandedItem.Power)) PowerWarm.Start(Dispatcher); });
         Step(WarmSettingsWriter);
+        // The power is read in the background from the start when the energy cost keeps counting (EnergyAlwaysRead).
+        Step(() => ApplyMonitorDemand(lingered: false));
         Step(ApplyMemoryMode);
         Step(() =>
         {
@@ -270,6 +273,7 @@ public partial class App : Application
         // A panel whose collapsed style changes morphs its surface into the new form (MainWindow.MorphShape).
         var styles = Decks.ToDictionary(deck => deck, deck => deck.PanelSettings.Style);
         bool memoryChanged = settings.MemoryMode != Settings.MemoryMode;
+        bool energyChanged = settings.EnergyAlwaysRead != Settings.EnergyAlwaysRead;
         bool profileChanged = settings.CurrentProfile != Settings.CurrentProfile || settings.ReturnProfile != Settings.ReturnProfile || !settings.Profiles.Select(p => (p.Id, p.Name)).SequenceEqual(Settings.Profiles.Select(p => (p.Id, p.Name)));
         settings.Normalize(); Profiles.Keep(settings);
         // A device's reading turned on again may be tried afresh, what went wrong on it forgotten (DeviceReadBook.Resume).
@@ -286,6 +290,7 @@ public partial class App : Application
         _profileSettings.Clear();
         RefreshHoldingRule();
         if (memoryChanged) ApplyMemoryMode();
+        if (energyChanged) ApplyMonitorDemand(lingered: false);
         // A monitor page switched on in the smooth mode has its counters set up ahead, as at start.
         else if (MemoryPlan.WarmAtStart) WarmMonitor();
         // What a page switched off leaves behind is let go once the settings have rested a while.
@@ -489,7 +494,7 @@ public partial class App : Application
         // the current list at once instead of "Reading processes…" until the first list comes.
         var pageDemand = PageDemand();
         bool listing = (pageDemand & ExpandedDemand.Processes) != 0;
-        bool wanted = pageDemand != ExpandedDemand.None || _stripMonitor.Count > 0 || FindDrivesForLayout;
+        bool wanted = pageDemand != ExpandedDemand.None || _stripMonitor.Count > 0 || FindDrivesForLayout || EnergyInBackground;
         if (Exiting || Monitor is null && !wanted) return;
         // The sampler reads the choice of graphics adapter on its own thread, where each part is read whole.
         Monitor ??= CreateMonitor();
@@ -501,6 +506,7 @@ public partial class App : Application
     {
         var monitor = new SystemSampler(Dispatcher, () => (Settings.MonitorGpu, Settings.MonitorGpuName));
         monitor.UsePlan(MemoryPlan);
+        monitor.Energy = EnergyStore.Ledger;
         monitor.Updated += snapshot => MonitorUpdated?.Invoke(snapshot);
         // A choice saved under an older key is kept under the adapter's key from now on (GpuChoice.Resolve).
         monitor.GpuKeyUpgraded += (old, key) => { if (Settings.MonitorGpu == old) { Settings.MonitorGpu = key; QueueSave(); } };
@@ -587,7 +593,8 @@ public partial class App : Application
             Page(ExpandedDemand.Storage) && Page(ExpandedDemand.Temperatures) || Heat(CompactMonitorItems.Storage, shown),
             // The watts (the counters, NVIDIA's helper) only for a page that shows the power line or a row that chose the reading; the battery
             // alone also for the row's charge reading.
-            (_presentingPower.Count > 0 || _pageExtras && _pagePower) && Page(ExpandedDemand.Power) && PowerKnownToExist || (shown & CompactMonitorItems.Power) != 0,
+            (_presentingPower.Count > 0 || _pageExtras && _pagePower) && Page(ExpandedDemand.Power) && PowerKnownToExist || (shown & CompactMonitorItems.Power) != 0
+                || EnergyInBackground,
             (shown & CompactMonitorItems.Charge) != 0,
             // The frame rate for a row that shows it, or an open page with room for its line.
             (shown & CompactMonitorItems.Frames) != 0 || Page(ExpandedDemand.Frames) && (_presentingMonitor.Any(deck => deck.PageShowsFrames) || _pageExtras && _pageFrames),
@@ -596,6 +603,8 @@ public partial class App : Application
     }
     // The page reads the machine's power only where there may be something to read: not once the sampler knows there is neither a power
     // source nor a battery (a desktop with nothing), so such a page does not keep asking.
+    // The power is read even with nothing showing it, so the energy cost of the day and the billing cycle keeps counting.
+    private bool EnergyInBackground => Settings.EnergyAlwaysRead && PowerKnownToExist && !Exiting;
     private bool PowerKnownToExist => Monitor is null || Monitor.PowerSensor != SensorState.None || Monitor.BatterySensor != SensorState.None || Native.BatteryProvider.SystemHasBattery;
     // The first save of a session took about 115 ms on the UI thread (the serializer's first use), which landed 400 ms after the first opening
     // of a page (the last page is saved then) as a stall in its animation. Once the app is idle a pool thread serializes a copy of the
@@ -667,7 +676,7 @@ public partial class App : Application
         Exiting = true; Lifetime.Cancel(); _save.Stop(); _trim?.Stop(); _release?.Stop(); FinishWriting(); StopBackgroundUpdates(); DisplayPower.Uninstall(); Microsoft.Win32.SystemEvents.UserPreferenceChanged -= SystemThemeChanged; _tray?.Dispose(); DisposeHotkeys(); WindowDrags?.Dispose(); _listener?.Unregister(null); _settingsEvent?.Dispose();
         ClipboardSync?.Dispose();
         if (Shelf is not null) { Shelf.Exit(); Shelf.Dispose(); }
-        Media?.Dispose(); _restingMedia?.Dispose(); Monitor?.Dispose(); SensorGuard.Finish(); Devices?.Dispose(); DeviceReadStore.Finish(); Lyrics?.Dispose(); Prices?.Dispose(); _mutex?.Dispose(); base.OnExit(e);
+        Media?.Dispose(); _restingMedia?.Dispose(); Monitor?.Dispose(); SensorGuard.Finish(); Devices?.Dispose(); DeviceReadStore.Finish(); EnergyStore.Finish(); Lyrics?.Dispose(); Prices?.Dispose(); _mutex?.Dispose(); base.OnExit(e);
     }
     [DllImport("shell32", CharSet = CharSet.Unicode)] private static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 }

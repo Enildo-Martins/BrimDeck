@@ -700,6 +700,13 @@ public sealed class DeckSettings
     public List<ExpandedCard> ExpandedCardOrder { get; set; } = [];
     // Seconds between readings: 1 or 2.
     public int MonitorInterval { get; set; } = 1;
+    // The power line's cost: reais per kWh (0 = not set, the energy shown in kWh), watts the reading leaves out added for the time read
+    // (a monitor, drives), the day of the month the meter is read (the billing cycle starts there), and whether the power is read in the
+    // background so the day and the cycle keep counting while the monitor is not shown.
+    public double EnergyTariff { get; set; }
+    public int EnergyExtraWatts { get; set; }
+    public int EnergyBillingDay { get; set; } = 1;
+    public bool EnergyAlwaysRead { get; set; } = true;
     // The span the traffic shown beside the network's rates is summed over, from Windows' own record (TrafficPeriods).
     public TrafficPeriod MonitorTrafficPeriod { get; set; } = TrafficPeriod.Today;
     // Memory and the drives show what is free in place of what is in use, collapsed and expanded alike: the figures, the dials and
@@ -990,6 +997,9 @@ public sealed class DeckSettings
         CompactWarningColor = AppPresets.NormalizeColor(CompactWarningColor) is { Length: > 0 } warning ? warning : null;
         CompactCriticalColor = AppPresets.NormalizeColor(CompactCriticalColor) is { Length: > 0 } critical ? critical : null;
         MonitorInterval = Math.Clamp(MonitorInterval, 1, 2);
+        EnergyTariff = double.IsFinite(EnergyTariff) ? Math.Clamp(EnergyTariff, 0, 100) : 0;
+        EnergyExtraWatts = Math.Clamp(EnergyExtraWatts, 0, 2000);
+        EnergyBillingDay = Math.Clamp(EnergyBillingDay, 1, 31);
         if (!Enum.IsDefined(MonitorTrafficPeriod)) MonitorTrafficPeriod = TrafficPeriod.Today;
         if (!Enum.IsDefined(MonitorSort)) MonitorSort = ProcessSort.Cpu;
         if (!Enum.IsDefined(MonitorMain)) MonitorMain = MonitorMain.Cpu;

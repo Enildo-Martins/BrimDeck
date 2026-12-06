@@ -125,7 +125,24 @@ internal sealed class PowerBlock : FrameworkElement
     {
         if (!opening && !_tip.IsOpen) return;
         if (_overBattery && _options.Battery) _tip.Content = PowerText.Battery(_battery);
-        else _tip.Content = PowerText.Table(_power, _summary, _cpu, _gpu) is { } table ? TableView(table) : PowerText.NoPower(_power.Reason);
+        else _tip.Content = PowerText.Table(_power, _summary, _cpu, _gpu) is { } table
+            ? TableView(Energy() is { } energy ? table with { Notes = [.. table.Notes, .. energy.Notes] } : table) : PowerText.NoPower(_power.Reason);
+    }
+
+    // The energy the machine used today and in the billing cycle (EnergyStore), with the fixed extra, as the line's text and the tooltip's
+    // notes; null until anything was counted.
+    private static (string Line, IReadOnlyList<string> Notes)? Energy()
+    {
+        var settings = ((App)Application.Current).Settings;
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var cycleStart = EnergyLedger.CycleStart(today, settings.EnergyBillingDay);
+        var ledger = EnergyStore.Ledger;
+        var cycle = ledger.Range(cycleStart, today);
+        if (cycle.Seconds <= 0) return null;
+        double todayKWh = EnergyLedger.KilowattHours(ledger.Day(today), settings.EnergyExtraWatts);
+        double cycleKWh = EnergyLedger.KilowattHours(cycle, settings.EnergyExtraWatts);
+        return (EnergyText.Line(todayKWh, cycleKWh, settings.EnergyTariff),
+            EnergyText.Notes(todayKWh, cycleKWh, cycleStart, settings.EnergyTariff, settings.EnergyExtraWatts));
     }
 
     // The power's table: the column names over the figures, right-aligned in their columns; "≈" and "+" between the current figures
@@ -304,8 +321,17 @@ internal sealed class PowerBlock : FrameworkElement
         MonitorDraw.Baseline(drawing, MonitorDraw.Text(PowerText.ViewName(_view), _caption, Look.Secondary, ppd), line.X + c.Label, BaselineOf(line));
         if (!known) return;
         double curveLeft = line.X + c.Middle, curveRight = line.Right;
+        // The whole machine's line shows what it cost today and in the billing cycle in place of the mean (kept in the tooltip), where the
+        // line has room for it beside a curve.
+        if (_view == PowerView.Whole && Energy() is { } energy
+            && MonitorDraw.Text(energy.Line, _caption, Look.Tertiary, ppd).WidthIncludingTrailingWhitespace is var costWidth
+            && curveRight - costWidth - Space - curveLeft >= 40)
+        {
+            curveRight -= costWidth + Space;
+            RightText(drawing, energy.Line, Look.Tertiary, line, ppd);
+        }
         // The mean keeps its room from the start, so the curve does not shrink when it appears; a line too short for both has the curve only.
-        if (curveRight - c.Mean - Space - curveLeft >= 40)
+        else if (curveRight - c.Mean - Space - curveLeft >= 40)
         {
             curveRight -= c.Mean + Space;
             if (summary is { Count: > 2 } kept) RightText(drawing, PowerText.Mean(kept.Average), Look.Tertiary, line, ppd);

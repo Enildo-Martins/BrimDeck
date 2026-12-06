@@ -204,6 +204,8 @@ internal sealed class SystemSampler : IDisposable
     public SensorState StorageState => _storage.Drives;
     public int StorageCount => _storage.Count;
     // Whether the machine gives a power reading and has a battery of its own; Unknown until read.
+    // Where each power reading's energy is added up (the cost on the power line), set by the app.
+    public EnergyLedger? Energy { get; set; }
     public SensorState PowerSensor => _power?.State ?? SensorState.Unknown;
     public SensorState BatterySensor => _battery?.State ?? SensorState.Unknown;
     // Whether frame rates can be read: Found while they are, None without permission, Unknown before they are asked for.
@@ -461,6 +463,7 @@ internal sealed class SystemSampler : IDisposable
                         if (_powerSource is { } last && last != drawn.Source) _powerStats.Reset();
                         _powerSource = drawn.Source;
                         _powerHistory.Enqueue(drawn.Watts); _powerStats.Add(drawn.Watts, now);
+                        Energy?.Add(drawn.Watts, now, DateOnly.FromDateTime(DateTime.Now));
                         if (PowerResolver.PartWatts(drawn, "cpu") is { } cpuWatts) _cpuPower.Add(cpuWatts, now);
                         if (PowerResolver.PartWatts(drawn, "gpu") is { } gpuWatts) _gpuPower.Add(gpuWatts, now);
                     }
@@ -480,6 +483,7 @@ internal sealed class SystemSampler : IDisposable
             _powerSource = null;
             _cpuPower.Clear(); _gpuPower.Clear();
             _power!.Sample(false, false, now, [], default, false);
+            Energy?.Pause();
         }
         // Unavailable while nothing shows the frame rate, so one shown again starts from a dash, not an old rate.
         var frames = _frames.Sample(now);

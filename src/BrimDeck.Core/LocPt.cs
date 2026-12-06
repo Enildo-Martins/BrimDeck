@@ -21,6 +21,17 @@ internal static partial class LocPt
         ["No app matches"] = "Nenhum app encontrado", ["Click apps to choose them; several can be chosen"] = "Clique nos apps para escolher; dá para marcar vários",
         ["1 chosen"] = "1 escolhido", ["Choose from installed apps…"] = "Escolher entre os apps instalados…",
         ["Drag a tile to reorder"] = "Arraste um ícone para reordenar",
+        ["Today "] = "Hoje ", ["Month "] = "Mês ", ["Energy today: "] = "Energia hoje: ", ["Billing cycle since "] = "Ciclo da conta desde ",
+        ["Includes a fixed extra of "] = "Inclui um acréscimo fixo de ", ["Tariff "] = "Tarifa ",
+        ["Set the tariff in Settings › Monitor to see it in reais"] = "Defina a tarifa em Configurações › Monitor para ver em reais",
+        ["Energy cost"] = "Custo de energia", ["Keep reading the power"] = "Ler a potência sempre",
+        ["Reads the power in the background so today and the billing cycle keep counting while the monitor is closed. Uses a little CPU."] = "Lê a potência em segundo plano para o dia e o ciclo da conta continuarem contando com o monitor fechado. Usa um pouco de CPU.",
+        ["Tariff (R$/kWh)"] = "Tarifa (R$/kWh)",
+        ["The price per kWh on your electricity bill, taxes included (total of the bill ÷ kWh used). Empty or 0 shows kWh."] = "O preço do kWh na sua conta de luz, com impostos (total da conta ÷ kWh consumidos). Vazio ou 0 mostra em kWh.",
+        ["Fixed extra"] = "Acréscimo fixo",
+        ["Watts the reading leaves out (monitor, drives, fans, speakers), added for the time the PC was read."] = "Watts que a leitura não pega (monitor, discos, ventoinhas, caixas de som), somados pelo tempo em que o PC foi lido.",
+        ["Meter reading day"] = "Dia da leitura",
+        ["The day of the month the meter is read; the month on the power line starts there."] = "O dia do mês em que o medidor é lido; o mês da linha de potência começa nele.",
     };
 
     public static string Translate(string english)
