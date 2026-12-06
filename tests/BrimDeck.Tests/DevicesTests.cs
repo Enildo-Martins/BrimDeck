@@ -194,10 +194,35 @@ static class DevicesTests
         paused.Observe([mouse], start);
         Watch(paused, mouse, start, start.AddMinutes(10));
         paused.Pause();
-        paused.Observe([mouse with { Percent = 70 }], start.AddMinutes(11));
-        // 10 % over 10 minutes of recognition -> 60 %/h -> 70 / 60 h.
+        Watch(paused, mouse, start.AddMinutes(11), start.AddMinutes(16));
+        paused.Observe([mouse with { Percent = 70 }], start.AddMinutes(16));
+        // 10 % over 15 minutes of recognition (the minute after the pause does not count) -> 40 %/h -> 70 / 40 h = 105 min.
         check("Devices pace: pause drops the last-seen time but keeps the readings",
-            paused.Of(mouse with { Percent = 70 }, start.AddMinutes(11)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromMinutes(70)));
+            paused.Of(mouse with { Percent = 70 }, start.AddMinutes(16)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromMinutes(105)));
+
+        // A drop that happens while the device is away has no recognized time: the slope starts at the sample after the return.
+        var away = new DeviceBatteryPace();
+        away.Observe([mouse], start);
+        Watch(away, mouse, start, start.AddHours(1));
+        away.Observe([mouse with { Percent = 60 }], start.AddHours(15));
+        var awayCollecting = away.Of(mouse with { Percent = 60 }, start.AddHours(15)) is { TimeLeft: null, TimeToFull: null }
+            && away.Status(mouse with { Percent = 60 }, start.AddHours(15)) is { Length: > 0 };
+        Watch(away, mouse with { Percent = 60 }, start.AddHours(15), start.AddHours(15).AddMinutes(10));
+        away.Observe([mouse with { Percent = 50 }], start.AddHours(15).AddMinutes(10));
+        // 10 % over 10 minutes after the return -> 60 %/h -> 50 / 60 h, not a slope back to the 80 % before the gap.
+        var awayLeft = away.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft is { } al && Nearly(al, TimeSpan.FromMinutes(50));
+        var awayAgain = DeviceBatteryPace.FromFile(away.Serialize(), start.AddHours(15).AddMinutes(10));
+        var awayKept = awayAgain.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft is { } ak && Nearly(ak, TimeSpan.FromMinutes(50));
+        // A known device keeps its last estimate across the same return.
+        var known = new DeviceBatteryPace();
+        known.Observe([mouse], start);
+        Watch(known, mouse, start, start.AddMinutes(10));
+        known.Observe([mouse with { Percent = 60 }], start.AddMinutes(10));
+        Watch(known, mouse with { Percent = 60 }, start.AddMinutes(10), start.AddMinutes(20));
+        known.Observe([mouse with { Percent = 40 }], start.AddHours(12));
+        var keptEstimate = known.Of(mouse with { Percent = 40 }, start.AddHours(12)).TimeLeft is not null;
+        check("Devices pace: a drop while the device was away starts a new slope, and a known device keeps its last estimate",
+            awayCollecting && awayLeft && awayKept && keptEstimate);
 
         // Regressions (c31b4422): case recharge / unreported cable charge resets slope, multi-day discharge estimates, full/slow stop collecting.
         var buds = new DeviceBatteryPace();

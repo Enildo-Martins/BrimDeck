@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace BrimDeck.Core;
 
@@ -38,6 +39,9 @@ public sealed class DeviceBatteryPace
         public bool Charging { get; set; }
         // Null in files written before recognized-time tracking.
         public double? ActiveHours { get; set; }
+        // True when the device came back after being away; see Sample.
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool Resumed { get; set; }
     }
     private sealed class DeviceRow
     {
@@ -48,7 +52,9 @@ public sealed class DeviceBatteryPace
         public List<SampleRow> Samples { get; set; } = [];
     }
 
-    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging, double ActiveHours);
+    // Resumed: first sample after the device was away (not seen for longer than MaxAway, or not seen since start). The percent
+    // may have dropped while it was away and that drop has no recognized time, so a slope never reaches back across it.
+    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging, double ActiveHours, bool Resumed = false);
 
     private readonly Dictionary<string, List<Sample>> _series = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastSeen = new(StringComparer.Ordinal);
@@ -118,10 +124,12 @@ public sealed class DeviceBatteryPace
 
                 double active = _activeHours.TryGetValue(key, out var hours) ? hours : list.Count > 0 ? list[^1].ActiveHours : 0;
                 double carried = active;
+                bool away = true;
                 if (_lastSeen.TryGetValue(key, out var lastSeen))
                 {
                     var gap = now - lastSeen;
                     if (gap > TimeSpan.Zero && gap <= MaxAway) active += gap.TotalHours;
+                    away = gap > MaxAway;
                 }
                 _lastSeen[key] = now;
                 if (active > carried) HasUnsavedTime = true;
@@ -132,7 +140,7 @@ public sealed class DeviceBatteryPace
                     var last = list[^1];
                     if (last.Percent == percent && last.Charging == charging) continue;
                 }
-                list.Add(new Sample(now, percent, charging, active));
+                list.Add(new Sample(now, percent, charging, active, away && list.Count > 0));
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
                 Dirty = true;
             }
@@ -210,7 +218,8 @@ public sealed class DeviceBatteryPace
                         At = sample.At,
                         Percent = sample.Percent,
                         Charging = sample.Charging,
-                        ActiveHours = sample.ActiveHours
+                        ActiveHours = sample.ActiveHours,
+                        Resumed = sample.Resumed
                     })]
                 }).ToList();
             return JsonSerializer.Serialize(rows, Options);
@@ -239,7 +248,7 @@ public sealed class DeviceBatteryPace
                 foreach (var sample in (row.Samples ?? []).Where(sample => sample is { Percent: >= 0 and <= 100 }).Take(MaxSamples))
                 {
                     legacy |= sample.ActiveHours is null;
-                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging, sample.ActiveHours ?? 0));
+                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging, sample.ActiveHours ?? 0, sample.Resumed));
                 }
                 list.Sort((a, b) => a.At.CompareTo(b.At));
                 if (legacy && list.Count > 0)
@@ -337,14 +346,14 @@ public sealed class DeviceBatteryPace
         return false;
     }
 
-    // The newest suffix that still moves with the mode. A reverse bump, or a percent step with no recognized time
-    // between the samples (device was away), starts a new slope.
+    // The newest suffix that still moves with the mode. A reverse bump, a sample recorded after the device was away, or a
+    // percent step with no recognized time between the samples starts a new slope.
     private static List<Sample> Session(List<Sample> mode, bool charging)
     {
         int start = mode.Count - 1;
         for (int i = mode.Count - 2; i >= 0; i--)
         {
-            if (mode[i + 1].ActiveHours <= mode[i].ActiveHours) break;
+            if (mode[i + 1].Resumed || mode[i + 1].ActiveHours <= mode[i].ActiveHours) break;
             int delta = mode[i + 1].Percent - mode[i].Percent;
             if (charging ? delta < -ReverseSlackPercent : delta > ReverseSlackPercent) break;
             start = i;

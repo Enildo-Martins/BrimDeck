@@ -241,6 +241,8 @@ static class PowerTests
         check("Power format: durations in the two largest units, including days",
             PowerFormat.Duration(TimeSpan.FromMinutes(192)) == "3 小时 12 分" && PowerFormat.Duration(TimeSpan.FromMinutes(12)) == "12 分钟"
             && PowerFormat.Duration(TimeSpan.FromHours(2)) == "2 小时" && PowerFormat.Duration(TimeSpan.FromSeconds(20)) == "不到 1 分钟"
-            && PowerFormat.Duration(TimeSpan.FromHours(36)) == "1 天 12 小时" && PowerFormat.Duration(TimeSpan.FromDays(2)) == "2 天");
+            && PowerFormat.Duration(TimeSpan.FromHours(36)) == "1 天 12 小时" && PowerFormat.Duration(TimeSpan.FromDays(2)) == "2 天"
+            && PowerFormat.Duration(TimeSpan.FromMinutes(24 * 60 + 59)) == "1 天 1 小时" && PowerFormat.Duration(TimeSpan.FromMinutes(24 * 60 + 29)) == "1 天"
+            && PowerFormat.Duration(TimeSpan.FromMinutes(47 * 60 + 40)) == "2 天");
     }
 }

@@ -641,6 +641,8 @@ public partial class App : Application
     private void DevicePaceTick(object? sender, EventArgs e)
     {
         if (!Settings.DeviceBatteryEstimates || Devices is not { } devices) return;
+        // Nothing is read while there is no demand, so the devices on the roster are not being seen: no time accrues then.
+        if (devices.Demand != DeviceDemand.Watch) { DevicePace.Pause(); return; }
         DevicePace.Observe(devices.Showing, DateTimeOffset.UtcNow);
         if (DevicePace.Dirty) ThreadPool.QueueUserWorkItem(_ => DeviceBatteryPaceStore.Save(DevicePace));
     }

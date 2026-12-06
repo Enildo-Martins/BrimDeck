@@ -139,7 +139,7 @@ public partial class SettingsWindow
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(clear); controls.Children.Add(estimates);
         return Row(title, controls, help: () => Loc.T(
-            "根据 BrimDeck 看见该设备时电量的变化，估计还能用多久、充满还需多久。这是使用时间，不是日历上的整天。读数保存在本机 %LocalAppData%\\BrimDeck。",
+            "根据 BrimDeck 检测到该设备期间电量的变化，估计还能用多久、充满还需多久。这是使用时间，不是日历上的整天。读数保存在本机 %LocalAppData%\\BrimDeck。",
             "Estimates time left or time to full from how the charge changes while BrimDeck can see the device. That is usage time, not calendar days. The readings are kept on this PC in %LocalAppData%\\BrimDeck."));
     }
     private StackPanel? _deviceRows;

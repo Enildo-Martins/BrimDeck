@@ -265,7 +265,9 @@ public static class PowerFormat
         int hours = minutes / 60, rest = minutes % 60;
         if (hours < 24)
             return rest == 0 ? Loc.T($"{hours} 小时", $"{hours} h") : Loc.T($"{hours} 小时 {rest} 分", $"{hours} h {rest} min");
-        int days = hours / 24, dayHours = hours % 24;
+        // From a day on the hours round to the nearest, so 1 d 0 h 59 min reads "1 d 1 h" and not "1 d".
+        int wholeHours = (int)Math.Round(minutes / 60.0, MidpointRounding.AwayFromZero);
+        int days = wholeHours / 24, dayHours = wholeHours % 24;
         return dayHours == 0 ? Loc.T($"{days} 天", $"{days} d") : Loc.T($"{days} 天 {dayHours} 小时", $"{days} d {dayHours} h");
     }
 }
