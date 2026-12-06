@@ -407,7 +407,7 @@ static class AgendaTests
         check("Agenda page settings: enum/opening, round-trip/copy, and pre-Agenda PageOrder migration",
             (int)DeckPage.Agenda == 6 && (int)DefaultDeckPage.Agenda == 8 && DeckPages.Opening(DefaultDeckPage.Agenda) == DeckPage.Agenda
             && !back.AgendaPage && back.AgendaWidth == 900 && back.AgendaView == AgendaView.Note && back.AgendaBlocks && back.Copy().AgendaView == AgendaView.Note
-            && older.AgendaPage && older.PageOrder[^1] == DeckPage.Agenda && older.PageOrder[0] == DeckPage.Notices);
+            && older.AgendaPage && older.PageOrder.Last(p => p != DeckPage.Apps) == DeckPage.Agenda && older.PageOrder[0] == DeckPage.Notices);
 
         var book = new AgendaBook();
         Event(book, "站会", "2026-11-24 09:00", "2026-11-24 09:30");
