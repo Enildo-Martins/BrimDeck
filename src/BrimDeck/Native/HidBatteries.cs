@@ -770,7 +770,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
             {
                 var battery = RazerQuery(device, model, Razer.Battery);
                 if (battery is null) continue;
-                bool charging = RazerQuery(device, model, Razer.ChargingState) is { } state && state != 0;
+                bool charging = !Razer.NoCharging.Contains(model.Product) && RazerQuery(device, model, Razer.ChargingState) is { } state && state != 0;
                 foreach (var each in collections) claimed.Add(each.Path);
                 yield return new DeviceBattery(Key("razer", info), model.Name, model.Kind, DeviceSource.Razer, Razer.Percent(battery.Value))
                 { Charging = charging, Hardware = Devices.Hardware(info.Vendor, info.Product), Address = AddressOf(info) };
@@ -1493,7 +1493,6 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
                     Dongles.MchoseRead.Status => (Fixed(Dongles.MchoseStatusRequest(), status), 2, 400),
                     Dongles.MchoseRead.Audio => (Fixed(Dongles.MchoseAudioRequest(), Dongles.MchoseAudio), 2, 400),
                     Dongles.MchoseRead.Config => (Fixed(Dongles.MchoseConfigRequest(), Dongles.MchoseConfig), 2, 400),
-                    Dongles.MchoseRead.Battery03 => (Fixed(Dongles.MchoseBattery03Request(), Dongles.MchoseBattery03), 2, 400),
                     Dongles.MchoseRead.Qhw => ((Func<(byte[], Func<byte[], BatteryRead?>)>)(() =>
                     {
                         byte sequence = (byte)Interlocked.Increment(ref _qhwSequence);
@@ -1506,7 +1505,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
                     // that answer before it came.
                     _ => (Fixed(Dongles.MchoseRequest(), Dongles.MchoseBattery), 1, 1500)
                 };
-                using var device = new HidDevice(info) { StripZero = read is Dongles.MchoseRead.Config or Dongles.MchoseRead.Battery03 };
+                using var device = new HidDevice(info) { StripZero = read is Dongles.MchoseRead.Config };
                 for (int attempt = 0; attempt < attempts; attempt++)
                 {
                     if (attempt > 0) Thread.Sleep(30);
@@ -1543,7 +1542,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
     private static IEnumerable<DeviceBattery> CompxFramed(HidInfo info, HashSet<string> claimed)
     {
         using var device = new HidDevice(info);
-        var read = Hid.Transact<object>([device], () => device.Write(Dongles.CompxRequest(0x04)), r => Dongles.CompxFrame(r) is { } b ? b : null, 600);
+        var read = Hid.Transact<object>([device], () => device.Write(Dongles.CompxRequest(0x04)), r => Dongles.CompxFrame(r, info.Vendor == Dongles.PulsarVendor) is { } b ? b : null, 600);
         if (read is not BatteryRead battery) return [];
         claimed.Add(info.Path);
         // An ATK mouse listed from ATK HUB was read with BitMouse on its 0xFF05 collection before (key "atk:"); it keeps that key
