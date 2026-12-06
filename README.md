@@ -7,7 +7,7 @@
 Uma "ilha dinâmica" no topo da tela do Windows 11: atalhos de apps e jogos, player de música, volume por aplicativo,
 temperaturas e uso do PC, baterias dos dispositivos sem fio — tudo em português, escuro, translúcido e animado.
 
-[![Baseado em](https://img.shields.io/badge/Fork%20de-MoFeng2223%2FBrimDeck%20v1.3.3-9CB9FF?style=flat-square)](https://github.com/MoFeng2223/BrimDeck)
+[![Baseado em](https://img.shields.io/badge/Fork%20de-MoFeng2223%2FBrimDeck%20v1.4.0-9CB9FF?style=flat-square)](https://github.com/MoFeng2223/BrimDeck)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Apache%202.0-E5A385?style=flat-square)](LICENSE)
 ![Plataforma](https://img.shields.io/badge/Windows%2011-x64-0A84FF?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET%2010-WPF-B9A8FF?style=flat-square)
@@ -29,7 +29,7 @@ Este repositório é um **fork** do [BrimDeck](https://github.com/MoFeng2223/Bri
 [MoFeng2223](https://github.com/MoFeng2223) e distribuído sob a licença **Apache 2.0**. Todo o núcleo do aplicativo — a ilha,
 as animações, o player, o monitor do sistema, as baterias, os temas e o serviço de sensores — é trabalho do autor original.
 
-Esta edição parte da versão **v1.3.3** e acrescenta o que faltava para ser o "painel do dia a dia" do meu PC:
+Esta edição parte da versão **v1.4.0** e acrescenta o que faltava para ser o "painel do dia a dia" do meu PC:
 interface completa em **português do Brasil**, uma página de **atalhos de apps e jogos** e **controle de volume geral e por app**.
 As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/claude-code).
 

@@ -10,6 +10,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using BrimDeck;
 using BrimDeck.Core;
+using BrimDeck.Core.Notices;
 using BrimDeck.Native;
 
 namespace ReadmeMedia;
@@ -92,6 +93,13 @@ internal sealed partial class Renderer(App app, string output, string language, 
     private Action<double>? _onFrame;
     private readonly Dictionary<string, object> _marks = [];
     private double _clock;
+    // The scale of the README's pictures: four times the panel's size, so that the README, which shows them at a little under
+    // half their width, still has more pixels than a high-resolution screen shows them at. compose.py's SCALE is the same.
+    private const double ReadmeScale = 4;
+    // The music page's width in the README: wide enough for the eight page buttons at their full width left of the clock
+    // (MainWindow.FitPageSwitch); at the default 440 they narrowed or went into the more button.
+    private const double MusicReadmeWidth = 640, MusicReadmeHeight = 325;
+    private AnimationTime? _time;
     private bool _english;
 
     public async Task RunAsync()
@@ -115,6 +123,9 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _shelf = Activator.CreateInstance(Type.GetType("BrimDeck.ShelfService, BrimDeck")!, Program.Any, null, [folder, Dispatcher.CurrentDispatcher], null)!;
         Program.SetProperty(app, "Shelf", _shelf);
         FillShelf(folder);
+        // The clipboard page's toolbar asks the clipboard sync whether it is connected on every render. Made on the empty folder of
+        // this run and never applied, it connects to nothing and says it is not connected; ClipboardSyncScene sets up its own.
+        Program.SetProperty(app, "ClipboardSync", Activator.CreateInstance(Type.GetType("BrimDeck.ClipboardSyncService, BrimDeck")!, Program.Any, null, [app, folder], null)!);
         // The devices: the object the panels read, made without its constructor, so none of its sources exists. Disposed, it
         // ignores every demand; its roster holds the invented readings.
         var devices = System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(Type.GetType("BrimDeck.Native.DeviceBatteries, BrimDeck")!);
@@ -134,6 +145,12 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var store = typeof(UIElement).GetProperty("EventHandlersStore", Program.Any)!.GetValue(_deck);
         var handlers = (RoutedEventHandlerInfo[]?)store?.GetType().GetMethod("GetRoutedEventHandlers", Program.Any)!.Invoke(store, [FrameworkElement.LoadedEvent]);
         foreach (var handler in handlers ?? []) _deck.RemoveHandler(FrameworkElement.LoadedEvent, handler.Handler);
+        // The window's change of scale builds the panel again (MainWindow's DpiChanged handler), which dropped the invented
+        // readings of the collapsed row; here the scale changes only for the pictures (UseScale).
+        var scaled = (RoutedEventHandlerInfo[]?)store?.GetType().GetMethod("GetRoutedEventHandlers", Program.Any)!.Invoke(store, [Window.DpiChangedEvent]);
+        foreach (var handler in scaled ?? []) _deck.RemoveHandler(Window.DpiChangedEvent, handler.Handler);
+        // The music page's columns as a user drags them wider than the default (.36): the lyrics start further right.
+        Program.SetField(_deck, "_musicInfoShare", .37);
         // Foreground-window changes would re-apply the settings in the middle of a capture.
         Program.SetField(Program.Field(_deck, "_host")!, "ContextChanged", null);
         // Keep the transparent window off screen; ApplySettings centres it on the primary screen each time.
@@ -148,22 +165,29 @@ internal sealed partial class Renderer(App app, string output, string language, 
         (_track, _other) = Tracks();
         _deck.SetSnapshots(Snapshots());
         Program.Call(_deck, "ApplyMediaUpdate", [typeof(MediaTrack), typeof(IReadOnlyList<MediaTrack>), typeof(BitmapSource), typeof(bool)], _track, new List<MediaTrack> { _track, _other }, _cover, false);
-        Program.SetField(_deck, "_trackNoticeUntil", default(DateTimeOffset));
         _deck.ApplySettings();
         await Settle();
 
         // The folder of this run goes whether or not a scene fails: it holds the invented files of the file transfer.
         try
         {
+            if (scenes.Contains("text-pages")) await TextPages(folder);
+            if (scenes.Contains("text-frames") || scenes.Contains("text-settings-frames") || scenes.Contains("text-grid-frames") || scenes.Contains("text-calendar")) await TextFrames(folder);
+            if (scenes.Contains("text-perf")) await TextPerf();
             if (Wants("stills")) await Stills();
             if (Wants("themes")) await Themes();
             if (Wants("monitor")) await Monitor();
+            if (scenes.Contains("process-gpu")) await ProcessGpuScene();
             if (Wants("devices")) await DevicesScene();
             if (Wants("shelf")) await ShelfScene();
+            if (Wants("taskbar")) await TaskbarCapsule();
+            // The weather, notices and planner pages, the collapsed row with their parts and the quota notice; the hero shows the same data.
+            if (Wants("pages")) await ReadmePages();
             if (Wants("hero")) await Hero();
             // The "配额与统计" page: one row per application with its sources, name and colours.
             // Not used by the README at present; rendered only when asked for by name.
             if (scenes.Contains("settings")) await SettingsPage("settings", 3);
+            if (scenes.Contains("agenda-settings")) { await SettingsPage("agenda-settings", 23, height: 1500); await SettingsPage("agenda-settings-narrow", 23, height: 1500, width: 840); }
             // The music page at its presets and at the ends of its size range; for checking layout changes, not for the README.
             if (scenes.Contains("music-sizes")) await MusicSizes();
             // The stacked layout centred without the cover: a title that fits and one that does not, beside few and many bars.
@@ -183,6 +207,75 @@ internal sealed partial class Renderer(App app, string output, string language, 
             if (scenes.Contains("shelf-notice")) await ShelfNotice();
             // The file transfer's settings, and the word beside the pointer while files are dragged out; for checking.
             if (scenes.Contains("transfer-settings")) { await DragHints(); await SettingsPage("transfer-settings", 14, tips: true); }
+            // A notice on the island at each level and alignment, in each collapsed form; for checking, not for the README.
+            if (scenes.Contains("notice-levels")) await NoticeLevelsScene();
+            // A quota notice (QuotaNotices) over the whole island and in the quota rings' place, with the island under it; for checking.
+            if (scenes.Contains("quota-notice")) await QuotaNoticeScene();
+            // A notice's buttons on the island, by how the panel opens and by what the notice offers; for checking.
+            if (scenes.Contains("notice-buttons")) await NoticeButtonsScene();
+            // A notice on the island on every edge and wherever the capsule is, with where its window lies; for checking.
+            if (scenes.Contains("notice-edges")) await NoticeEdgesScene();
+            // The row of the notices' "Apps" settings that says brim is not on PATH, in each of its states; for checking.
+            if (scenes.Contains("brim-path")) await BrimPathScene();
+            // The AI coding tools' settings page with its switches for answering on the island; for checking.
+            if (scenes.Contains("agent-asks")) await AgentAsksScene();
+            if (scenes.Contains("agent-icons")) await AgentIconsScene();
+            // The agents' settings page in each state: the tools' table, the notice styles, and the dialog for other tools; for checking.
+            if (scenes.Contains("agent-tools")) await AgentToolsScene();
+            if (scenes.Contains("agent-styles")) await AgentStylesScene();
+            if (scenes.Contains("agent-connect")) await AgentConnectScene();
+            // The mailboxes' settings page in each state and the window that adds a mailbox; for checking.
+            if (scenes.Contains("mail")) await MailScene();
+            // The island's light when a notice arrives, in every theme on a light and a dark desktop, and a long island's motion; for checking.
+            if (scenes.Contains("notice-glow")) await NoticeGlowScene();
+            // The notices page with conversations of several messages, and the notices settings page; for checking.
+            if (scenes.Contains("notices-page")) await NoticesPageScene();
+            // The notices page's source filter and search at each width and in each state; for checking.
+            if (scenes.Contains("notices-filter")) await NoticeFilterScene();
+            // The tools of the notices list's head (unread, all read, the more button's menu) in each state, and "未读" measured at each
+            // display scale; for checking.
+            if (scenes.Contains("notice-head")) await NoticeHeadScene();
+            if (scenes.Contains("notice-sessions")) await NoticeSessionsScene();
+            // The notices page's two columns: the focus's head, the list's share and its line, and the wheel; for checking.
+            if (scenes.Contains("notice-columns")) await NoticeColumnsScene();
+            // The menu of a row of the notices list for each kind of source and state, and a conversation marked unread; for checking.
+            if (scenes.Contains("notice-row-menu")) await NoticeRowMenuScene();
+            // The notices page with a ringing call and its buttons that answer and decline it; for checking.
+            if (scenes.Contains("notice-call")) await NoticeCallScene();
+            // The notices' "Apps" settings page in each state, and the menu that adds an app from the notice history; for checking.
+            if (scenes.Contains("notice-apps")) await NoticeAppsScene();
+            // The notices' "通用" page and the group titles' spacing on several pages; for checking.
+            if (scenes.Contains("notice-general-check")) await NoticeGeneralCheckScene();
+            // The apps page with applications' "提示样式" open at three widths; for checking.
+            if (scenes.Contains("notice-own-looks")) await NoticeOwnLooksScene();
+            // The windows that ask before DingTalk's and WeChat's messages are read, beside NetEase's full control; for checking.
+            if (scenes.Contains("chat-read")) await ChatReadScene();
+            // What one frame of dragging the panel's edges costs on the notices page, beside the system monitor; for checking.
+            if (scenes.Contains("notice-resize")) await NoticeResizeScene();
+            if (scenes.Contains("notice-perf")) await NoticePerfScene();
+            // What switching to each page of the open panel costs; for checking.
+            if (scenes.Contains("page-switch-perf")) await PageSwitchPerfScene();
+            // The clipboard and file transfer page built with few and with many entries, in each way of showing them; for checking.
+            if (scenes.Contains("shelf-many-perf")) await ShelfManyPerfScene();
+            if (scenes.Contains("page-toolbar")) await PageToolbarScene();
+            // The notices page refreshed while its list is at the top: the scroll bar keeps its length; for checking.
+            if (scenes.Contains("notice-refresh")) await NoticeRefreshScene();
+            // The collapsed count of unread notices on each form, and where it is set; for checking.
+            if (scenes.Contains("notice-strip")) await NoticeStripScene();
+            // The collapsed notices and coding agents: stacked icons, the agents' states, merged, a short capsule; for checking.
+            if (scenes.Contains("attention-strip")) await AttentionStripScene();
+            if (scenes.Contains("notice-agenda")) await NoticeAgendaScene();
+            // Every clock style with the date in each place and format, alone on the notch and beside the rings, and the clock's
+            // settings with the date on; for checking.
+            if (scenes.Contains("clock-dates")) await ClockDatesScene();
+            if (scenes.Contains("clock-settings")) await ClockSettingsScene();
+            if (scenes.Contains("agenda")) await AgendaScene();
+            // The weather page in each of its states, sizes and themes, the collapsed part, the alerts and the settings; for checking.
+            if (scenes.Contains("weather")) await WeatherScene();
+            // The window that adds a city with real search results, nothing found and the search unavailable; for checking.
+            if (scenes.Contains("add-city")) await AddCityScenes();
+            // The collapsed row with the planner part in each of its states; for checking.
+            if (scenes.Contains("agenda-strip")) await AgendaStripScene();
             // Memory and the drives showing what is in use and what is free, expanded and collapsed, and the option; for checking.
             // The expanded monitor's grid editor on its settings page, the saved grid and the readings waiting above it; for checking.
             if (scenes.Contains("monitor-grid"))
@@ -194,6 +287,8 @@ internal sealed partial class Renderer(App app, string output, string language, 
                 await MonitorGrid();
             }
             if (scenes.Contains("monitor-free")) { await MonitorFree(); await SettingsPage("monitor-free-settings", 9, 1100, tips: true); }
+            // The drives' boxes in the collapsed row and their lines on the expanded page, in each choice and at extremes; for checking.
+            if (scenes.Contains("drives")) await DrivesScene();
             // The backup section of the displays and profiles page, and the export and import windows in each state; for checking.
             if (scenes.Contains("config-backup")) { await ConfigBackupScene(); await SettingsPage("backup-settings", 16, 1500); }
             // The indicator that opens into the capsule or the notch on each edge: the line, that style in its place, the panel opened from it, and
@@ -201,11 +296,293 @@ internal sealed partial class Renderer(App app, string output, string language, 
             // The last time's readings, faded, while the devices are read again: the page as tiles, as one device and as a list,
             // and the collapsed row. For checking, not for the README.
             if (scenes.Contains("devices-earlier")) await DevicesEarlier();
+            // Battery time estimates on the detail line (time left, time to full, in days, still collecting) on the page as tiles and at
+            // two smaller sizes, and the switch with Clear readings on the settings page. For checking, not for the README.
+            if (scenes.Contains("devices-estimates")) await DevicesEstimates();
             // The frame around the part under the pointer, on each form and edge; for checking.
             if (scenes.Contains("hover-frame")) await HoverFrames();
+            // The model details' usage trend chart and its button; for checking.
+            if (scenes.Contains("usage-trend")) await UsageTrendScene();
             if (scenes.Contains("line-capsule")) { await LineCapsule(); _settings.Style = CompactStyle.Line; await SettingsPage("line-capsule-settings", 1, 1300, tips: true); }
         }
-        finally { Directory.Delete(folder, true); }
+        finally
+        {
+            Directory.Delete(folder, true);
+            if (_readmeFolder is not null && Directory.Exists(_readmeFolder)) try { Directory.Delete(_readmeFolder, true); } catch (IOException) { }
+        }
+    }
+
+    // The notices page at its default and its narrowest size, with invented notices: a chat with several messages (one row in the
+    // list, the others under the newest in the focus), a long title, a notice without a title, an application without an icon.
+    // No notice source is started: the notice center is only made, and the notices go straight to its list.
+    private async Task NoticesPageScene()
+    {
+        _settings.Animations = false; _settings.NoticeIsland = true; _settings.NoticesPage = true;
+        foreach (var listed in DeckSettings.DefaultNoticeApps()) if (_settings.NoticeRule(listed.Key) is null) _settings.NoticeApps.Add(listed);
+        _settings.NoticeAppsListed = true;
+        foreach (var listed in new[] { "Outlook", "Claude", "Backup Tool" })
+            if (_settings.NoticeRule("windows:" + listed) is null) _settings.NoticeApps.Add(new NoticeAppRule { Key = "windows:" + listed, Name = listed });
+        _settings.NoticeRule("windows:Backup Tool")!.Enabled = false;
+        _settings.NoticeRule("windows:Outlook")!.Level = NoticeLevel.Silent;
+        // DingTalk and Feishu, listed by default, have sent nothing yet: their rows say what to turn on.
+        _settings.NoticeApps.Add(new NoticeAppRule { Key = "windows:Claude Desktop With A Very Long Application Name (User Setup)", Name = "Claude Desktop With A Very Long Application Name (User Setup)", Level = NoticeLevel.Persistent, Styles = new() });
+        var center = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
+        Program.SetProperty(app, "Notices", center);
+        var hub = (NoticeHub)center.GetType().GetProperty("Hub", Program.Any)!.GetValue(center)!;
+        int serial = 0;
+        void Add(string app, string title, string body, int minutesAgo, NoticeCategory category = NoticeCategory.Message)
+            => hub.Receive(new NoticeInput
+            {
+                Origin = NoticeOrigin.Windows, AppKey = "windows:" + app, AppName = app, AppId = app, InstanceKey = "windows:" + app + ":" + ++serial, Title = title, Body = body,
+                Category = category, Capabilities = NoticeCapabilities.OpenApp, CreatedAt = _now.AddMinutes(-minutesAgo)
+            }, _now.AddMinutes(-minutesAgo).ToUniversalTime());
+        Add("Outlook", Loc.T("周会改到周四下午三点，请确认是否可以参加并回复", "The weekly meeting moves to Thursday at three; please confirm whether you can attend"), Loc.T("王敏：会议室改到 5 楼", "Wang: the room is now on the 5th floor"), 50);
+        Add("QQ", Loc.T("设计评审群", "Design review"), Loc.T("小林：稿子我放到共享盘了", "Lin: the draft is on the shared drive"), 31);
+        Add("QQ", Loc.T("产品群", "Product team"), Loc.T("小周：今天的版本什么时候发？", "Zhou: when does today's build go out?"), 12);
+        Add("Claude", Loc.T("系统配置导出功能", "Settings export"), Loc.T("BrimDeck 配置导出方案已出，分两阶段，密钥可选加密", "The export plan is ready: two stages, keys optionally encrypted"), 9, NoticeCategory.Task);
+        Add("QQ", Loc.T("产品群", "Product team"), Loc.T("阿杰：下午四点，测试刚过", "Jie: at four, the tests just passed"), 6);
+        Add("Backup Tool", "", Loc.T("备份已完成，共 1,284 个文件", "Backup finished: 1,284 files"), 4, NoticeCategory.Info);
+        Add("QQ", Loc.T("产品群", "Product team"), Loc.T("小周：好的，更新说明我来写，写完发群里大家看一下有没有遗漏的地方", "Zhou: fine, I will write the release notes and post them here so everyone can check whether anything is missing"), 1);
+        SelectPage(DeckPage.Notices);
+        foreach (var (width, height) in new (double, double)[] { (760, 330), (460, 280), (440, 140) })
+        {
+            _settings.NoticesWidth = width; _settings.NoticesHeight = height; Refresh();
+            _deck.SetExpanded(true, true);
+            await Settle();
+            await Save($"notices-page-{width}x{height}", 2);
+        }
+        SelectPage(DeckPage.Usage);
+        _deck.SetExpanded(false, true);
+        _settings.Animations = true;
+        hub.Receive(new NoticeInput { Origin = NoticeOrigin.Cli, AppKey = "cli:Claude Code", AppName = "Claude Code", InstanceKey = "cli::cc:1", Title = Loc.T("等待批准", "Waiting for approval") }, _now.ToUniversalTime());
+        hub.Receive(new NoticeInput { Origin = NoticeOrigin.Cli, AppKey = "cli:Ubuntu:nightly-build", AppName = "nightly-build", Distro = "Ubuntu", InstanceKey = "cli:Ubuntu:nb:1", Title = Loc.T("构建完成", "Build finished") }, _now.ToUniversalTime());
+        // The page switch's bell with the dot for the two notices not seen yet.
+        _deck.SetExpanded(true, true);
+        await Settle();
+        await Save("notices-badge", 3);
+        _deck.SetExpanded(false, true);
+        await SettingsPage("notices-settings", 19, height: 2000, tips: true);
+        await SettingsPage("notice-apps-settings", 20, height: 1100, tips: true);
+        // Applications' own looks open under their rows: a level-3 application, a chat at level 2 with its glow color and its
+        // calls' look, and the Clock, whose alarms stay whatever its level.
+        _settings.NoticeRule("windows:QQ")!.Styles = new() { Flash = new() { Color = "#6E9CF0", Seconds = 8 }, Call = new() { Color = "#5DC98C", Liquid = true } };
+        string clock = NoticeKeys.Windows("Microsoft.WindowsAlarms_8wekyb3d8bbwe!App");
+        if (_settings.NoticeRule(clock) is null) _settings.NoticeApps.Add(new NoticeAppRule { Key = clock, Name = Loc.T("时钟", "Clock") });
+        _settings.NoticeRule(clock)!.Styles = new() { Stay = new() { Color = NoticeStyle.AppColor } };
+        await SettingsPage("notice-apps-own", 20, height: 2600, prepare: window =>
+        {
+            ((HashSet<string>)Program.Field(window, "_noticeAppsOpen")!).Add("windows:Claude Desktop With A Very Long Application Name (User Setup)");
+            ((HashSet<string>)Program.Field(window, "_noticeAppsOpen")!).Add("windows:QQ");
+            ((HashSet<string>)Program.Field(window, "_noticeAppsOpen")!).Add(clock);
+            ((HashSet<string>)Program.Field(window, "_noticeAppsOpen")!).Add("windows:Outlook");
+        });
+    }
+
+    // The island with a notice on it (IslandNotice). Its window is never shown: it is laid out as it lays itself out, its motion
+    // is stepped to a chosen moment, and the picture is taken from its visual tree. One sheet per collapsed form, on a backdrop
+    // against which both the island and its backlight show. No notice source is started: the notice center is only made.
+    private async Task NoticeLevelsScene()
+    {
+        const double scale = 3, pad = 14, labelHeight = 18;
+        Program.SetProperty(app, "Notices", Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!);
+        var type = Type.GetType("BrimDeck.IslandNotice, BrimDeck")!;
+        string title = Loc.T("产品群", "Product team"), reply = Loc.T("收到", "Got it");
+        string longer = Loc.T("小林：下午三点在三楼会议室开评审会，请带上上周的测试报告和改动清单", "Lin: the review is at three in the room on the third floor; bring last week's test report and the list of changes");
+        foreach (var style in new[] { CompactStyle.Notch, CompactStyle.Capsule, CompactStyle.Line })
+        {
+            _settings.Style = style; Refresh();
+            await Settle();
+            var window = (Window)Activator.CreateInstance(type, Program.Any, null, [_deck, app], null)!;
+            var shots = new List<(string Label, BitmapSource Picture, Size Size)>();
+            void Shot(string label, NoticeLevel level, double time, string body, NoticeAlign? asked = null, bool subdued = false, int count = 1, AttentionItem? given = null, NoticeStyle? look = null, NoticeSlot? slot = null, Action<Notice>? setup = null)
+            {
+                var notice = new Notice { AppKey = "windows:Chat", AppName = "QQ", Title = title, Body = body, Align = asked, Slot = slot, ReceivedAt = _now, CreatedAt = _now };
+                setup?.Invoke(notice);
+                var item = given ?? new AttentionItem { Lane = "main", Kind = AttentionKind.Notice, Key = notice.Id, Payload = notice, Level = level, Count = count, Duration = TimeSpan.FromSeconds(6),
+                    Style = look ?? _settings.NoticeStyles.For(level) };
+                if (subdued) typeof(AttentionItem).GetProperty(nameof(AttentionItem.Subdued))!.SetValue(item, true);
+                Program.SetField(window, "_item", item);
+                Program.Call(window, "Layout", []); Program.Call(window, "Dress", []); Program.Call(window, "BuildContent", []); Program.Call(window, "KeepAt", [typeof(double)], scale);
+                Program.Call(window, "StartMotion", []);
+                bool moving = Program.Field(window, "_liquid") is not null;
+                if (moving) Program.Call(window, "Step", [typeof(double)], (double)Program.Field(window, "_start")! + time);
+                var stage = (FrameworkElement)window.Content;
+                var size = new Size(window.Width, window.Height);
+                stage.Measure(size); stage.Arrange(new Rect(size)); stage.UpdateLayout();
+                var picture = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                picture.Render(stage); picture.Freeze();
+                Program.Call(window, "StopMotion", []);
+                shots.Add((label + (moving ? string.Create(CultureInfo.InvariantCulture, $"  (t = {time:0.##} s)") : "  (still)"), picture, size));
+            }
+            // The moments: the backlight's first and second flash; the indicator's breath at its brightest.
+            bool line = style == CompactStyle.Line;
+            double first = line ? IslandLiquid.Breath / 2 : .12, second = line ? IslandLiquid.Breath / 2 : .42;
+            Shot("Level 1 (text)", NoticeLevel.Plain, first, reply);
+            Shot("Level 2, glow", NoticeLevel.Glow, first, reply);
+            Shot("Level 2, lively", NoticeLevel.Glow, second, reply, look: new NoticeStyle { Liquid = true });
+            Shot("Level 3, lively, white", NoticeLevel.Persistent, second, reply);
+            Shot("Level 3, glow, amber", NoticeLevel.Persistent, first, reply, look: new NoticeStyle { Color = "#F0A35E" });
+            Shot("Level 3, lively, red", NoticeLevel.Persistent, second, reply, look: new NoticeStyle { Liquid = true, Color = "#EF6A6A" });
+            Shot("Level 2 beyond the rate limit: shown as level 1", NoticeLevel.Glow, second, reply, subdued: true, look: new NoticeStyle { Liquid = true });
+            if (!line)
+            {
+                // The scene's island shows the quota rings and the equalizer: a sender may ask for the rings' place (--slot); a part the
+                // island does not show (the clock) leaves the notice the whole island.
+                Shot("Level 1 in the quota rings' place (--slot usage)", NoticeLevel.Plain, first, reply, slot: NoticeSlot.Usage);
+                Shot("Level 1 in the rings' place, a long line scrolls there", NoticeLevel.Plain, first, longer, slot: NoticeSlot.Usage);
+                Shot("Level 1 in the clock's place, not shown: the whole island", NoticeLevel.Plain, first, reply, slot: NoticeSlot.Clock);
+                // A quota that rose to its critical level (QuotaNotices): its ring in place of an icon, across the whole island.
+                void Quota(Notice n)
+                {
+                    n.Origin = NoticeOrigin.Internal; n.AppKey = NoticeKeys.Internal("usage"); n.AppName = Loc.T("AI 用量", "AI usage");
+                    n.IconRef = "quota:" + _settings.Apps[0].InstanceId.ToString("N") + ":91"; n.Title = _settings.Apps[0].Name;
+                }
+                string quota = Loc.T("5 小时 已用 91% · 16:43 重置", "5-hour 91% used · resets 16:43");
+                Shot("Quota alert", NoticeLevel.Plain, first, quota, setup: Quota);
+                Shot("Align left asked by the sender", NoticeLevel.Plain, first, reply, asked: NoticeAlign.Left);
+                Shot("Align right asked by the sender", NoticeLevel.Plain, first, reply, asked: NoticeAlign.Right);
+                Shot("Merged, count 3, center", NoticeLevel.Plain, first, reply, count: 3);
+                // The marks of their own (IslandNotice.Marks.cs): the application's real icon round, a call, a coding agent waiting.
+                Shot("The application's icon, round", NoticeLevel.Plain, first, reply, setup: n => n.IconRef = "aumid:QQ");
+                Shot("A call ringing for 8 s", NoticeLevel.Persistent, first, Loc.T("QQ 语音通话", "QQ voice call"), asked: NoticeAlign.Left, setup: n => { n.Title = Loc.T("张三", "Zhang San"); n.Call = true; n.CreatedAt = DateTimeOffset.UtcNow.AddSeconds(-8); });
+                Shot("A call that stopped", NoticeLevel.Plain, first, Loc.T("未接来电", "Missed call"), asked: NoticeAlign.Left, setup: n => { n.Title = Loc.T("张三", "Zhang San"); n.Call = true; n.SourcePresent = false; });
+                Shot("Claude Code waiting for an approval", NoticeLevel.Persistent, first, "npm test", asked: NoticeAlign.Left,
+                    setup: n => { n.AppName = "Claude Code"; n.Title = Loc.T("运行命令", "Run a command"); n.Awaited = true; n.ReplaceKey = "agent:claude:s1"; });
+                Shot("Codex asking a question", NoticeLevel.Persistent, first, Loc.T("数据库用 SQLite 还是 PostgreSQL？", "SQLite or PostgreSQL?"), asked: NoticeAlign.Left,
+                    setup: n => { n.AppName = "Codex"; n.Title = Loc.T("提问", "Question"); n.Awaited = true; n.ReplaceKey = "agent:codex:s2"; n.Questions = [new BrimDeck.Protocol.NoticeQuestion { Question = "?" }]; });
+                Shot("Longer than the island: starts at the left and scrolls", NoticeLevel.Plain, first, longer, asked: NoticeAlign.Right);
+                // A track change on the whole island (MusicTrackNotice): the title and the artist, no cover in this picture.
+                AttentionItem Song() => new()
+                {
+                    Lane = "main", Kind = AttentionKind.Track, Key = "track", Level = NoticeLevel.Plain, Duration = TimeSpan.FromSeconds(4),
+                    Payload = Activator.CreateInstance(Type.GetType("BrimDeck.TrackNoticeContent, BrimDeck")!, Program.Any, null, [Loc.T("海边的午后", "Afternoon by the Sea"), Loc.T("林夏", "Lin Xia"), null], null)
+                };
+                Shot("Track change", NoticeLevel.Plain, first, "", given: Song());
+            }
+            Program.SetField(window, "_item", null);
+            window.Close();
+            double width = Math.Max(360, shots.Max(shot => shot.Size.Width)) + 2 * pad, height = shots.Sum(shot => shot.Size.Height + labelHeight + pad) + pad;
+            var sheet = new DrawingVisual();
+            using (var context = sheet.RenderOpen())
+            {
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x66)), null, new Rect(0, 0, width, height));
+                double y = pad;
+                foreach (var (label, picture, size) in shots)
+                {
+                    context.DrawText(new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 11, Brushes.White, 1), new Point(pad, y));
+                    y += labelHeight;
+                    context.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(60, 255, 255, 255)), 1) { DashStyle = DashStyles.Dash }, new Rect(pad, y, size.Width, size.Height));
+                    context.DrawImage(picture, new Rect(pad, y, size.Width, size.Height));
+                    y += size.Height + pad;
+                }
+            }
+            var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(sheet); bitmap.Freeze();
+            Write(bitmap, Path.Combine(output, $"notice-levels-{style.ToString().ToLowerInvariant()}.png"));
+            Console.WriteLine($"notice-levels-{style.ToString().ToLowerInvariant()}");
+        }
+        _settings.Style = CompactStyle.Notch; Refresh();
+    }
+
+    // A quota's notice on the island as it shows, next to the island without it: the island is drawn under the notice window, lined
+    // up by the island's box in each, as the screen shows them together. Words longer than their room scroll; their start, middle
+    // and end are shown. The ring's middle, its box's and the island's are written out, to check that the ring is centred.
+    private async Task QuotaNoticeScene()
+    {
+        const double scale = 3, pad = 14, labelHeight = 22;
+        Program.SetProperty(app, "Notices", Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!);
+        var type = Type.GetType("BrimDeck.IslandNotice, BrimDeck")!;
+        var claude = _settings.Apps[0];
+        string body = Loc.T("5 小时 已用 91% · 16:43 重置", "5-hour 91% used · resets 16:43");
+        var island = (FrameworkElement)_deck.FindName("Island")!;
+        var shots = new List<(string Label, BitmapSource Picture, Size Size)>();
+        BitmapSource Compose(BitmapSource under, Rect box, Rect at, Size size, BitmapSource? over)
+        {
+            var both = new DrawingVisual();
+            using (var context = both.RenderOpen())
+            {
+                context.PushClip(new RectangleGeometry(new Rect(size)));
+                context.DrawImage(under, new Rect(at.X - box.X, at.Y - box.Y, under.PixelWidth / scale, under.PixelHeight / scale));
+                if (over is not null) context.DrawImage(over, new Rect(size));
+                context.Pop();
+            }
+            var composed = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            composed.Render(both); composed.Freeze();
+            return composed;
+        }
+        async Task Shot(string form, CompactStyle style, double? width)
+        {
+            _settings.Style = style;
+            if (style == CompactStyle.Notch) { _settings.NotchAutoWidth = width is null; if (width is { } w) _settings.NotchWidth = w; }
+            else { _settings.CapsuleAutoWidth = width is null; if (width is { } w) _settings.CapsuleWidth = w; }
+            Refresh();
+            await Settle();
+            Equalizer(1.3);
+            var under = Capture(scale);
+            _stage.UpdateLayout();
+            var box = island.TransformToAncestor(_stage).TransformBounds(new Rect(0, 0, island.ActualWidth, island.ActualHeight));
+            var window = (Window)Activator.CreateInstance(type, Program.Any, null, [_deck, app], null)!;
+            var notice = new Notice
+            {
+                Origin = NoticeOrigin.Internal, AppKey = NoticeKeys.Internal("usage"), AppName = Loc.T("AI 用量", "AI usage"), Category = NoticeCategory.Warning,
+                IconRef = "quota:" + claude.InstanceId.ToString("N") + ":91", Title = claude.Name, Body = body, ReceivedAt = _now, CreatedAt = _now
+            };
+            var item = new AttentionItem { Lane = "main", Kind = AttentionKind.Notice, Key = notice.Id, Payload = notice, Level = NoticeLevel.Plain, Duration = TimeSpan.FromSeconds(6),
+                Style = _settings.NoticeStyles.For(NoticeLevel.Plain) };
+            Program.SetField(window, "_item", item);
+            Program.Call(window, "Layout", []); Program.Call(window, "Dress", []); Program.Call(window, "BuildContent", []); Program.Call(window, "KeepAt", [typeof(double)], scale);
+            (Program.Field(window, "_scrollStop") as Action)?.Invoke();
+            var stage = (FrameworkElement)window.Content;
+            var size = new Size(window.Width, window.Height);
+            var at = (Rect)Program.Field(window, "_island")!;
+            shots.Add((form + " · 平时（没有提醒）", Compose(under, box, at, size, null), size));
+            var content = (System.Windows.Controls.Canvas)Program.Field(window, "_content")!;
+            var line = content.Children.OfType<System.Windows.Controls.Canvas>().SelectMany(view => view.Children.OfType<System.Windows.Controls.TextBlock>()).FirstOrDefault();
+            double room = line?.Parent is System.Windows.Controls.Canvas holder ? holder.Width : 0;
+            double travel = line is null ? 0 : Math.Max(0, line.DesiredSize.Width - room);
+            var frames = travel > 0 ? new[] { (0d, "开头"), (.5, "滚动中"), (1d, "结尾") } : new[] { (0d, "") };
+            foreach (var (share, moment) in frames)
+            {
+                if (line is not null && travel > 0) line.RenderTransform = new TranslateTransform(-travel * share, 0);
+                stage.Measure(size); stage.Arrange(new Rect(size)); stage.UpdateLayout();
+                var picture = new RenderTargetBitmap((int)Math.Ceiling(size.Width * scale), (int)Math.Ceiling(size.Height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                picture.Render(stage); picture.Freeze();
+                shots.Add((form + " · 配额提醒" + (moment.Length > 0 ? "（" + moment + "）" : ""), Compose(under, box, at, size, picture), size));
+            }
+            // Whether the ring is centred: its middle against its box's and against the island's, in DIPs.
+            if (content.Children.Count > 0 && content.Children[0] is System.Windows.Controls.Grid { Children.Count: > 0 } mark && mark.Children[0] is FrameworkElement ring)
+            {
+                Rect Bounds(FrameworkElement element) => element.TransformToAncestor(stage).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
+                Rect outer = Bounds(mark), inner = Bounds(ring);
+                double islandMiddle = at.Y + at.Height / 2;
+                Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                    $"{form}: box {outer.Width:0.##} at ({outer.X + outer.Width / 2:0.##}, {outer.Y + outer.Height / 2:0.##}); ring {inner.Width:0.##} at ({inner.X + inner.Width / 2:0.##}, {inner.Y + inner.Height / 2:0.##}); island middle y {islandMiddle:0.##}"));
+            }
+            Program.SetField(window, "_item", null);
+            window.Close();
+        }
+        await Shot("刘海", CompactStyle.Notch, null);
+        await Shot("胶囊", CompactStyle.Capsule, null);
+        await Shot("胶囊加宽到 520", CompactStyle.Capsule, 520);
+        double width = shots.Max(shot => shot.Size.Width) + 2 * pad, height = shots.Sum(shot => shot.Size.Height + labelHeight + pad) + pad;
+        var sheet = new DrawingVisual();
+        using (var context = sheet.RenderOpen())
+        {
+            context.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x4A, 0x55, 0x66)), null, new Rect(0, 0, width, height));
+            double y = pad;
+            foreach (var (label, picture, size) in shots)
+            {
+                context.DrawText(new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI"), 12, Brushes.White, 1), new Point(pad, y));
+                y += labelHeight;
+                context.DrawImage(picture, new Rect(pad, y, size.Width, size.Height));
+                y += size.Height + pad;
+            }
+        }
+        var bitmap = new RenderTargetBitmap((int)(width * scale), (int)(height * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(sheet); bitmap.Freeze();
+        Write(bitmap, Path.Combine(output, "quota-notice.png"));
+        Console.WriteLine("quota-notice");
+        _settings.Style = CompactStyle.Notch; _settings.NotchAutoWidth = true; _settings.CapsuleAutoWidth = true; Refresh();
     }
 
     private DeckSettings BuildSettings()
@@ -213,11 +590,14 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var settings = new DeckSettings
         {
             Language = language, Style = CompactStyle.Notch, UsagePage = true, MusicPage = true, Width = 760, Height = 240,
-            MusicWidth = 440, MusicHeight = 200, OpenDelay = 0, CloseDelay = 3_600_000, AnimationDuration = 360, Animations = true,
-            Maximized = WindowBehavior.Normal, Borderless = WindowBehavior.Normal, Exclusive = WindowBehavior.Normal,
+            MusicWidth = MusicReadmeWidth, MusicHeight = MusicReadmeHeight, OpenDelay = 0, CloseDelay = 3_600_000, AnimationDuration = 360, Animations = true,
+            // Nor does a window that lies where the island is on this computer turn it into the line.
+            Maximized = WindowBehavior.Normal, Borderless = WindowBehavior.Normal, Exclusive = WindowBehavior.Normal, Occupied = WindowBehavior.Normal,
             MusicTrackNotice = false, QuotaAlerts = true, UsageAutoSync = true, MusicText = CompactMusicText.None,
             // The file transfer's count joins the collapsed row only in the image that is about it (DevicesScene).
             NotchTransfer = false, CapsuleTransfer = false,
+            // The weather is never fetched here: neither the collapsed part nor the alerts read it in the background.
+            NotchWeather = false, CapsuleWeather = false, Weather = new() { Warnings = false, RainAlerts = false },
             // Off by default; the monitor page's image shows them.
             MonitorTemperatures = true,
             Apps =
@@ -309,42 +689,42 @@ internal sealed partial class Renderer(App app, string output, string language, 
 
     private const string ChineseLyrics = """
         [00:00.00]晚风邮局 - 纸灯乐队
-        [00:18.00]黄昏把街道慢慢折起
-        [00:26.00]路灯一盏一盏替我数着
-        [00:34.00]信封里装着整个夏天
-        [00:42.00]还有没说完的那句话
-        [00:52.00]把今天的晚风寄给你
-        [01:00.00]寄到你窗前的那棵树
-        [01:08.00]如果它轻轻敲你的窗
-        [01:16.00]那是我在说晚安
-        [01:24.00]海浪替我盖上邮戳
-        [01:32.00]星星在信纸上排成一行
-        [01:40.00]不必急着拆开回信
-        [01:48.00]等潮水退了再读
-        [01:58.00]把今天的晚风寄给你
-        [02:06.00]寄到很远很远的地方
-        [02:14.00]如果你刚好也在想念
-        [02:22.00]就把灯留给我
+        [00:18.00]黄昏把整条街道慢慢折进口袋
+        [00:26.00]路灯一盏一盏亮起，替我数着时间
+        [00:34.00]信封里装着整个夏天的海风
+        [00:42.00]还有那句一直没说完的话
+        [00:52.00]把今天的晚风装进信封寄给你
+        [01:00.00]寄到你窗前那棵安静的梧桐树
+        [01:08.00]如果它在夜里轻轻敲你的窗
+        [01:16.00]那是我隔着很远在说晚安
+        [01:24.00]海浪替我盖上蓝色的邮戳
+        [01:32.00]星星在信纸上安静地排成一行
+        [01:40.00]不必急着拆开，也不必急着回信
+        [01:48.00]等潮水退了，再慢慢地读
+        [01:58.00]把今天的晚风装进信封寄给你
+        [02:06.00]寄到很远很远、地图之外的地方
+        [02:14.00]如果你刚好也在想念这片海
+        [02:22.00]就把窗边的那盏灯留给我
         """;
 
     private const string EnglishLyrics = """
         [00:00.00]Evening Post - Paper Lanterns
-        [00:18.00]Dusk folds the street up slowly
-        [00:26.00]The lamps count the hours for me
-        [00:34.00]A whole summer in one envelope
-        [00:42.00]And the words I never said
-        [00:52.00]I'm mailing you tonight's breeze
-        [01:00.00]To the tree outside your window
-        [01:08.00]If it taps upon the glass
-        [01:16.00]That's me saying goodnight
-        [01:24.00]The waves press on the postmark
-        [01:32.00]Stars line up across the page
-        [01:40.00]No need to write back yet
-        [01:48.00]Read it when the tide goes out
-        [01:58.00]I'm mailing you tonight's breeze
-        [02:06.00]To somewhere far away
-        [02:14.00]If you're missing me as well
-        [02:22.00]Leave a light on for me
+        [00:18.00]Dusk folds the whole street up slowly
+        [00:26.00]The lamps come on and count the hours for me
+        [00:34.00]A whole summer of sea air in one envelope
+        [00:42.00]And the words I never got to say
+        [00:52.00]I'm mailing you tonight's breeze in a letter
+        [01:00.00]To the quiet tree outside your window
+        [01:08.00]If it taps upon the glass at night
+        [01:16.00]That's me saying goodnight from far away
+        [01:24.00]Waves stamp a blue postmark
+        [01:32.00]Stars line up quietly across the page
+        [01:40.00]No need to open it or write back yet
+        [01:48.00]Read it slowly when the tide goes out
+        [01:58.00]I'm mailing you tonight's breeze in a letter
+        [02:06.00]To somewhere far beyond the map
+        [02:14.00]If you're missing this sea as well
+        [02:22.00]Leave the window light on for me
         """;
 
     // Wireless devices that do not exist: a mouse, a keyboard getting low, earbuds with their case, a controller charging and a headset.
@@ -380,7 +760,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         phrase.Manual = true; phrase.Categories.Add(ShelfData.Favorites);
         data.Clips.AddRange(
         [
-            Clip(ClipKind.Text, Loc.T("周三上午十点评审 1.3.0 的更新说明", "Review the 1.3.0 release notes on Wednesday at 10"), 1, "notepad", work.Id),
+            Clip(ClipKind.Text, Loc.T("周三上午十点评审 1.4.0 的更新说明", "Review the 1.4.0 release notes on Wednesday at 10"), 1, "notepad", work.Id),
             Clip(ClipKind.Link, "https://github.com/MoFeng2223/BrimDeck/releases", 4, "chrome"),
             Clip(ClipKind.Code, "var total = entries.Sum(entry => entry.Tokens);\nvar average = total / 7;\nreturn average;", 6, "Code", code.Id),
             picture,
@@ -398,9 +778,9 @@ internal sealed partial class Renderer(App app, string output, string language, 
         const long KB = 1024, MB = 1024 * 1024;
         (string Name, long Size, Guid? Category)[] invented =
         [
-            (Loc.T("发布说明 1.3.0.docx", "Release notes 1.3.0.docx"), 86 * KB, send.Id),
+            (Loc.T("发布说明 1.4.0.docx", "Release notes 1.4.0.docx"), 86 * KB, send.Id),
             (Loc.T("界面截图.png", "Screenshot.png"), (long)(1.4 * MB), send.Id),
-            ("BrimDeck-1.3.0-Portable-x64.zip", 58 * MB, setup.Id),
+            ("BrimDeck-1.4.0-Portable-x64.zip", 58 * MB, setup.Id),
             (Loc.T("季度数据.xlsx", "Quarterly figures.xlsx"), 312 * KB, null),
             (Loc.T("演示录屏.mp4", "Demo recording.mp4"), 24 * MB, null),
             (Loc.T("会议纪要.txt", "Meeting notes.txt"), 4 * KB, null)
@@ -481,7 +861,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
 
     private async Task Stills()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         _deck.SetExpanded(true, true);
         await Settle(); SetSyncRing(.4);
         await Save("usage", scale);
@@ -521,67 +901,45 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Save("compact-line", scale);
 
         _settings.Style = CompactStyle.Notch; Refresh();
-        await QuotaAlert(scale);
         await ClockStyles();
     }
 
-    // The quota notice replaces the collapsed row and scrolls through it when the row is too short, so it is shown on a notch
-    // just wide enough for the whole notice plus a 12 DIP margin, with the same invented data. A notice that fits is the row of
-    // its parts itself; one that scrolls is a clipping Canvas around that row (MainWindow.LayoutCompactAlert).
-    private async Task QuotaAlert(double scale)
-    {
-        var claude = _settings.Apps[0];
-        var alert = (System.Windows.Controls.Panel)_deck.FindName("CompactAlert")!;
-        async Task Show(double width)
-        {
-            _settings.NotchWidth = width; Refresh();
-            Program.Call(_deck, "ShowAlert", [typeof(AppEntry), typeof(string), typeof(double), typeof(DateTimeOffset?)],
-                claude, Loc.T("5 小时", "5-hour"), 91.0, (DateTimeOffset?)_now.AddHours(2).AddMinutes(13).AddSeconds(30));
-            await Settle();
-        }
-        // The notch otherwise takes the width of its usual content, whatever width is set.
-        _settings.NotchAutoWidth = false;
-        double fit = 0;
-        for (double width = CollapsedLimits.NotchWidthDefault; width <= CollapsedLimits.NotchWidthDefault + 400 && fit == 0; width += 2)
-        {
-            await Show(width);
-            if (alert.Children.Count == 1 && alert.Children[0] is System.Windows.Controls.StackPanel) fit = width;
-        }
-        if (fit == 0) throw new InvalidOperationException("No notch width shows the whole quota notice.");
-        await Show(fit + 12);
-        await Save("compact-alert", scale);
-        Program.Call(_deck, "ClearAlert", []);
-        _settings.NotchWidth = CollapsedLimits.NotchWidthDefault; _settings.NotchAutoWidth = true; Refresh();
-        await Settle();
-    }
-
-    // Compact → usage page → music page → system monitor page → clipboard and file transfer → devices → compact, with the configured
-    // animations. The panel's own animations run slower while they are captured; frame times are recorded on the normal time scale.
+    // Compact → usage page → music page → system monitor page → clipboard and file transfer → devices → weather → notices → planner →
+    // compact, with the configured
+    // animations, which run on the clip's own time (AnimationTime) while the frames are captured.
     private async Task Hero()
     {
-        const double scale = 1.5;
-        const int slow = 6;
+        // At four times the panel's size, so the README, scaled down to the page's width, shows the text without jagged edges.
+        const double scale = 4;
         _frames.Clear(); _clock = 0;
-        _settings.AnimationDuration = 360 * slow;
+        // App.Exiting from the start: the open panel then ignores presses on this computer's screen (MainWindow.OutsidePress.cs),
+        // which closed it in the middle of the recording whenever someone clicked elsewhere; it also keeps the real samplers off.
+        Program.SetProperty(app, "Exiting", true);
+        // The collapsed row shows the weather (an invented reading; nothing is fetched).
+        await ReadmeData();
+        bool weather = _settings.NotchWeather;
+        _settings.NotchWeather = true;
+        Program.SetProperty(_deck, "ReadingShown", ReadmeReading());
         _deck.SetExpanded(false, true);
-        await Settle(); SetSyncRing(.3);
+        // The weather part joins the row with its own motion; the recording starts once it has settled.
+        Refresh(); await Settle(); await Task.Delay(1500); await Settle(); SetSyncRing(.3);
+        _time = new AnimationTime(Dispatcher.CurrentDispatcher);
 
-        await Record(1.2, 1, scale);
+        await Record(1.2, scale);
         _marks["expand"] = _clock;
         _deck.SetExpanded(true);
-        await Record(.5, slow, scale);
-        await Record(2.0, 1, scale, fps: 4);
+        await Record(.5, scale);
+        await Record(1.6, scale, fps: 4);
 
         _marks["musicButton"] = Point(_deck.FindName("MusicPageButton"));
         _marks["switch"] = _clock;
         SelectPage(DeckPage.Music);
-        await Record(.5, slow, scale);
+        await Record(.5, scale);
         _marks["musicPanel"] = Bounds();
-        await Record(2.2, 1, scale);
+        await Record(1.6, scale);
 
-        // As in Monitor(): App.Exiting keeps the real sampler from starting. The page gets the invented reading as soon as it
-        // is built and draws it without easing, as a page that opens on the latest reading does.
-        Program.SetProperty(app, "Exiting", true);
+        // As in Monitor(): App.Exiting (set above) keeps the real sampler from starting. The page gets the invented reading as soon
+        // as it is built and draws it without easing, as a page that opens on the latest reading does.
         _settings.MonitorWidth = MonitorSizes.Default.Width; _settings.MonitorHeight = MonitorSizes.Default.Height;
         _marks["monitorButton"] = Point(_deck.FindName("MonitorPageButton"));
         _marks["monitorSwitch"] = _clock;
@@ -594,9 +952,9 @@ internal sealed partial class Renderer(App app, string output, string language, 
             int tick = (int)Math.Floor(time - opened);
             if (tick > fed) { fed = tick; Program.Call(_deck, "MonitorUpdated", [typeof(MonitorSnapshot)], MonitorSample(tick)); }
         };
-        await Record(.5, slow, scale);
+        await Record(.5, scale);
         _marks["monitorPanel"] = Bounds();
-        await Record(2.4, 1, scale);
+        await Record(1.8, scale);
         _onFrame = null;
 
         // The clipboard and file transfer at its default size, then the devices at the usage page's size, where each device has
@@ -605,25 +963,45 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _marks["shelfButton"] = Point(_deck.FindName("ShelfPageButton"));
         _marks["shelfSwitch"] = _clock;
         SelectPage(DeckPage.Clipboard);
-        await Record(.5, slow, scale);
+        await Record(.5, scale);
         _marks["shelfPanel"] = Bounds();
-        await Record(2.4, 1, scale, fps: 4);
+        await Record(1.6, scale, fps: 4);
 
         _settings.DevicesWidth = 760; _settings.DevicesHeight = 240;
         _marks["devicesButton"] = Point(_deck.FindName("DevicesPageButton"));
         _marks["devicesSwitch"] = _clock;
         SelectPage(DeckPage.Devices);
-        await Record(.5, slow, scale);
+        await Record(.5, scale);
         _marks["devicesPanel"] = Bounds();
-        await Record(2.0, 1, scale, fps: 4);
+        await Record(1.6, scale, fps: 4);
+
+        // The weather, the notices with a mail in front, and the planner, with the data of the README's pages (ReadmeData), as high
+        // as their pictures (ReadmePages); all fit compose.py's 340.
+        _settings.WeatherHeight = 310; _settings.NoticesHeight = 330; _settings.AgendaHeight = 300;
+        foreach (var (page, name, button) in new[] { (DeckPage.Weather, "weather", "WeatherPageButton"), (DeckPage.Notices, "notices", "NoticesPageButton"), (DeckPage.Agenda, "agenda", "AgendaPageButton") })
+        {
+            _marks[name + "Button"] = Point(_deck.FindName(button));
+            _marks[name + "Switch"] = _clock;
+            SelectPage(page);
+            if (page == DeckPage.Weather) PresentWeather();
+            if (page == DeckPage.Notices) FocusNewest();
+            await Record(.5, scale);
+            _marks[name + "Panel"] = Bounds();
+            await Record(1.6, scale, fps: 4);
+            if (page == DeckPage.Agenda && Environment.GetEnvironmentVariable("HERO_DEBUG") == "1") await Save("dbg-hold", scale);
+        }
+        _settings.WeatherHeight = 350; _settings.NoticesHeight = 330; _settings.AgendaHeight = 330;
 
         _marks["collapse"] = _clock;
         _deck.SetExpanded(false);
-        await Record(.6, slow, scale);
-        await Record(1.0, 1, scale);
+        await Record(.6, scale);
+        await Record(1.0, scale);
         _marks["end"] = _clock;
+        _time.Dispose(); _time = null;
         SelectPage(DeckPage.Usage);
         Program.SetProperty(app, "Exiting", false);
+        _settings.NotchWeather = weather;
+        Program.SetProperty(_deck, "ReadingShown", null);
 
         var folder = Path.Combine(output, "hero");
         if (Directory.Exists(folder)) Directory.Delete(folder, true);
@@ -639,7 +1017,6 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _marks["stage"] = new { width = _stage.ActualWidth, height = _stage.ActualHeight };
         _marks["usagePanel"] = new { width = _settings.Width, height = _settings.Height };
         File.WriteAllText(Path.Combine(folder, "frames.json"), JsonSerializer.Serialize(new { frames = list, marks = _marks }, new JsonSerializerOptions { WriteIndented = true }));
-        _settings.AnimationDuration = 360;
     }
 
     // Collapsed notches showing the clock at a fixed invented date and time (2026-09-27 15:25): three styles in different
@@ -647,7 +1024,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
     // compact-clock.png.
     private async Task ClockStyles()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         var face = Type.GetType("BrimDeck.ClockFace, BrimDeck")!;
         var time = new DateTime(2026, 9, 27, 15, 25, 0);
         (ClockStyle Style, ClockColor Color, bool Alone)[] samples =
@@ -678,6 +1055,101 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Settle();
     }
 
+    // The clock's options on the collapsed page with the date on, in both settings themes: the date's choices and the style cards
+    // that show it.
+    private async Task ClockSettingsScene()
+    {
+        _settings.ClockSeconds = true; _settings.ClockDate = true; _settings.ClockColor = ClockColor.White; _settings.Clock24Hour = true; _settings.NotchClock = true;
+        foreach (var (position, weekday) in new[] { (ClockDatePosition.Below, ClockWeekday.After), (ClockDatePosition.Right, ClockWeekday.Hidden), (ClockDatePosition.Above, ClockWeekday.Before) })
+        {
+            _settings.ClockDatePosition = position; _settings.ClockWeekday = weekday;
+            foreach (var format in new[] { ClockDateFormat.MonthDaySlash, ClockDateFormat.YearWords })
+            {
+                _settings.ClockDateFormat = format;
+                foreach (var theme in new[] { SettingsTheme.Light, SettingsTheme.Dark })
+                    await SettingsPage($"clock-settings-{position}-{format}-{theme}".ToLowerInvariant(), 1, 2400, prepare: window => ((HashSet<CompactPart>)Program.Field(window, "_openParts")!).Add(CompactPart.Clock), theme: theme);
+            }
+        }
+        _settings.ClockDate = false; _settings.NotchClock = false; _settings.ClockSeconds = false; _settings.ClockStyle = default;
+    }
+
+    // The collapsed clock at 2026-11-22 14:32:08 (a Sunday) with the date: every style in each place, the formats and weekday
+    // places in three styles, the 12-hour clock, a gradient and a larger collapsed row. Each is drawn on its own on the notch's
+    // black, at 3× (clock-date-<case>.png) and at the size it has on a 150 % screen (clock-date-<case>-real.png); clock-dates.json
+    // lists the cases. The clock's settings with the date on follow.
+    private async Task ClockDatesScene()
+    {
+        var time = new DateTime(2026, 11, 22, 14, 32, 8);
+        var faceType = Type.GetType("BrimDeck.ClockFace, BrimDeck")!;
+        var dateType = Type.GetType("BrimDeck.ClockDate, BrimDeck")!;
+        var list = new List<object>();
+        _settings.ClockSeconds = true; _settings.ClockDate = true; _settings.ClockColor = ClockColor.White; _settings.Clock24Hour = true;
+        void Render(FrameworkElement element, double scale, string path)
+        {
+            element.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity)); element.Arrange(new Rect(element.DesiredSize)); element.UpdateLayout();
+            var bitmap = new RenderTargetBitmap((int)Math.Ceiling(element.ActualWidth * scale), (int)Math.Ceiling(element.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+            bitmap.Render(element); bitmap.Freeze();
+            Write(bitmap, path);
+        }
+        async Task Shot(string name, double rowScale = 1)
+        {
+            object? date = _settings.ClockDate ? Activator.CreateInstance(dateType, _settings.ClockDatePosition, _settings.ClockDateFormat, _settings.ClockWeekday) : null;
+            var colors = (Color[])faceType.GetMethod("Palette")!.Invoke(null, [_settings, null, null])!;
+            var face = (FrameworkElement)Activator.CreateInstance(faceType, BindingFlags.Instance | BindingFlags.Public, null,
+                [_settings.ClockStyle, _settings.Clock24Hour, _settings.ClockSeconds, colors, time, rowScale, null, date], null)!;
+            var card = new System.Windows.Controls.Border { Background = Brushes.Black, CornerRadius = new CornerRadius(8 * rowScale), Padding = new Thickness(12 * rowScale, 5 * rowScale, 12 * rowScale, 5 * rowScale), Child = face };
+            await Settle();
+            Render(card, 3, Path.Combine(output, $"clock-date-{name}.png"));
+            Render(card, 1.5, Path.Combine(output, $"clock-date-{name}-real.png"));
+            list.Add(new { name, style = _settings.ClockStyle.ToString(), position = _settings.ClockDatePosition.ToString(), format = _settings.ClockDateFormat.ToString(),
+                weekday = _settings.ClockWeekday.ToString(), h24 = _settings.Clock24Hour, date = _settings.ClockDate });
+        }
+        foreach (var style in Enum.GetValues<ClockStyle>())
+        {
+            _settings.ClockStyle = style;
+            _settings.ClockDate = false; await Shot($"{style}-off".ToLowerInvariant()); _settings.ClockDate = true;
+            foreach (var position in Enum.GetValues<ClockDatePosition>())
+            {
+                _settings.ClockDatePosition = position;
+                await Shot($"{style}-{position}".ToLowerInvariant());
+            }
+        }
+        foreach (var style in new[] { ClockStyle.Minimal, ClockStyle.Pixel, ClockStyle.Serif })
+            foreach (var format in Enum.GetValues<ClockDateFormat>())
+                foreach (var position in new[] { ClockDatePosition.Right, ClockDatePosition.Below })
+                {
+                    _settings.ClockStyle = style; _settings.ClockDateFormat = format; _settings.ClockDatePosition = position;
+                    _settings.ClockWeekday = format == ClockDateFormat.YearWords ? ClockWeekday.Before : format == ClockDateFormat.YearDash ? ClockWeekday.Hidden : ClockWeekday.After;
+                    await Shot($"format-{style}-{format}-{position}".ToLowerInvariant());
+                }
+        _settings.ClockDateFormat = ClockDateFormat.MonthDaySlash; _settings.ClockWeekday = ClockWeekday.After;
+        _settings.Clock24Hour = false; _settings.ClockSeconds = false;
+        foreach (var style in new[] { ClockStyle.Minimal, ClockStyle.Neon, ClockStyle.Segment, ClockStyle.Digits })
+            foreach (var position in new[] { ClockDatePosition.Left, ClockDatePosition.Above })
+            {
+                _settings.ClockStyle = style; _settings.ClockDatePosition = position;
+                await Shot($"h12-{style}-{position}".ToLowerInvariant());
+            }
+        _settings.Clock24Hour = true; _settings.ClockSeconds = true; _settings.ClockColor = ClockColor.Gradient;
+        foreach (var style in new[] { ClockStyle.Dots, ClockStyle.Pixel, ClockStyle.Segment, ClockStyle.Rounded })
+        {
+            _settings.ClockStyle = style; _settings.ClockDatePosition = ClockDatePosition.Right;
+            await Shot($"gradient-{style}".ToLowerInvariant());
+        }
+        _settings.ClockColor = ClockColor.White;
+        foreach (var style in new[] { ClockStyle.Minimal, ClockStyle.Pixel, ClockStyle.Dots })
+            foreach (var position in new[] { ClockDatePosition.Right, ClockDatePosition.Below })
+            {
+                _settings.ClockStyle = style; _settings.ClockDatePosition = position;
+                await Shot($"large-{style}-{position}".ToLowerInvariant(), 1.5);
+            }
+        File.WriteAllText(Path.Combine(output, "clock-dates.json"), JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true }));
+        Console.WriteLine("clock-dates");
+        _settings.ClockStyle = ClockStyle.Minimal; _settings.ClockDatePosition = ClockDatePosition.Below; _settings.NotchClock = true;
+        await SettingsPage("clock-date-settings", 1, 2400, prepare: window => ((HashSet<CompactPart>)Program.Field(window, "_openParts")!).Add(CompactPart.Clock));
+        _settings.ClockDate = false; _settings.NotchClock = false; _settings.ClockSeconds = false; _settings.ClockStyle = default;
+    }
+
     // The usage page in built-in panel themes that look clearly different, and in an invented custom theme. compose.py
     // arranges them in a labelled grid as themes.png. The theme folder is never read: PanelTheme is marked as loaded and its
     // custom themes are the one below, written to a folder of this run.
@@ -693,7 +1165,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
 
     private async Task Themes()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         var folder = Path.Combine(Path.GetTempPath(), "BrimDeck.ReadmeThemes." + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "warm-paper.json"), CustomTheme);
@@ -703,7 +1175,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var dawn = TimeSpan.FromHours((DateTime.Now.Hour + 23) % 24);
         _settings.ThemeDaylight = PanelThemes.FormatDaylight(dawn, TimeSpan.FromHours((dawn.Hours + 12) % 24));
         var theme = Type.GetType("BrimDeck.PanelTheme, BrimDeck")!;
-        theme.GetField("_loaded", Program.Any)!.SetValue(null, true);
+        theme.GetProperty("Loaded", Program.Any)!.SetValue(null, true);
         theme.GetProperty("UserThemes", Program.Any)!.SetValue(null, PanelThemes.LoadFolder(folder));
         var use = theme.GetMethod("Use", Program.Any)!;
         _settings.Width = 620; _settings.Height = 200;
@@ -735,7 +1207,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
     // starting the real sampler; the reading is handed to the panel as the sampler would.
     private async Task Monitor()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         Program.SetProperty(app, "Exiting", true);
         // The page eases new readings in; without animations the first reading is drawn as it is.
         _settings.Animations = false;
@@ -754,7 +1226,74 @@ internal sealed partial class Renderer(App app, string output, string language, 
         _deck.SetExpanded(false, true); Refresh();
         await Settle(); Feed();
         await Save("compact-monitor", scale);
+        // For checking: the temperatures with their unit ("62°C"), the CPU's below its share, the GPU's beside it; the drive's box and
+        // its share beside them.
+        var readings = _settings.CompactReadings;
+        _settings.CompactReadings = [new CompactReading { Item = CompactMonitorItems.Cpu, Figures = [CompactFigures.Usage, CompactFigures.Temperature] },
+            new CompactReading { Item = CompactMonitorItems.Gpu, Figures = [CompactFigures.Usage, CompactFigures.Temperature], FiguresInLine = true },
+            new CompactReading { Item = CompactMonitorItems.Storage, Figures = [CompactFigures.Usage] }];
+        Refresh(); await Settle(); Feed(); await Settle(); await Task.Delay(400); Feed(); await Settle();
+        await Save("compact-monitor-heat", scale);
+        _settings.CompactReadings = readings;
         _settings.NotchMonitor = false; _settings.NotchMusic = true; Refresh();
+        Program.SetProperty(app, "Exiting", false);
+        _settings.Animations = true;
+        await Settle();
+    }
+
+    // For checking the process list's GPU (only when asked for, "process-gpu"): rows sorted by GPU, detailed and compact, on a
+    // wide and a narrow page; the CPU sort, which has no GPU column; the figures before they are read ("—"); a machine that cannot
+    // read them (two pills, the GPU sort shown as CPU); an app's card with the GPU, before it is read, and without it.
+    private async Task ProcessGpuScene()
+    {
+        const double scale = 2;
+        Program.SetProperty(app, "Exiting", true);
+        _settings.Animations = false;
+        var sample = MonitorSample();
+        var plain = sample.Processes.OrDefault!;
+        // By pid, as MonitorSample names the apps: Chrome, the desktop window manager, Cursor, Code, Edge, NetEase, Explorer, PowerShell.
+        var gpu = new Dictionary<int, double> { [6388] = 23.4, [1876] = 12, [9012] = 8.1, [4120] = 4.6, [2210] = 1.2, [5320] = 0.8, [7740] = 0.3, [3304] = 0 };
+        ProcessSample With(ProcessSample entry, bool read) => entry with
+        {
+            GpuPercent = read ? gpu.GetValueOrDefault(entry.Pid) : null,
+            Members = [.. entry.Members.Select((member, i) => member with { GpuPercent = read ? Math.Round(gpu.GetValueOrDefault(entry.Pid) / (i + 1.6), 1) : null })]
+        };
+        ProcessList Of(bool read, bool readable) => new(
+            [.. plain.Top.Select(entry => With(entry, read))], [.. plain.ByMemory.Select(entry => With(entry, read))],
+            [.. plain.Top.Select(entry => With(entry, read)).OrderByDescending(entry => entry.GpuPercent ?? 0).ThenByDescending(entry => entry.CpuPercent)]) { GpuReadable = readable };
+        var monitorKey = _deck.GetType().GetField("_monitorKey", Program.Any)!;
+        async Task Shot(string name, ProcessSort sort, ProcessList list, double width, double height, bool card = false)
+        {
+            _settings.MonitorSort = sort;
+            _settings.MonitorWidth = width; _settings.MonitorHeight = height;
+            // Built again for each picture, so the sort and the rows are the page's own from the start.
+            monitorKey.SetValue(_deck, "");
+            SelectPage(DeckPage.Usage); SelectPage(DeckPage.Monitor);
+            _deck.SetExpanded(true, true);
+            var snapshot = sample with { Processes = list };
+            await Settle(); Program.Call(_deck, "MonitorUpdated", [typeof(MonitorSnapshot)], snapshot); await Settle();
+            if (card)
+            {
+                var page = Program.Field(_deck, "_monitorView")!;
+                var first = list.Ranked(list.Shown(sort))[0];
+                Program.Call(page, "Open", [typeof(ProcessSample), typeof(Rect)], first, new Rect(0, 40, 300, 24));
+                await Settle();
+            }
+            await Save("process-gpu-" + name, scale);
+        }
+        // The side list from its narrowest (a page of 520 gives it 220) to wide: every column where the name keeps room, else the
+        // sorted figure alone.
+        foreach (double width in new[] { 520.0, 560, 600, 640, 760 })
+            await Shot($"gpu-{width:0}", ProcessSort.Gpu, Of(true, true), width, 260);
+        await Shot("cpu-760", ProcessSort.Cpu, Of(true, true), 760, 260);
+        await Shot("cpu-520", ProcessSort.Cpu, Of(true, true), 520, 260);
+        await Shot("waiting", ProcessSort.Gpu, Of(false, true), 760, 260);
+        await Shot("unreadable", ProcessSort.Gpu, Of(false, false), 760, 260);
+        await Shot("card", ProcessSort.Gpu, Of(true, true), 760, 300, card: true);
+        await Shot("card-waiting", ProcessSort.Cpu, Of(false, true), 760, 300, card: true);
+        await Shot("card-unreadable", ProcessSort.Cpu, Of(false, false), 760, 300, card: true);
+        _settings.MonitorSort = ProcessSort.Cpu;
+        SelectPage(DeckPage.Usage);
         Program.SetProperty(app, "Exiting", false);
         _settings.Animations = true;
         await Settle();
@@ -868,7 +1407,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
     // from reaching the devices object.
     private async Task DevicesScene()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         Program.SetProperty(app, "Exiting", true);
         // The page switch slides its highlight to the new page; without animations it is drawn there at once.
         _settings.Animations = false;
@@ -952,10 +1491,49 @@ internal sealed partial class Renderer(App app, string output, string language, 
         await Settle();
     }
 
+    // Readings three hours ago and a minute ago for every device but the last, which is left with none and so shows that readings
+    // are collected; the first loses only 1 % in that time, so its estimate runs to days.
+    private async Task DevicesEstimates()
+    {
+        const double scale = 2;
+        Program.SetProperty(app, "Exiting", true);
+        _settings.Animations = false;
+        _settings.DeviceBatteryEstimates = true;
+        var pace = (DeviceBatteryPace)Program.GetProperty(app, "DevicePace")!;
+        var all = _roster.All;
+        var now = DateTimeOffset.UtcNow;
+        var before = all.Take(all.Count - 1).Select((device, i) => device.Percent is not { } percent ? device
+            : device with { Percent = device.Charging ? Math.Max(0, percent - 30) : Math.Min(100, percent + (i == 0 ? 1 : 10)) }).ToList();
+        pace.Observe(before, now.AddHours(-3));
+        pace.Observe(all, now.AddMinutes(-1));
+        _settings.DevicesWidth = 760; _settings.DevicesHeight = 240;
+        SelectPage(DeckPage.Devices);
+        _deck.SetExpanded(true, true);
+        ShowDevices(all);
+        await Settle();
+        await Save("devices-estimates-tiles", scale);
+        foreach (var (width, height) in new[] { (440, 150), (380, 140) })
+        {
+            _settings.DevicesWidth = width; _settings.DevicesHeight = height;
+            SelectPage(DeckPage.Usage); SelectPage(DeckPage.Devices);
+            ShowDevices(all);
+            await Settle();
+            await Save($"devices-estimates-{width}x{height}", scale);
+        }
+        SelectPage(DeckPage.Usage);
+        _deck.SetExpanded(false, true);
+        await SettingsPage("devices-estimates-settings", 12, 1000, tips: true);
+        pace.Clear();
+        _settings.DeviceBatteryEstimates = false;
+        Program.SetProperty(app, "Exiting", false);
+        _settings.Animations = true;
+        await Settle();
+    }
+
     // The clipboard and file transfer page, at the usage page's size.
     private async Task ShelfScene()
     {
-        const double scale = 2;
+        const double scale = ReadmeScale;
         _settings.ClipboardWidth = 760; _settings.ClipboardHeight = 240;
         // As in DevicesScene: the page switch's highlight is drawn on the new page at once.
         _settings.Animations = false;
@@ -1037,7 +1615,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             App(3304, "Windows PowerShell", "powershell.exe", [9, 8, 9, 8, 9], 160, 2, Path.Combine(system, @"WindowsPowerShell\v1.0\powershell.exe")),
             App(2210, "Microsoft Edge", "msedge.exe", [6, 7, 6, 7, 6], 720, 5)
         ];
-        var processes = new ProcessList(ProcessSample.Folded(apps, ProcessSort.Cpu), ProcessSample.Folded(apps, ProcessSort.Memory));
+        var processes = new ProcessList(ProcessSample.Folded(apps, ProcessSort.Cpu), ProcessSample.Folded(apps, ProcessSort.Memory), ProcessSample.Folded(apps, ProcessSort.Gpu));
         double[] History(Func<int, double> reading) => [.. Enumerable.Range(tick - 59, 60).Select(reading)];
         // Two solid-state drives, the first split into two letters; a laptop on mains, charging; and the power the processor and
         // the graphics card report, which the page calls an estimate.
@@ -1106,7 +1684,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
             }
         }
         Program.Call(_deck, "ApplyMediaUpdate", [typeof(MediaTrack), typeof(IReadOnlyList<MediaTrack>), typeof(BitmapSource), typeof(bool)], _track, new List<MediaTrack> { _track, _other }, _cover, false);
-        _settings.MusicWidth = 440; _settings.MusicHeight = 200; Refresh();
+        _settings.MusicWidth = MusicReadmeWidth; _settings.MusicHeight = MusicReadmeHeight; Refresh();
         SelectPage(DeckPage.Usage);
     }
 
@@ -1186,7 +1764,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
         Program.Call(_deck, "ApplyMediaUpdate", update, _track, new List<MediaTrack> { _track, _other }, _cover, false);
         _settings.MusicPageCover = true; _settings.LyricsEnabled = true; _settings.MusicLyricsAlign = MusicLyricsAlign.Left; _settings.MusicEqualizerBars = CompactMusicLayout.DefaultBars;
-        _settings.Animations = true; _settings.MusicWidth = 440; _settings.MusicHeight = 200; Refresh();
+        _settings.Animations = true; _settings.MusicWidth = MusicReadmeWidth; _settings.MusicHeight = MusicReadmeHeight; Refresh();
         SelectPage(DeckPage.Usage);
     }
 
@@ -1645,7 +2223,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         {
             var body = new System.Windows.Controls.StackPanel();
             foreach (var part in parts) body.Children.Add(part);
-            var frame = (FrameworkElement)Program.Call(window, "SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action)], title, body, (Action)(() => { }))!;
+            var frame = (FrameworkElement)Program.Call(window, "SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action), typeof(FrameworkElement)], title, body, (Action)(() => { }), null)!;
             const double scale = 1.5, width = 420;
             var host = new System.Windows.Controls.Border { Child = frame, Resources = window.Resources, Width = width };
             System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
@@ -1735,7 +2313,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         {
             var body = new System.Windows.Controls.StackPanel();
             body.Children.Add(content);
-            var frame = (FrameworkElement)Call("SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action)], title, body, (Action)(() => { }));
+            var frame = (FrameworkElement)Call("SyncDialogFrame", [typeof(string), typeof(System.Windows.Controls.StackPanel), typeof(Action), typeof(FrameworkElement)], title, body, (Action)(() => { }), null);
             const double scale = 1.5;
             var host = new System.Windows.Controls.Border { Child = frame, Resources = window.Resources, Width = width };
             System.Windows.Documents.TextElement.SetFontFamily(host, window.FontFamily);
@@ -1751,13 +2329,13 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
         string exportTitle = _english ? "Export settings" : "导出配置", importTitle = _english ? "Import settings" : "导入配置";
 
-        object Export(int themes, int prices, int keys, bool scripts) => Call("BackupExportView", [typeof(int), typeof(int), typeof(int), typeof(bool)], themes, prices, keys, scripts);
-        await Dialog("backup-export", exportTitle, Part<FrameworkElement>(Export(3, 5, 4, true), "Root"), 420);
-        var keyed = Export(3, 5, 4, true);
+        object Export(int themes, int sounds, int prices, int keys, bool scripts) => Call("BackupExportView", [typeof(int), typeof(int), typeof(int), typeof(int), typeof(bool)], themes, sounds, prices, keys, scripts);
+        await Dialog("backup-export", exportTitle, Part<FrameworkElement>(Export(3, 4, 5, 4, true), "Root"), 420);
+        var keyed = Export(3, 4, 5, 4, true);
         Part<System.Windows.Controls.CheckBox>(keyed, "Keys").IsChecked = true;
         await Dialog("backup-export-keys", exportTitle, Part<FrameworkElement>(keyed, "Root"), 420);
-        await Dialog("backup-export-settings-only", exportTitle, Part<FrameworkElement>(Export(0, 0, 0, false), "Root"), 420);
-        var failed = Export(0, 1, 1, false);
+        await Dialog("backup-export-settings-only", exportTitle, Part<FrameworkElement>(Export(0, 0, 0, 0, false), "Root"), 420);
+        var failed = Export(0, 0, 1, 1, false);
         Say(Part<object>(failed, "Status"), _english ? "The file could not be written there. Try another folder." : "无法写入这个位置，请换一个文件夹再试。", true);
         await Dialog("backup-export-error", exportTitle, Part<FrameworkElement>(failed, "Root"), 420);
         var exported = (FrameworkElement)Call("BackupExportedView", [typeof(string), typeof(Action)],
@@ -1780,21 +2358,29 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var themes = new Dictionary<string, byte[]> { ["dusk.json"] = theme, ["sea.json"] = theme, ["night/theme.json"] = theme };
         var prices = Enumerable.Range(1, 5).Select(i => new ModelPrice($"acme/model-{i}", new TokenPrices(0, 0, null, null, null), [])).ToList();
         var keys = imported.Apps.Skip(3).Take(4).ToDictionary(a => a.InstanceId, _ => "sk");
+        imported.MailAccounts = [new() { Provider = "qq", Address = "zhang.wei@qq.com" }, new() { Provider = "outlook", Address = "wei.zhang@outlook.com" },
+            new() { Provider = "", Address = "hr-notice@research-institute.example.edu.cn", Host = "imap.example.edu.cn" }];
+        var sounds = new Dictionary<string, byte[]> { ["flash/bell.mp3"] = [1], ["flash/ding.wav"] = [1], ["stay/alarm.wav"] = [1], ["stay/ring.mp3"] = [1] };
         var manifest = new BackupManifest { Version = "1.3.2", Exported = new DateTimeOffset(2026, 11, 17, 21, 30, 0, TimeSpan.FromHours(8)), Computer = "DESKTOP-STUDY-7QK2M4" };
-        var full = new BackupPackage(manifest, imported, themes, prices, keys, null);
+        var full = new BackupPackage(manifest, imported, themes, prices, keys, null) { Sounds = sounds };
         var here = new List<BackupDisplay> { new(@"\\?\DISPLAY#DEL40B6#NEW-1", _english ? "DELL U2720Q (2560×1440) · primary" : "DELL U2720Q (2560×1440) · 主显示器"),
             new(@"\\?\DISPLAY#GSM5B09#NEW-2", "LG ULTRAFINE (2560×1440)"), new(@"\\?\DISPLAY#SAM0F9A#NEW-3", Short("Samsung Odyssey OLED G9 G95SC 49-inch") + " (5120×1440)") };
         var missing = ConfigBackup.DisplaysToMatch(imported, here.Select(d => d.Id));
         var guesses = ConfigBackup.GuessDisplays(missing, [new(@"\\?\DISPLAY#DEL40B6#NEW-1", "DELL U2720Q"), new(@"\\?\DISPLAY#GSM5B09#NEW-2", "LG ULTRAFINE")], []);
-        object Import(string file, BackupPackage package, IReadOnlyList<BackupDisplay> lacking, IReadOnlyList<string?> starts) => Call("BackupImportView",
-            [typeof(string), typeof(BackupPackage), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<string?>)], file, package, lacking, here, starts);
+        string[] wechat = [_english ? "WeChat" : "微信"], both = [.. wechat, _english ? "DingTalk" : "钉钉"];
+        object Import(string file, BackupPackage package, IReadOnlyList<BackupDisplay> lacking, IReadOnlyList<string?> starts, bool agents = false, IReadOnlyList<string>? reading = null) => Call("BackupImportView",
+            [typeof(string), typeof(BackupPackage), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<BackupDisplay>), typeof(IReadOnlyList<string?>), typeof(bool), typeof(IReadOnlyList<string>)],
+            file, package, lacking, here, starts, agents, reading);
         string fileName = ConfigBackup.FileName(new DateTime(2026, 11, 17), true);
-        await Dialog("backup-import-displays", importTitle, Part<FrameworkElement>(Import(fileName, full, missing, guesses), "Root"), 460);
+        await Dialog("backup-import-displays", importTitle, Part<FrameworkElement>(Import(fileName, full, missing, guesses, true, wechat), "Root"), 460);
         var one = new List<BackupDisplay> { missing[1] };
-        await Dialog("backup-import-one-display", importTitle, Part<FrameworkElement>(Import(fileName, full with { Themes = new Dictionary<string, byte[]>(), Prices = [] }, one, [null]), "Root"), 460);
+        await Dialog("backup-import-one-display", importTitle, Part<FrameworkElement>(Import(fileName, full with { Themes = new Dictionary<string, byte[]>(), Prices = [], Sounds = new Dictionary<string, byte[]>() }, one, [null], reading: both), "Root"), 460);
         var plain = new BackupPackage(manifest, imported, new Dictionary<string, byte[]>(), [], new Dictionary<Guid, string>(), null);
-        await Dialog("backup-import-plain", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], []), "Root"), 460);
-        var before = full with { Manifest = new BackupManifest { Version = "1.3.2", Exported = manifest.Exported, Computer = "DESKTOP-STUDY-7QK2M4", BeforeImport = true } };
+        await Dialog("backup-import-plain", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], [], true, both), "Root"), 460);
+        await Dialog("backup-import-plain-agents", importTitle, Part<FrameworkElement>(Import(ConfigBackup.FileName(new DateTime(2026, 11, 17), false), plain, [], [], true), "Root"), 460);
+        // The backup made before an import carries the mailboxes' codes.
+        var before = full with { Manifest = new BackupManifest { Version = "1.3.2", Exported = manifest.Exported, Computer = "DESKTOP-STUDY-7QK2M4", BeforeImport = true },
+            Keys = keys.Concat(imported.MailAccounts.Take(2).Select(m => KeyValuePair.Create(m.Id, "code"))).ToDictionary() };
         await Dialog("backup-import-before-import", importTitle, Part<FrameworkElement>(Import(ConfigBackup.BackupName(new DateTime(2026, 11, 17, 21, 30, 0)), before, [], []), "Root"), 460);
         var stuck = Import(fileName, plain, [], []);
         Say(Part<object>(stuck, "Status"), _english ? "The current settings could not be backed up in the data folder, so nothing was imported. Check the data folder's permissions."
@@ -1815,12 +2401,17 @@ internal sealed partial class Renderer(App app, string output, string language, 
         var notes = ConfigBackup.Notes(["Samsung Odyssey OLED G9 G95SC 49-inch Super Ultra-Wide"],
             ["Logitech G Pro X Superlight 2", "AirPods Pro", _english ? "Xbox Wireless Controller" : "Xbox 无线控制器"],
             ["WorkBuddy", _english ? "Xiaomi MiMo Desktop subscription" : "Xiaomi MiMo 桌面订阅"],
-            ["DeepSeek", "OpenRouter", _english ? "Office gateway" : "公司网关"], [_english ? "WeType" : "微信输入法", _english ? "Local network" : "局域网"]);
+            ["DeepSeek", "OpenRouter", _english ? "Office gateway" : "公司网关"],
+            ["zhang.wei.personal.mailbox@qq.com", "wei.zhang@outlook.com", "hr-notice@research-institute.example.edu.cn"],
+            [_english ? "WeType" : "微信输入法", _english ? "Local network" : "局域网"],
+            ["Claude Code", "Codex", "Cursor", "Gemini CLI", "Qoder", "WorkBuddy", "OpenCode"], both,
+            [_english ? "Chime.mp3" : "清脆铃声.mp3", _english ? "Five minutes before the meeting (2).wav" : "会议开始前五分钟提醒 (2).wav"]);
         notes.Insert(0, ConfigBackup.ThemesNotWritten);
         Task Done(string name, IReadOnlyList<ImportNote> list) => Dialog(name, _english ? "Import complete" : "导入完成",
             (FrameworkElement)Call("BackupDoneView", [typeof(string), typeof(IReadOnlyList<ImportNote>), typeof(Action)], backupPath, list, null), 460);
         await Done("backup-done-notes", notes);
-        await Done("backup-done-some", ConfigBackup.Notes([], [], [], ["DeepSeek"], []));
+        await Done("backup-done-some", ConfigBackup.Notes([], [], [], ["DeepSeek"], [], [], [], [], []));
+        await Done("backup-done-new", ConfigBackup.Notes([], [], [], [], ["zhang.wei@qq.com"], [], ["Claude Code", "Codex"], wechat, []));
         await Done("backup-done-clean", []);
         try { window.Close(); } catch (ArgumentOutOfRangeException) { }
     }
@@ -1834,16 +2425,17 @@ internal sealed partial class Renderer(App app, string output, string language, 
         }
     }
 
-    private async Task SettingsPage(string name, int page, double height = 640, bool tips = false)
+    private async Task SettingsPage(string name, int page, double height = 640, bool tips = false, Action<SettingsWindow>? prepare = null, double width = 960, SettingsTheme theme = SettingsTheme.Dark, double scale = 1.5, bool setDpi = false)
     {
-        const double scale = 1.5, width = 960;
-        _settings.Theme = SettingsTheme.Dark;
+        _settings.Theme = theme;
         var window = new SettingsWindow(app);
+        prepare?.Invoke(window);
         window.ShowPage(page);
         var root = window.RootVisual;
         var resources = window.Resources;
         window.Content = null;
         root.Resources = resources;
+        if (setDpi) VisualTreeHelper.SetRootDpi(root, new DpiScale(scale, scale));
         TextOptions.SetTextFormattingMode(root, TextFormattingMode.Ideal);
         root.Measure(new Size(width, height)); root.Arrange(new Rect(0, 0, width, height));
         await Settle();
@@ -1900,24 +2492,26 @@ internal sealed partial class Renderer(App app, string output, string language, 
         return new { x = point.X, y = point.Y, width = island.ActualWidth, height = island.ActualHeight };
     }
 
-    // Captures for the given length of normal time; slow is how much slower the panel's animations run meanwhile.
-    private async Task Record(double seconds, int slow, double scale, double fps = 30)
+    // Captures the given length of the clip, one frame each 1/fps of it. While the hero records, the panel's animations run on
+    // the clip's time (AnimationTime), so each frame shows the moment it stands for however long a frame takes to capture.
+    private async Task Record(double seconds, double scale, double fps = 30)
     {
-        var watch = Stopwatch.StartNew();
-        double start = _clock, last = double.NegativeInfinity;
-        while (true)
+        double start = _clock;
+        int count = (int)Math.Round(seconds * fps);
+        for (int i = 0; i < count; i++)
         {
-            double time = watch.Elapsed.TotalSeconds / slow;
-            if (time > seconds) break;
-            if (time - last >= 1 / fps / 3)
-            {
-                Equalizer(start + time);
-                _onFrame?.Invoke(start + time);
-                _frames.Add(new Frame(Capture(scale), start + time)); last = time;
-            }
-            await Task.Delay(8);
+            double time = start + i / fps;
+            await _time!.At(time);
+            Equalizer(time);
+            _onFrame?.Invoke(time);
+            // The panel's labels draw their text again once their layout has rested a while (BrowserLabel's SettledLayout),
+            // which the moving bars of each frame never let happen: those still to be drawn are drawn now, so no frame
+            // holds a label's text drawn where it stood before.
+            RefreshLabels.Invoke(null, [_stage, 0d]);
+            _frames.Add(new Frame(Capture(scale), time));
         }
         _clock = start + seconds;
+        await _time!.At(_clock);
     }
 
     // The frame around the part under the pointer (DefaultDeckPage.Hover, MainWindow.Hover.cs): for each part of the collapsed row,
@@ -2044,6 +2638,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
 
     private BitmapSource Capture(double scale)
     {
+        UseScale(scale);
         _stage.UpdateLayout();
         var bitmap = new RenderTargetBitmap((int)Math.Ceiling(_stage.ActualWidth * scale), (int)Math.Ceiling(_stage.ActualHeight * scale),
             96 * scale, 96 * scale, PixelFormats.Pbgra32);
@@ -2051,9 +2646,44 @@ internal sealed partial class Renderer(App app, string output, string language, 
         return bitmap;
     }
 
+    // The panel draws its text as pictures on the screen's pixels (BrowserLabel, CompactText). Captured at a larger scale than
+    // the window's own, those pictures were enlarged, jagged and with ClearType's colored edges: the window is given the scale it
+    // is captured at, so its text is drawn on the picture's pixels.
+    private double _windowScale = 1;
+    private void UseScale(double scale)
+    {
+        // VisualTreeHelper.SetRootDpi reaches only what the window holds when it is called: a part built after it (a page
+        // built again, the devices page's drawing) keeps the screen's scale and draws its text for it, blurred when enlarged.
+        // Each capture checks, and gives the scale again when any part lacks it; going by way of another scale makes WPF tell
+        // every part, which a call with the scale it already has would not. The window's own DpiChanged handler, which would
+        // build the panel again, is removed at the start (RunAsync).
+        if (Math.Abs(scale - _windowScale) < .001 && Scaled(_stage, scale)) return;
+        _windowScale = scale;
+        VisualTreeHelper.SetRootDpi(_deck, new DpiScale(scale + .01, scale + .01));
+        VisualTreeHelper.SetRootDpi(_deck, new DpiScale(scale, scale));
+        // What draws itself for the scale it is drawn at (the monitor page's figures, MonitorDraw.PixelsPerDip) is drawn again:
+        // most such parts have no OnDpiChanged, and kept the text they had laid out for the screen's scale.
+        Redraw(_stage);
+        _stage.UpdateLayout();
+        RefreshLabels.Invoke(null, [_stage, 0d]);
+
+        static bool Scaled(DependencyObject parent, double scale)
+        {
+            if (parent is Visual visual && Math.Abs(VisualTreeHelper.GetDpi(visual).DpiScaleX - scale) > .001) return false;
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) if (!Scaled(VisualTreeHelper.GetChild(parent, i), scale)) return false;
+            return true;
+        }
+        static void Redraw(DependencyObject parent)
+        {
+            if (parent is UIElement element) element.InvalidateVisual();
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) Redraw(VisualTreeHelper.GetChild(parent, i));
+        }
+    }
+
     // The equalizer is set just before the capture; the panel's own tick would otherwise bring the bars to rest.
     private async Task Save(string name, double scale, double equalizer = 1.3)
     {
+        UseScale(scale);
         await Settle();
         Equalizer(equalizer);
         Write(Capture(scale), Path.Combine(output, name + ".png"));
@@ -2119,6 +2749,7 @@ internal sealed partial class Renderer(App app, string output, string language, 
         for (int i = 0; i < 400 && (int)Pending.GetValue(null)! + (int)Reading.GetValue(null)! > 0; i++) await Task.Delay(15);
         for (int i = 0; i < 3; i++) await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
     }
+    private static readonly MethodInfo RefreshLabels = Type.GetType("BrimDeck.BrowserLabel, BrimDeck")!.GetMethod("RefreshClipped", Program.Any)!;
     private static readonly PropertyInfo Pending = Type.GetType("BrimDeck.ShelfFiles, BrimDeck")!.GetProperty("Pending", Program.Any)!,
         Reading = Type.GetType("BrimDeck.ShelfService, BrimDeck")!.GetProperty("Reading", Program.Any)!;
 }

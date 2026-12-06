@@ -68,7 +68,7 @@ public sealed partial class SettingsWindow
     // Measured ink: the glyph's center sits at 0.4688 of its box, so it turns about that point, and the labels' glyphs sit
     // lower than their boxes, so it drops 1 DIP to meet them.
     internal static readonly Thickness ChevronDrop = new(0, 1, 0, -1);
-    internal static TextBlock Chevron() => new()
+    internal static TextBlock Chevron() => new BrowserLabel()
     {
         Text = "", FontFamily = Fonts.Icon, FontSize = 12, Margin = ChevronDrop,
         RenderTransformOrigin = new Point(.5, .4688), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center
@@ -156,8 +156,8 @@ public sealed partial class SettingsWindow
     private FrameworkElement AntigravityCliDetails(AppEntry entry)
     {
         string title = Loc.T("通过 CLI 读取", "Read via CLI");
-        string help = Loc.T("开启：Antigravity 应用和 IDE 都未运行时，运行 agy -p /usage 读取额度。运行 agy 较耗资源，所以每 5 分钟最多运行一次。\n关闭：只从应用或 IDE 读取。",
-            "On: while neither the Antigravity app nor the IDE runs, reads the quota by running agy -p /usage. Running agy uses a lot of resources, so it runs at most every 5 minutes.\nOff: reads only from the app or IDE.");
+        string help = Loc.T("开启：Antigravity 应用和 IDE 都未运行时，每次同步运行 agy -p /usage 读取额度。\n关闭：只从应用或 IDE 读取。",
+            "On: while neither the Antigravity app nor the IDE runs, runs agy -p /usage on each sync to read the quota.\nOff: reads only from the app or IDE.");
         return SwitchDetails(entry, title, help, "antigravity-cli-", e => e.AntigravityCli, (e, on) => e.AntigravityCli = on);
     }
 
@@ -568,7 +568,7 @@ public sealed partial class SettingsWindow
             Line("Secret Access Key", Field(skInputs, skHint, reveal));
             // Where the AccessKey comes from: the console's API access key page, not the API Key that calls models.
             string keyPage = VolcengineArkUsage.For(entry.QuotaSource).China ? "https://console.volcengine.com/iam/keymanage" : "https://console.byteplus.com/iam/keymanage";
-            var where = new TextBlock { FontSize = 11.5, Foreground = UI.Brush(TextSecondary), TextWrapping = TextWrapping.Wrap };
+            var where = new BrowserLabel { FontSize = 11.5, Foreground = UI.Brush(TextSecondary), TextWrapping = TextWrapping.Wrap };
             where.Inlines.Add(new System.Windows.Documents.Run(Loc.T("在控制台的“API 访问密钥”页面创建，不是调用模型的 API Key。",
                 "Create one on the console's API access key page; it is not the API Key that calls models. ")));
             where.Inlines.Add(InlineLink(Loc.T("打开密钥页面 ↗", "Open the key page ↗"), keyPage));

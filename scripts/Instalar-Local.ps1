@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $app = Join-Path $repo 'app'
-$bin = Join-Path $repo 'src\BrimDeck\bin\x64\Release\net10.0-windows10.0.19041.0'
+$binRoot = Join-Path $repo 'src\BrimDeck\bin\x64\Release'
 $sensors = Join-Path $repo 'out\sensors'
 $env:PATH = "C:\Program Files\dotnet;$env:PATH"
 
@@ -17,6 +17,10 @@ Write-Host '2/4 Compilando o BrimDeck...' -ForegroundColor Cyan
 dotnet build "$repo\src\BrimDeck\BrimDeck.csproj" -c Release -p:Platform=x64 --nologo -v q
 if ($LASTEXITCODE) { throw 'Falha ao compilar o BrimDeck' }
 # Uma compilação local (sem o hash de uma release) usa o serviço que estiver ao lado do BrimDeck.exe (Native/SensorSetup.cs).
+# A pasta de saída tem o nome do framework (net10.0-windows10.0.<versão do SDK do Windows>), que muda entre versões: usa a mais nova.
+$bin = Get-ChildItem $binRoot -Directory -Filter 'net*-windows*' | Where-Object { Test-Path (Join-Path $_.FullName 'BrimDeck.exe') } |
+    Sort-Object { (Get-Item (Join-Path $_.FullName 'BrimDeck.exe')).LastWriteTime } -Descending | Select-Object -First 1 -ExpandProperty FullName
+if (-not $bin) { throw "BrimDeck.exe não encontrado em $binRoot" }
 Copy-Item "$sensors\BrimDeck.Sensors.exe" $bin -Force
 
 Write-Host '3/4 Fechando o BrimDeck aberto...' -ForegroundColor Cyan
@@ -26,5 +30,8 @@ Start-Sleep -Milliseconds 800
 Write-Host '4/4 Copiando para app\ e abrindo...' -ForegroundColor Cyan
 robocopy $bin $app /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
 if ($LASTEXITCODE -ge 8) { throw "robocopy falhou (código $LASTEXITCODE)" }
-Start-Process (Join-Path $app 'BrimDeck.exe')
+# Pela tarefa de início com o Windows, quando existe: assim o app abre como na entrada do Windows, com os dados reais do
+# usuário, mesmo quando este script roda num terminal isolado (por exemplo, o de um agente de IA).
+if (Get-ScheduledTask -TaskName 'BrimDeck - iniciar com o Windows' -ErrorAction SilentlyContinue) { Start-ScheduledTask -TaskName 'BrimDeck - iniciar com o Windows' }
+else { Start-Process (Join-Path $app 'BrimDeck.exe') }
 Write-Host 'Pronto.' -ForegroundColor Green
