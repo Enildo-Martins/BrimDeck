@@ -61,6 +61,16 @@ internal static class AntigravityUsageTests
         check("A missing Antigravity service folder gives no language servers", AntigravityUsage.ReadLanguageServers(Path.Combine(root, "none")).Count == 0);
         check("The Antigravity service folder is under .gemini", AntigravityUsage.DaemonFolder(@"C:\Users\A") == @"C:\Users\A\.gemini\antigravity\daemon");
 
+        // agy: its own installer, then the Antigravity IDE's ~/.gemini/bin, then PATH.
+        string? Find(params string[] present) => AntigravityUsage.FindCli(@"C:\Users\A\AppData\Local", @"C:\Users\A",
+            @"C:\Tools;relativo;""C:\Outro""", file => present.Contains(file, StringComparer.OrdinalIgnoreCase));
+        check("agy installed by the Antigravity IDE in .gemini\\bin is found without PATH",
+            Find(@"C:\Users\A\.gemini\bin\agy.exe") == @"C:\Users\A\.gemini\bin\agy.exe");
+        check("agy from its own installer wins over .gemini\\bin",
+            Find(@"C:\Users\A\.gemini\bin\agy.exe", @"C:\Users\A\AppData\Local\agy\bin\agy.exe") == @"C:\Users\A\AppData\Local\agy\bin\agy.exe");
+        check("agy on PATH is still found, quoted entries included", Find(@"C:\Outro\agy.exe") == @"C:\Outro\agy.exe");
+        check("A missing agy gives no CLI", Find() is null);
+
         CliFallback(root, now, check);
         CliSwitch(root, now, check);
         PrefixPricing(root, now, check);

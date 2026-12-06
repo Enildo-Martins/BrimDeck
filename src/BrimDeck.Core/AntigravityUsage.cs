@@ -19,6 +19,16 @@ public sealed class AntigravityUsage
     public static IReadOnlyList<string> Folders(string home) =>
         [Path.Combine(home, ".gemini", "antigravity", "conversations"), Path.Combine(home, ".gemini", "antigravity-cli", "conversations")];
 
+    // The agy CLI is installed by its own installer in %LOCALAPPDATA%\agy\bin, and by the Antigravity IDE in ~/.gemini/bin,
+    // which is not always on PATH. Those two folders are tried first, then each fully qualified PATH entry.
+    public static string? FindCli(string localAppData, string home, string? path, Func<string, bool> exists)
+    {
+        var folders = new[] { Path.Combine(localAppData, "agy", "bin"), Path.Combine(home, ".gemini", "bin") }
+            .Concat((path ?? "").Split(Path.PathSeparator));
+        return folders.Select(folder => folder.Trim().Trim('"')).Where(Path.IsPathFullyQualified)
+            .Select(folder => Path.Combine(folder, "agy.exe")).FirstOrDefault(exists);
+    }
+
     // Each Antigravity language server writes its process id, ports and CSRF token to daemon\hub_<http port>.json. The files of
     // servers that have ended stay behind, so a record is only used while that process listens on its ports. Reading the file
     // works when Antigravity runs as administrator, whose command line a normal process cannot read.
