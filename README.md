@@ -97,6 +97,8 @@ cd BrimDeck
 O script compila o serviço de sensores e o aplicativo, fecha a versão aberta, copia tudo para a pasta `app\` (que não vai
 para o Git) e abre a versão nova. Para iniciar com o Windows, ative a opção em *Configurações* da própria ilha.
 
+Para fechar e abrir de novo a versão instalada: `.\scripts\Reiniciar.ps1`.
+
 ### Sensores avançados (temperatura da CPU)
 A temperatura do processador precisa do driver [PawnIO](https://github.com/namazso/PawnIO.Setup) e do serviço
 `BrimDeck.Sensors`:
