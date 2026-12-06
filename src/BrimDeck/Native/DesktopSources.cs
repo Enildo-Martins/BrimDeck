@@ -55,10 +55,8 @@ public sealed class DesktopSources(MiMoAccount? mimo = null, DoubaoQuotaAccount?
 
     public async Task<string?> ReadAntigravityCliAsync(CancellationToken cancellation)
     {
-        var installed = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "agy", "bin");
-        var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator).Prepend(installed);
-        var cli = folders.Select(folder => folder.Trim().Trim('"')).Where(Path.IsPathFullyQualified)
-            .Select(folder => Path.Combine(folder, "agy.exe")).FirstOrDefault(File.Exists);
+        var cli = AntigravityUsage.FindCli(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), Environment.GetEnvironmentVariable("PATH"), File.Exists);
         if (cli is null) return null;
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
