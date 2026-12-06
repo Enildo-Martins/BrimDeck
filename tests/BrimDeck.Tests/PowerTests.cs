@@ -238,11 +238,9 @@ static class PowerTests
             estimate.Sum && estimate.Rows[0].Cells.SequenceEqual(["17.0 W", "9.1 W", "7.9 W"])
             && !measured.Sum && measured.Rows[0].Cells.SequenceEqual(["23.4 W", "9.1 W"])
             && PowerText.Table(Reading<PowerSample>.Unavailable("missing"), null, PowerTrack.None, PowerTrack.None) is null);
-        check("Power format: durations in the two largest units, including days",
-            PowerFormat.Duration(TimeSpan.FromMinutes(192)) == "3 小时 12 分" && PowerFormat.Duration(TimeSpan.FromMinutes(12)) == "12 分钟"
-            && PowerFormat.Duration(TimeSpan.FromHours(2)) == "2 小时" && PowerFormat.Duration(TimeSpan.FromSeconds(20)) == "不到 1 分钟"
-            && PowerFormat.Duration(TimeSpan.FromHours(36)) == "1 天 12 小时" && PowerFormat.Duration(TimeSpan.FromDays(2)) == "2 天"
-            && PowerFormat.Duration(TimeSpan.FromMinutes(24 * 60 + 59)) == "1 天 1 小时" && PowerFormat.Duration(TimeSpan.FromMinutes(24 * 60 + 29)) == "1 天"
-            && PowerFormat.Duration(TimeSpan.FromMinutes(47 * 60 + 40)) == "2 天");
+        check("Power format: device estimates in hours of use, never days",
+            PowerFormat.UseHours(TimeSpan.FromMinutes(192)) == "3 小时 12 分" && PowerFormat.UseHours(TimeSpan.FromMinutes(12)) == "12 分钟"
+            && PowerFormat.UseHours(TimeSpan.FromHours(81.2)) == "81 小时" && PowerFormat.UseHours(TimeSpan.FromHours(36.5)) == "37 小时"
+            && PowerFormat.UseHours(TimeSpan.FromDays(1)) == "24 小时" && PowerFormat.Duration(TimeSpan.FromHours(36)) == "36 小时");
     }
 }

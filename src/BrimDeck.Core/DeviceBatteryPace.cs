@@ -3,17 +3,20 @@ using System.Text.Json;
 namespace BrimDeck.Core;
 
 // Time left and time to full for a wireless device, worked out from how its percent moved while BrimDeck was reading it
-// (DeviceBatteryPace). Null where there is not yet enough of a slope, or the reading is too coarse to trust.
+// (DeviceBatteryPace). Null where there is not yet enough to go on, or the reading is too coarse to trust.
 public readonly record struct DeviceBatteryEstimate(TimeSpan? TimeLeft, TimeSpan? TimeToFull);
 
-// Remembers recent charge readings per device while the setting is on, and turns a same-mode slope into an estimate. Fed from
-// the devices' existing reports only: it never asks a device for anything further. Kept across runs in device-battery-pace.json
+// Remembers recent charge readings per device while the setting is on, and turns them into an estimate. Fed from the devices'
+// existing reports only: it never asks a device for anything further. Kept across runs in device-battery-pace.json
 // (DeviceBatteryPaceStore), one file for every profile; turning the setting off keeps it, and only Clear in the settings erases it.
 //
-// Each Observe while the device is in the list adds the short gap since it was last seen (MaxAway) to its recognized time. Gaps
-// longer than that (BrimDeck closed, devices not watched, or the device gone) do not count. Call Observe on a steady tick while
-// estimates are on so stable percentages still accrue recognized time. A slope uses that recognized time when BrimDeck saw the
-// device for at least ContinuousShare of the time between its two readings, and the elapsed time otherwise (SlopeHours).
+// Each device learns a rate per mode (discharging, charging) in percent per hour of use. Every interval between two consecutive
+// percent changes that BrimDeck saw from start to end (no gap longer than MaxAway in between) moves the learned rate toward that
+// interval's rate by RateWeight. An interval with a gap (BrimDeck closed, devices not read, the device gone, the PC asleep) does
+// not teach anything, as it is unknown whether the device was used then. The estimate is the charge left (or to fill) divided by
+// the learned rate, so it is hours of use. Until a device has learned a rate in its present mode, the estimate falls back to the
+// slope of its recent readings over elapsed time. Call Observe on a steady tick while estimates are on so a gap can be told apart
+// from a stable percent.
 public sealed class DeviceBatteryPace
 {
     public const int MaxSamples = 48;
@@ -23,65 +26,74 @@ public sealed class DeviceBatteryPace
     public static readonly TimeSpan MinChargeSpan = TimeSpan.FromMinutes(2);
     // Keyboards and some mice last for weeks on a charge.
     public static readonly TimeSpan Longest = TimeSpan.FromDays(60);
-    // How often the app should call Observe while estimates are on, so recognition keeps accruing between percent changes.
+    // How often the app should call Observe while estimates are on, so a device in view is never mistaken for a gap.
     public static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(30);
-    // Longer than this since the device was last seen: BrimDeck was away or the device left the list; do not count that gap.
+    // Longer than this since the device was last seen: BrimDeck was away or the device left the list; the interval has a gap.
     public static readonly TimeSpan MaxAway = TimeSpan.FromMinutes(2);
-    // Older pace files have no activeHours; wall gaps up to this many hours are treated as recognized when loading them.
-    private const double LegacyGapHours = 24;
-    // Share of the elapsed time between two readings that BrimDeck must have seen the device for, for the slope to use seen time.
-    public const double ContinuousShare = 0.5;
+    // Weight of the newest seen interval in the learned rate. A quarter follows a real change in use within a few percent while one
+    // odd interval moves the estimate by a quarter of its difference at most.
+    public const double RateWeight = 0.25;
+    // Two percent changes closer than this are a meter settling, not use; that interval does not teach the rate.
+    public static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(1);
     // A 1 % bump from a reconnect or a coarse meter is noise; more than that starts a new slope.
     public const int ReverseSlackPercent = 1;
+    // Slower than this (percent per hour) gives no estimate: a charger that barely moves it, or a device that is not being used.
+    private const double SlowestCharge = 0.5, SlowestDischarge = 0.05;
 
     private sealed class SampleRow
     {
         public DateTimeOffset At { get; set; }
         public int Percent { get; set; }
         public bool Charging { get; set; }
-        // Null in files written before recognized-time tracking.
-        public double? ActiveHours { get; set; }
     }
     private sealed class DeviceRow
     {
         public string Key { get; set; } = "";
-        // The device's recognized-time clock when the file was written; each sample keeps the clock it was recorded at.
-        // Null in files written before the clock was stored on its own.
-        public double? ActiveHours { get; set; }
+        // Learned rates in percent per hour of use; null until one was learned, and in files written before they were kept.
+        public double? DischargeRate { get; set; }
+        public double? ChargeRate { get; set; }
         public List<SampleRow> Samples { get; set; } = [];
     }
 
-    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging, double ActiveHours);
+    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging);
+    private readonly record struct Rates(double? Discharge, double? Charge)
+    {
+        public double? In(bool charging) => charging ? Charge : Discharge;
+        public bool Any => Discharge is not null || Charge is not null;
+    }
+    // The last percent change BrimDeck saw happen, with the device in view ever since.
+    private readonly record struct Edge(DateTimeOffset At, int Percent, bool Charging);
 
     private readonly Dictionary<string, List<Sample>> _series = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Rates> _rates = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastSeen = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, double> _activeHours = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Edge> _edges = new(StringComparer.Ordinal);
     private readonly object _gate = new();
 
-    // Set when the kept samples changed; cleared by Serialize.
+    // Set when the kept samples or rates changed; cleared by Serialize.
     public bool Dirty { get; private set; }
 
-    // Set when recognized time has accrued since the last Serialize without a new sample. Not Dirty, so the tick does not write
-    // for it, but a save on exit should (DeviceBatteryPaceStore.Finish).
-    public bool HasUnsavedTime { get; private set; }
-
-    // Drops every kept reading (Clear readings in the settings); DeviceBatteryPaceStore.Erase removes the file.
+    // Drops every kept reading and learned rate (Clear readings in the settings); DeviceBatteryPaceStore.Erase removes the file.
     public void Clear()
     {
         lock (_gate)
         {
             _series.Clear();
+            _rates.Clear();
             _lastSeen.Clear();
-            _activeHours.Clear();
+            _edges.Clear();
             Dirty = false;
-            HasUnsavedTime = false;
         }
     }
 
-    // Estimates were turned off: the next Observe must not count the time in between. Readings and accrued time are kept.
+    // Estimates were turned off, or nothing is being read: whatever happens until the next Observe is a gap.
     public void Pause()
     {
-        lock (_gate) _lastSeen.Clear();
+        lock (_gate)
+        {
+            _lastSeen.Clear();
+            _edges.Clear();
+        }
     }
 
     // Replaces what is kept with a file's contents (Start), trimmed to what is still worth keeping.
@@ -90,19 +102,19 @@ public sealed class DeviceBatteryPace
         lock (_gate)
         {
             _series.Clear();
+            _rates.Clear();
             _lastSeen.Clear();
-            _activeHours.Clear();
-            foreach (var (key, (list, clock)) in Parse(json, now))
+            _edges.Clear();
+            foreach (var (key, (list, rates)) in Parse(json, now))
             {
-                _series[key] = list;
-                _activeHours[key] = Math.Max(clock, list[^1].ActiveHours);
+                if (list.Count > 0) _series[key] = list;
+                if (rates.Any) _rates[key] = rates;
             }
             Dirty = false;
-            HasUnsavedTime = false;
         }
     }
 
-    // Accrues recognized time for devices currently in the list, and records a sample when percent or charging changed.
+    // Records a sample when a device's percent or charging state changed, and learns from an interval seen from end to end.
     // Earlier / asleep / stepped readings are skipped. Call on each roster change and on TickEvery while estimates are on.
     public void Observe(IReadOnlyList<DeviceBattery> devices, DateTimeOffset now)
     {
@@ -119,45 +131,58 @@ public sealed class DeviceBatteryPace
                 if (!_series.TryGetValue(key, out var list)) _series[key] = list = [];
                 if (Trim(list, now)) Dirty = true;
 
-                double active = _activeHours.TryGetValue(key, out var hours) ? hours : list.Count > 0 ? list[^1].ActiveHours : 0;
-                double carried = active;
-                if (_lastSeen.TryGetValue(key, out var lastSeen))
-                {
-                    var gap = now - lastSeen;
-                    if (gap > TimeSpan.Zero && gap <= MaxAway) active += gap.TotalHours;
-                }
+                bool inView = _lastSeen.TryGetValue(key, out var lastSeen) && now >= lastSeen && now - lastSeen <= MaxAway;
                 _lastSeen[key] = now;
-                if (active > carried) HasUnsavedTime = true;
-                _activeHours[key] = active;
+                if (!inView) _edges.Remove(key);
 
                 if (list.Count > 0)
                 {
                     var last = list[^1];
                     if (last.Percent == percent && last.Charging == charging) continue;
+                    // Only a percent change seen as it happened, in the same mode, ends one interval and starts the next.
+                    if (inView && last.Charging == charging)
+                    {
+                        if (_edges.TryGetValue(key, out var edge) && edge.Charging == charging) Learn(key, edge, now, percent, charging);
+                        _edges[key] = new Edge(now, percent, charging);
+                    }
+                    else _edges.Remove(key);
                 }
-                list.Add(new Sample(now, percent, charging, active));
+                list.Add(new Sample(now, percent, charging));
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
                 Dirty = true;
             }
-            foreach (var key in _lastSeen.Keys.Where(key => !seen.Contains(key)).ToList()) _lastSeen.Remove(key);
+            foreach (var key in _lastSeen.Keys.Where(key => !seen.Contains(key)).ToList())
+            {
+                _lastSeen.Remove(key);
+                _edges.Remove(key);
+            }
             foreach (var key in _series.Keys.Where(key => !seen.Contains(key)).ToList())
             {
                 if (Trim(_series[key], now)) Dirty = true;
-                if (_series[key].Count == 0)
-                {
-                    _series.Remove(key);
-                    _activeHours.Remove(key);
-                    Dirty = true;
-                }
+                if (_series[key].Count == 0) { _series.Remove(key); Dirty = true; }
             }
         }
     }
 
+    // Moves the learned rate toward this interval's rate. A step against the mode, or one too quick to be use, teaches nothing.
+    private void Learn(string key, Edge from, DateTimeOffset now, int percent, bool charging)
+    {
+        int moved = charging ? percent - from.Percent : from.Percent - percent;
+        var span = now - from.At;
+        if (moved <= 0 || span < MinInterval) return;
+        double rate = moved / span.TotalHours;
+        var rates = _rates.TryGetValue(key, out var kept) ? kept : default;
+        double next = rates.In(charging) is { } old ? old + RateWeight * (rate - old) : rate;
+        _rates[key] = charging ? rates with { Charge = next } : rates with { Discharge = next };
+        Dirty = true;
+    }
+
     public DeviceBatteryEstimate Of(DeviceBattery device, DateTimeOffset now) => Estimate(device, now).Estimate;
 
-    // Collecting only while this device has no usable slope yet (a new device, or after Clear). After a reconnect, a bump, or a
-    // gap that starts a new slope, the last usable estimate in this mode is kept until the new slope has enough readings. A full
-    // battery, an empty one, or a slope too slow still gives no estimate and is not collecting.
+    // The learned rate in the present mode when there is one. Otherwise the elapsed-time slope of the latest readings in this mode,
+    // or, while that slope is still too short, the last earlier slope that gave an estimate. Collecting only while the device has
+    // nothing to go on at all (a new device, or after Clear). A full battery, an empty one, or a rate too slow gives no estimate and
+    // is not collecting.
     private (DeviceBatteryEstimate Estimate, bool Collecting) Estimate(DeviceBattery device, DateTimeOffset now)
     {
         if (!Eligible(device)) return (default, false);
@@ -166,9 +191,11 @@ public sealed class DeviceBatteryPace
         if (charging ? percent >= 100 : percent <= 0) return (default, false);
         lock (_gate)
         {
-            if (!_series.TryGetValue(device.Key, out var list)) return (default, true);
+            bool learned = _rates.TryGetValue(device.Key, out var rates) && rates.Any;
+            if (rates.In(charging) is { } rate) return (FromRate(rate, charging, percent), false);
+            if (!_series.TryGetValue(device.Key, out var list)) return (default, !learned);
             Trim(list, now);
-            if (list.Count == 0) return (default, true);
+            if (list.Count == 0) return (default, !learned);
             var mode = new List<Sample>();
             for (int i = list.Count - 1; i >= 0; i--)
             {
@@ -181,19 +208,25 @@ public sealed class DeviceBatteryPace
             if (kind == SlopeKind.Ready) return (estimate, false);
             if (kind == SlopeKind.Unusable) return (default, false);
             if (Holdover(mode, points.Count, charging, percent) is { } held) return (held, false);
-            return (default, !HasUsableHistory(list));
+            return (default, !learned && !HasUsableHistory(list));
         }
     }
 
+    private static DeviceBatteryEstimate FromRate(double rate, bool charging, int percent)
+    {
+        if (charging) return rate < SlowestCharge ? default : new(null, Bounded(TimeSpan.FromHours((100 - percent) / rate)));
+        return rate < SlowestDischarge ? default : new(Bounded(TimeSpan.FromHours(percent / rate)), null);
+    }
+
     // The detail line's estimate, or that readings are still being collected on a new device; null when there is nothing to say
-    // (the device cannot be estimated, the readings give no estimate, or a known device is starting a new slope).
+    // (the device cannot be estimated, or the readings give no estimate).
     public string? Status(DeviceBattery device, DateTimeOffset now)
     {
         var (estimate, collecting) = Estimate(device, now);
         if (estimate.TimeToFull is { } full)
-            return Loc.T("约 " + PowerFormat.Duration(full) + " 充满", "~" + PowerFormat.Duration(full) + " to full");
+            return Loc.T("约 " + PowerFormat.UseHours(full) + " 充满", "~" + PowerFormat.UseHours(full) + " to full");
         if (estimate.TimeLeft is { } left)
-            return Loc.T("约 " + PowerFormat.Duration(left) + " 可用", "~" + PowerFormat.Duration(left) + " left");
+            return Loc.T("约 " + PowerFormat.UseHours(left) + " 可用", "~" + PowerFormat.UseHours(left) + " left");
         return collecting ? Loc.T("正在收集电量数据…", "Collecting battery data…") : null;
     }
 
@@ -202,19 +235,18 @@ public sealed class DeviceBatteryPace
         lock (_gate)
         {
             Dirty = false;
-            HasUnsavedTime = false;
-            var rows = _series.OrderBy(pair => pair.Key, StringComparer.Ordinal)
-                .Select(pair => new DeviceRow
+            var rows = _series.Keys.Union(_rates.Keys).Distinct(StringComparer.Ordinal).OrderBy(key => key, StringComparer.Ordinal)
+                .Select(key =>
                 {
-                    Key = pair.Key,
-                    ActiveHours = _activeHours.TryGetValue(pair.Key, out var clock) ? clock : null,
-                    Samples = [.. pair.Value.Select(sample => new SampleRow
+                    var rates = _rates.TryGetValue(key, out var kept) ? kept : default;
+                    var samples = _series.TryGetValue(key, out var list) ? list : [];
+                    return new DeviceRow
                     {
-                        At = sample.At,
-                        Percent = sample.Percent,
-                        Charging = sample.Charging,
-                        ActiveHours = sample.ActiveHours
-                    })]
+                        Key = key,
+                        DischargeRate = rates.Discharge,
+                        ChargeRate = rates.Charge,
+                        Samples = [.. samples.Select(sample => new SampleRow { At = sample.At, Percent = sample.Percent, Charging = sample.Charging })]
+                    };
                 }).ToList();
             return JsonSerializer.Serialize(rows, Options);
         }
@@ -227,9 +259,9 @@ public sealed class DeviceBatteryPace
         return pace;
     }
 
-    private static Dictionary<string, (List<Sample> Samples, double Clock)> Parse(string? json, DateTimeOffset now)
+    private static Dictionary<string, (List<Sample> Samples, Rates Rates)> Parse(string? json, DateTimeOffset now)
     {
-        var series = new Dictionary<string, (List<Sample> Samples, double Clock)>(StringComparer.Ordinal);
+        var series = new Dictionary<string, (List<Sample>, Rates)>(StringComparer.Ordinal);
         if (string.IsNullOrWhiteSpace(json)) return series;
         try
         {
@@ -237,38 +269,26 @@ public sealed class DeviceBatteryPace
             foreach (var row in rows.Where(row => row is { Key.Length: > 0 }).Take(256))
             {
                 var list = new List<Sample>();
-                bool legacy = false;
                 // A file edited by hand or cut short can hold null samples; they are skipped, never thrown on at start.
                 foreach (var sample in (row.Samples ?? []).Where(sample => sample is { Percent: >= 0 and <= 100 }).Take(MaxSamples))
-                {
-                    legacy |= sample.ActiveHours is null;
-                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging, sample.ActiveHours ?? 0));
-                }
+                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging));
                 list.Sort((a, b) => a.At.CompareTo(b.At));
-                if (legacy && list.Count > 0)
-                {
-                    double active = 0;
-                    list[0] = list[0] with { ActiveHours = 0 };
-                    for (int i = 1; i < list.Count; i++)
-                    {
-                        var gap = list[i].At - list[i - 1].At;
-                        if (gap > TimeSpan.Zero) active += Math.Min(gap.TotalHours, LegacyGapHours);
-                        list[i] = list[i] with { ActiveHours = active };
-                    }
-                }
                 Trim(list, now);
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
-                if (list.Count > 0) series[row.Key] = (list, row.ActiveHours is { } clock && double.IsFinite(clock) ? clock : 0);
+                var rates = new Rates(Valid(row.DischargeRate), Valid(row.ChargeRate));
+                if (list.Count > 0 || rates.Any) series[row.Key] = (list, rates);
             }
         }
         catch (JsonException) { }
         return series;
     }
 
+    private static double? Valid(double? rate) => rate is { } value && double.IsFinite(value) && value > 0 ? value : null;
+
     private enum SlopeKind { Incomplete, Ready, Unusable }
 
-    // Turns a session into an estimate at the given percent. Incomplete: still too few or too short. Unusable: a slope that
-    // finished but is too slow, or out of range.
+    // Turns a session into an elapsed-time estimate at the given percent. Incomplete: still too few or too short. Unusable: a
+    // slope that finished but is too slow, or out of range.
     private static SlopeKind TrySlope(List<Sample> points, bool charging, int percent, out DeviceBatteryEstimate estimate)
     {
         estimate = default;
@@ -280,34 +300,15 @@ public sealed class DeviceBatteryPace
             if (points[i].Percent != last.Percent) { first = i; break; }
         }
         if (first < 0) return SlopeKind.Incomplete;
-        double hours = SlopeHours(points[first], last);
-        var min = charging ? MinChargeSpan : MinDischargeSpan;
-        if (hours * 3600 < min.TotalSeconds || hours <= 0) return SlopeKind.Incomplete;
-        double rate = (last.Percent - points[first].Percent) / hours;
-        if (charging)
-        {
-            if (rate < 0.5) return SlopeKind.Unusable;
-            var full = Bounded(TimeSpan.FromHours((100 - percent) / rate));
-            if (full is null) return SlopeKind.Unusable;
-            estimate = new(null, full);
-            return SlopeKind.Ready;
-        }
-        if (rate > -0.05) return SlopeKind.Unusable;
-        var left = Bounded(TimeSpan.FromHours(percent / -rate));
-        if (left is null) return SlopeKind.Unusable;
-        estimate = new(left, null);
+        var span = last.At - points[first].At;
+        if (span < (charging ? MinChargeSpan : MinDischargeSpan)) return SlopeKind.Incomplete;
+        int moved = charging ? last.Percent - points[first].Percent : points[first].Percent - last.Percent;
+        if (moved <= 0) return SlopeKind.Incomplete;
+        double rate = moved / span.TotalHours;
+        var result = FromRate(rate, charging, percent);
+        if (result.TimeLeft is null && result.TimeToFull is null) return SlopeKind.Unusable;
+        estimate = result;
         return SlopeKind.Ready;
-    }
-
-    // The time a slope covers. BrimDeck counts as reading the device continuously over the span when it saw it (the time Observe
-    // accrued, which stops across a gap longer than MaxAway and while nothing is being read) for at least ContinuousShare of the
-    // elapsed time between the two readings. Then the seen time is used, so a PC that was off or asleep does not stretch the
-    // slope. Otherwise most of the drop happened unseen, and the elapsed time is the only honest basis.
-    private static double SlopeHours(Sample from, Sample to)
-    {
-        double elapsed = (to.At - from.At).TotalHours;
-        double seen = to.ActiveHours - from.ActiveHours;
-        return seen > 0 && seen >= elapsed * ContinuousShare - 1e-6 ? seen : elapsed;
     }
 
     // The latest earlier session in this mode that still gives an estimate at the current percent.

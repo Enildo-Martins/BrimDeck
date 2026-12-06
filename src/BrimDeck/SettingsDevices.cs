@@ -139,8 +139,8 @@ public partial class SettingsWindow
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(clear); controls.Children.Add(estimates);
         return Row(title, controls, help: () => Loc.T(
-            "根据电量的变化，估计还能用多久、充满还需多久。BrimDeck 检测到该设备的时间占一半以上时，只计检测到的时间，否则按实际经过的时间。读数保存在本机 %LocalAppData%\\BrimDeck。",
-            "Estimates time left or time to full from how the charge changes. When BrimDeck could see the device for at least half of the time, only that time counts. Otherwise the elapsed time counts. The readings are kept on this PC in %LocalAppData%\\BrimDeck."));
+            "估计设备还能用多久、充满还需多久，显示在展开的设备页上。开启后需要先收集一段时间的电量读数才会显示估计。读数保存在本机 %LocalAppData%\\BrimDeck。",
+            "Estimates how long a device will last or take to charge, on the expanded devices page. Once it is on, battery readings are collected for a while before an estimate shows. The readings are kept on this PC in %LocalAppData%\\BrimDeck."));
     }
     private StackPanel? _deviceRows;
     private Border? _devicePreview;

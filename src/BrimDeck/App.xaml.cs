@@ -69,7 +69,8 @@ public partial class App : Application
     internal DeviceBatteries? Devices { get; private set; }
     // Recent charge readings, collected while DeviceBatteryEstimates is on, for time-left / time-to-full on the devices page.
     internal DeviceBatteryPace DevicePace { get; } = new();
-    // Accrues recognized time between roster changes while estimates are on (DeviceBatteryPace.TickEvery).
+    // Observes the devices between roster changes while estimates are on, so a gap is told apart from a stable percent
+    // (DeviceBatteryPace.TickEvery).
     private DispatcherTimer? _devicePaceTick;
     internal event Action? DevicesChanged;
     private readonly HashSet<MainWindow> _devicePages = [], _deviceStrips = [];
@@ -627,7 +628,7 @@ public partial class App : Application
         if (Devices is { } read) _deviceNotices?.Observe(read);
         DevicesChanged?.Invoke();
     }
-    // Starts the recognition tick while estimates are on; stops it when they are off.
+    // Starts the pace tick while estimates are on; stops it when they are off.
     internal void SyncDevicePaceTick()
     {
         if (!Settings.DeviceBatteryEstimates) { _devicePaceTick?.Stop(); DevicePace.Pause(); return; }
@@ -641,7 +642,7 @@ public partial class App : Application
     private void DevicePaceTick(object? sender, EventArgs e)
     {
         if (!Settings.DeviceBatteryEstimates || Devices is not { } devices) return;
-        // Nothing is read while there is no demand, so the devices on the roster are not being seen: no time accrues then.
+        // Nothing is read while there is no demand, so the devices on the roster are not being seen: that time is a gap.
         if (devices.Demand != DeviceDemand.Watch) { DevicePace.Pause(); return; }
         DevicePace.Observe(devices.Showing, DateTimeOffset.UtcNow);
         if (DevicePace.Dirty) ThreadPool.QueueUserWorkItem(_ => DeviceBatteryPaceStore.Save(DevicePace));

@@ -256,18 +256,22 @@ public static class PowerFormat
         return whole < 60 ? Loc.T($"{whole} 秒", $"{whole} s") : Duration(TimeSpan.FromMinutes(Math.Round(whole / 60.0, MidpointRounding.AwayFromZero)));
     }
 
-    // A time in the two largest units that apply: "3 小时 12 分", "1 天 12 小时", "12 分钟", "不到 1 分钟".
+    // A time in the two largest units that apply: "3 小时 12 分", "12 分钟", "不到 1 分钟".
     public static string Duration(TimeSpan time)
     {
         int minutes = (int)Math.Round(time.TotalMinutes);
         if (minutes < 1) return Loc.T("不到 1 分钟", "under a minute");
         if (minutes < 60) return Loc.T($"{minutes} 分钟", $"{minutes} min");
         int hours = minutes / 60, rest = minutes % 60;
-        if (hours < 24)
-            return rest == 0 ? Loc.T($"{hours} 小时", $"{hours} h") : Loc.T($"{hours} 小时 {rest} 分", $"{hours} h {rest} min");
-        // From a day on the hours round to the nearest, so 1 d 0 h 59 min reads "1 d 1 h" and not "1 d".
-        int wholeHours = (int)Math.Round(minutes / 60.0, MidpointRounding.AwayFromZero);
-        int days = wholeHours / 24, dayHours = wholeHours % 24;
-        return dayHours == 0 ? Loc.T($"{days} 天", $"{days} d") : Loc.T($"{days} 天 {dayHours} 小时", $"{days} d {dayHours} h");
+        return rest == 0 ? Loc.T($"{hours} 小时", $"{hours} h") : Loc.T($"{hours} 小时 {rest} 分", $"{hours} h {rest} min");
+    }
+
+    // Hours of use for a device estimate: as Duration under a day, then whole hours, never days, so it is not read as calendar
+    // time: "3 小时 12 分", "81 小时".
+    public static string UseHours(TimeSpan time)
+    {
+        if (time < TimeSpan.FromDays(1)) return Duration(time);
+        int hours = (int)Math.Round(time.TotalHours, MidpointRounding.AwayFromZero);
+        return Loc.T($"{hours} 小时", $"{hours} h");
     }
 }

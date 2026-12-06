@@ -28,13 +28,12 @@ internal static class DeviceBatteryPaceStore
         }
     }
 
-    // Writes when the pace changed. Called after a new sample and on exit. On exit it also writes recognized time that has
-    // accrued since the last sample, so a restart does not lose it.
-    public static void Save(DeviceBatteryPace pace, bool exiting = false)
+    // Writes when the pace changed. Called after a new sample and on exit.
+    public static void Save(DeviceBatteryPace pace)
     {
         lock (Gate)
         {
-            if (_folder is null || !(pace.Dirty || exiting && pace.HasUnsavedTime)) return;
+            if (_folder is null || !pace.Dirty) return;
             string text = pace.Serialize();
             try
             {
@@ -62,5 +61,5 @@ internal static class DeviceBatteryPaceStore
         }
     }
 
-    public static void Finish(DeviceBatteryPace pace) { lock (Gate) Save(pace, exiting: true); }
+    public static void Finish(DeviceBatteryPace pace) { lock (Gate) Save(pace); }
 }
