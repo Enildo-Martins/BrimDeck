@@ -592,7 +592,7 @@ internal sealed partial class WeatherView
     {
         var at = s.FetchedAt.ToLocalTime().DateTime;
         var today = (Clock?.Invoke() ?? DateTimeOffset.Now).ToLocalTime().Date;
-        string time = (at.Date == today ? "" : at.ToString("M/d ", System.Globalization.CultureInfo.InvariantCulture)) + WeatherText.Clock(at);
+        string time = (at.Date == today ? "" : at.ToString(Loc.IsPortuguese ? "d/M " : "M/d ", System.Globalization.CultureInfo.InvariantCulture)) + WeatherText.Clock(at);
         return Loc.T(time + " 更新", "Updated " + time);
     }
 

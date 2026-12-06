@@ -9,6 +9,7 @@ Directory.CreateDirectory(root);
 try
 {
     EnergyLedgerTests.Run(Check);
+    LocPtDatesTests.Run(Check);
     ForkMigrationTests.Run(Check);
     ClipboardSyncTests.Run(Check);
     await WeatherCacheTests.Run(Check);

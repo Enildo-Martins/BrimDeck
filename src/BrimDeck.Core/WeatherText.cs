@@ -47,7 +47,7 @@ public static class WeatherText
         string? first = Words(day.Condition, day.Code, true), second = Words(day.NightCondition, day.NightCode, false);
         if (first is null) return second ?? "";
         if (second is null || second == first || second == Condition(0, false) && first == Condition(0, true)) return first;
-        return Loc.T(first + "转" + second, first + " to " + Lower(second));
+        return Loc.IsPortuguese ? first + ", depois " + Lower(second) : Loc.T(first + "转" + second, first + " to " + Lower(second));
     }
 
     private static string Lower(string text) => text.Length > 0 && char.IsUpper(text[0]) && (text.Length == 1 || !char.IsUpper(text[1])) ? char.ToLowerInvariant(text[0]) + text[1..] : text;
@@ -185,10 +185,10 @@ public static class WeatherText
     // ---- Times ----
 
     // A local clock time: "16:59" / "4:59 PM".
-    public static string Clock(DateTime time) => Loc.IsEnglish ? time.ToString("h:mm tt", CultureInfo.InvariantCulture) : time.ToString("HH:mm", CultureInfo.InvariantCulture);
+    public static string Clock(DateTime time) => Loc.IsPortuguese ? LocPtDates.Clock(time) : Loc.IsEnglish ? time.ToString("h:mm tt", CultureInfo.InvariantCulture) : time.ToString("HH:mm", CultureInfo.InvariantCulture);
     // An hour of the hours chart: "17时" / "5 PM".
-    public static string Hour(int hour) => Loc.IsEnglish ? (hour % 12 == 0 ? 12 : hour % 12) + (hour < 12 ? " AM" : " PM") : hour + "时";
-    public static string Weekday(DayOfWeek day) => Loc.IsEnglish ? CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedDayName(day) : "周" + "日一二三四五六"[(int)day];
+    public static string Hour(int hour) => Loc.IsPortuguese ? LocPtDates.Hour(hour) : Loc.IsEnglish ? (hour % 12 == 0 ? 12 : hour % 12) + (hour < 12 ? " AM" : " PM") : hour + "时";
+    public static string Weekday(DayOfWeek day) => Loc.IsPortuguese ? LocPtDates.Weekday(day) : Loc.IsEnglish ? CultureInfo.InvariantCulture.DateTimeFormat.GetAbbreviatedDayName(day) : "周" + "日一二三四五六"[(int)day];
 
     // "yyyy-MM-ddTHH:mm" as the sources give local times, or null.
     public static DateTime? Local(string? text)

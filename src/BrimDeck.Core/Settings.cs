@@ -238,13 +238,13 @@ public static class ClockDates
         string day = format switch
         {
             ClockDateFormat.MonthDayDash => date.ToString("MM-dd", invariant),
-            ClockDateFormat.MonthDayWords => english ? date.ToString("MMM d", invariant) : $"{date.Month}月{date.Day}日",
-            ClockDateFormat.YearSlash => english ? date.ToString("M/d/yyyy", invariant) : date.ToString("yyyy/M/d", invariant),
+            ClockDateFormat.MonthDayWords => english && Loc.IsPortuguese ? LocPtDates.Date(date) : english ? date.ToString("MMM d", invariant) : $"{date.Month}月{date.Day}日",
+            ClockDateFormat.YearSlash => english && Loc.IsPortuguese ? date.ToString("d/M/yyyy", invariant) : english ? date.ToString("M/d/yyyy", invariant) : date.ToString("yyyy/M/d", invariant),
             ClockDateFormat.YearDash => date.ToString("yyyy-MM-dd", invariant),
-            ClockDateFormat.YearWords => english ? date.ToString("MMM d, yyyy", invariant) : $"{date.Year}年{date.Month}月{date.Day}日",
+            ClockDateFormat.YearWords => english && Loc.IsPortuguese ? LocPtDates.Date(date, true) : english ? date.ToString("MMM d, yyyy", invariant) : $"{date.Year}年{date.Month}月{date.Day}日",
             _ => date.ToString("M/d", invariant)
         };
-        string name = english ? date.ToString("ddd", invariant) : "周" + "日一二三四五六"[(int)date.DayOfWeek];
+        string name = english && Loc.IsPortuguese ? LocPtDates.Weekday(date.DayOfWeek) : english ? date.ToString("ddd", invariant) : "周" + "日一二三四五六"[(int)date.DayOfWeek];
         return weekday switch { ClockWeekday.Before => name + " " + day, ClockWeekday.Hidden => day, _ => day + " " + name };
     }
 }

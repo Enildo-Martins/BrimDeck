@@ -12,20 +12,20 @@ public static class AgendaText
     private static readonly string[] EnglishMonthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
     // "周日" / "Sun".
-    public static string Weekday(DayOfWeek day) => Loc.T(ChineseWeekdays[(int)day], EnglishWeekdays[(int)day]);
+    public static string Weekday(DayOfWeek day) => Loc.IsPortuguese ? LocPtDates.Weekday(day) : Loc.T(ChineseWeekdays[(int)day], EnglishWeekdays[(int)day]);
 
     // "2026年11月" / "November 2026": the month view's title.
-    public static string Month(int year, int month) => Loc.T($"{year}年{month}月", $"{EnglishMonthNames[month - 1]} {year}");
+    public static string Month(int year, int month) => Loc.IsPortuguese ? LocPtDates.Month(year, month) : Loc.T($"{year}年{month}月", $"{EnglishMonthNames[month - 1]} {year}");
 
     // "11月23日" / "Nov 23"; with the year when it is not yearOf's ("2027年1月2日" / "Jan 2, 2027").
     public static string Date(DateOnly day, int? yearOf = null) => Date(day, yearOf is { } shown && shown != day.Year);
     private static string Date(DateOnly day, bool year)
-        => Loc.T(year ? $"{day.Year}年{day.Month}月{day.Day}日" : $"{day.Month}月{day.Day}日",
+        => Loc.IsPortuguese ? LocPtDates.Date(day.Day, day.Month, year ? day.Year : null) : Loc.T(year ? $"{day.Year}年{day.Month}月{day.Day}日" : $"{day.Month}月{day.Day}日",
             year ? $"{EnglishMonths[day.Month - 1]} {day.Day}, {day.Year}" : $"{EnglishMonths[day.Month - 1]} {day.Day}");
 
     // The day's heading: "11月22日 周日" / "Sun, Nov 22".
     public static string DayTitle(DateOnly day, DateOnly today)
-        => Loc.T($"{Date(day, today.Year)} {Weekday(day.DayOfWeek)}", $"{Weekday(day.DayOfWeek)}, {Date(day, today.Year)}");
+        => Loc.IsPortuguese ? $"{Weekday(day.DayOfWeek)}, {Date(day, today.Year)}" : Loc.T($"{Date(day, today.Year)} {Weekday(day.DayOfWeek)}", $"{Weekday(day.DayOfWeek)}, {Date(day, today.Year)}");
 
     // Beside the heading: "今天", "明天", "后天", "昨天", "前天", "4 天后", "3 天前" (English: "Today", "Tomorrow", "In 2 days",
     // "Yesterday", "2 days ago"), within 30 days; null further away.

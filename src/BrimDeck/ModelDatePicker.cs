@@ -138,7 +138,7 @@ internal sealed class ModelDatePicker : Border
         _body.Children.Add(navigation);
 
         var weekdays = new UniformGrid { Columns = DatePickerMotion.Columns, Rows = 1, Height = 18 };
-        foreach (var day in Loc.IsEnglish ? new[] { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" } : new[] { "一", "二", "三", "四", "五", "六", "日" })
+        foreach (var day in Loc.IsPortuguese ? new[] { "S", "T", "Q", "Q", "S", "S", "D" } : Loc.IsEnglish ? new[] { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" } : new[] { "一", "二", "三", "四", "五", "六", "日" })
         { var label = UI.Centered(day, 10, Hex("textTertiary")); label.TextAlignment = TextAlignment.Center; weekdays.Children.Add(label); }
         _body.Children.Add(weekdays);
 
@@ -344,7 +344,7 @@ internal sealed class ModelDatePicker : Border
             _days[i].Opacity = day <= today ? 1 : Unavailable;
             AutomationProperties.SetName(_days[i], day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
         }
-        _monthText.Text = Loc.IsEnglish ? _month.ToString("MMMM yyyy", Loc.Culture) : _month.ToString("yyyy 年 M 月", CultureInfo.InvariantCulture);
+        _monthText.Text = Loc.IsPortuguese ? LocPtDates.Month(_month.Year, _month.Month) : Loc.IsEnglish ? _month.ToString("MMMM yyyy", Loc.Culture) : _month.ToString("yyyy 年 M 月", CultureInfo.InvariantCulture);
     }
 
     // Brings everything that shows the choice to it: gliding and easing when motion is true, at once otherwise. A month

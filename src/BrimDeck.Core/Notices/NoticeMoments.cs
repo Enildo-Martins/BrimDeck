@@ -102,11 +102,11 @@ public static partial class NoticeMoments
         return moment.AllDay || moment.End is not null ? where : where + Loc.T(" · 时长按 1 小时", " · 1 hour assumed");
     }
 
-    private static string Day(DateTime date, DateTime today) => date.Year == today.Year
+    private static string Day(DateTime date, DateTime today) => Loc.IsPortuguese ? LocPtDates.Date(date, date.Year != today.Year) : date.Year == today.Year
         ? Loc.T($"{date.Month}月{date.Day}日", date.ToString("MMM d", CultureInfo.InvariantCulture))
         : Loc.T($"{date.Year}年{date.Month}月{date.Day}日", date.ToString("MMM d, yyyy", CultureInfo.InvariantCulture));
 
-    private static string Week(DateTime date) => Loc.T("周" + "日一二三四五六"[(int)date.DayOfWeek], date.ToString("ddd", CultureInfo.InvariantCulture));
+    private static string Week(DateTime date) => Loc.IsPortuguese ? LocPtDates.Weekday(date.DayOfWeek) : Loc.T("周" + "日一二三四五六"[(int)date.DayOfWeek], date.ToString("ddd", CultureInfo.InvariantCulture));
 
     private static string Clock(DateTime time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
 

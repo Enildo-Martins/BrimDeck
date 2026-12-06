@@ -188,7 +188,7 @@ internal sealed partial class WeatherView
         if (warning.IssuedAt is { } issued)
         {
             var local = issued.ToOffset(now.Offset).DateTime;
-            string day = local.Date == now.Date ? Loc.T("今天", "today") : local.Date == now.Date.AddDays(-1) ? Loc.T("昨天", "yesterday") : local.ToString(Loc.IsEnglish ? "MMM d" : "M月d日", CultureInfo.InvariantCulture);
+            string day = local.Date == now.Date ? Loc.T("今天", "today") : local.Date == now.Date.AddDays(-1) ? Loc.T("昨天", "yesterday") : Loc.IsPortuguese ? LocPtDates.Date(local) : local.ToString(Loc.IsEnglish ? "MMM d" : "M月d日", CultureInfo.InvariantCulture);
             line.Add(Loc.T($"{day} {WeatherText.Clock(local)} 发布", $"Issued {day} at {WeatherText.Clock(local)}"));
         }
         if (line.Count > 0)

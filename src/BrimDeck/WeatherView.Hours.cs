@@ -143,6 +143,9 @@ internal sealed partial class WeatherView
         {
             var day = at < line.Count ? line[at].Time.Date : now.Date;
             int dayOffset = (int)(day - now.Date).TotalDays;
+            if (Loc.IsPortuguese)
+                return (dayOffset switch { -1 => "Ontem", 0 => "Hoje", 1 => "Amanhã", _ => LocPtDates.WeekdayName(day.DayOfWeek) },
+                    dayOffset is >= -1 and <= 1 ? LocPtDates.DayTitle(day) : LocPtDates.Date(day));
             return (Loc.IsEnglish
                     ? dayOffset switch { -1 => "Yesterday", 0 => "Today", 1 => "Tomorrow", _ => day.ToString("dddd", CultureInfo.InvariantCulture) }
                     : dayOffset switch { -1 => "昨天", 0 => "今天", 1 => "明天", 2 => "后天", 3 => "大后天", _ => WeatherText.Weekday(day.DayOfWeek) },
