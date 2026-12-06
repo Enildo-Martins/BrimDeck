@@ -96,6 +96,7 @@ public sealed partial class SettingsWindow
                 [(MonitorProcessView.Auto, Loc.T("自动", "Auto")), (MonitorProcessView.Compact, Loc.T("简略", "Compact")), (MonitorProcessView.Detailed, Loc.T("详细", "Detailed"))],
                 v => Resize(s => s.MonitorProcessView = v, DeckPage.Monitor), keepPreview: true),
             MusicChoice(Loc.T("刷新间隔", "Update interval"), S.MonitorInterval, [(1, Loc.T("1 秒", "1 s")), (2, Loc.T("2 秒", "2 s"))], v => Change(s => s.MonitorInterval = v)));
+        EnergyOptions();
         SectionTitle(Loc.T("来源", "Sources"));
         Group(MusicChoice(Loc.T("显卡占用率", "GPU usage"), S.MonitorGpuUsage,
             [(GpuUsageSource.Driver, Loc.T("显卡驱动", "GPU driver")), (GpuUsageSource.Windows, "Windows")], v => Change(s => s.MonitorGpuUsage = v),
@@ -703,5 +704,45 @@ public sealed partial class SettingsWindow
             sizes.Children.Add(choice);
         }
         QuickSizeRow(sizes);
+    }
+    // The energy cost on the power line: whether the power is read in the background, the tariff in reais per kWh (typed with a comma or a
+    // dot), watts the reading leaves out and the day the meter is read (the billing cycle starts there).
+    private void EnergyOptions()
+    {
+        SectionTitle(Loc.T("电费", "Energy cost"));
+        var tariff = new TextBox
+        {
+            Style = (Style)FindResource("SettingsNumber"), Width = 64, VerticalAlignment = VerticalAlignment.Center,
+            Text = S.EnergyTariff > 0 ? S.EnergyTariff.ToString("0.00####", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) : ""
+        };
+        AutomationProperties.SetName(tariff, Loc.T("电价", "Tariff (R$/kWh)"));
+        void Commit()
+        {
+            double next = tariff.Text.Trim().Length == 0 ? 0 : EnergyLedger.ParseTariff(tariff.Text) ?? S.EnergyTariff;
+            tariff.Text = next > 0 ? next.ToString("0.00####", System.Globalization.CultureInfo.GetCultureInfo("pt-BR")) : "";
+            if (Math.Abs(next - S.EnergyTariff) > 1e-9) Change(s => s.EnergyTariff = next);
+        }
+        tariff.LostKeyboardFocus += (_, _) => Commit();
+        tariff.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Commit(); e.Handled = true; } };
+        var tariffBox = new Border
+        {
+            Child = tariff, Background = UI.Brush(_palette.Input), BorderBrush = UI.Brush(_palette.InputBorder), BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(6), Padding = new Thickness(6, 2, 6, 2), VerticalAlignment = VerticalAlignment.Center
+        };
+        string extraTitle = Loc.T("固定附加", "Fixed extra"), dayTitle = Loc.T("抄表日", "Meter reading day");
+        var extra = NumericControls(extraTitle, S.EnergyExtraWatts, 0, 500, 5, "W", v => Change(s => s.EnergyExtraWatts = (int)v)).Number;
+        var day = NumericControls(dayTitle, S.EnergyBillingDay, 1, 31, 1, "", v => Change(s => s.EnergyBillingDay = (int)v)).Number;
+        Group(Toggle(Loc.T("始终读取功率", "Keep reading the power"), S.EnergyAlwaysRead, v => Change(s => s.EnergyAlwaysRead = v),
+                help: Loc.T("在后台读取功率，监控关闭时今日与本期也继续累计。会占用少量 CPU。",
+                    "Reads the power in the background so today and the billing cycle keep counting while the monitor is closed. Uses a little CPU.")),
+            Row(Loc.T("电价", "Tariff (R$/kWh)"), tariffBox,
+                help: () => Loc.T("电费单上每度电的价格（含税：总金额 ÷ 用电量）。留空或 0 则显示 kWh。",
+                    "The price per kWh on your electricity bill, taxes included (total of the bill ÷ kWh used). Empty or 0 shows kWh.")),
+            Row(extraTitle, extra,
+                help: () => Loc.T("读数未包含的功率（显示器、硬盘、风扇、音箱），按读取时长累加。",
+                    "Watts the reading leaves out (monitor, drives, fans, speakers), added for the time the PC was read.")),
+            Row(dayTitle, day,
+                help: () => Loc.T("每月抄表的日期；功率行的本期从这一天算起。",
+                    "The day of the month the meter is read; the month on the power line starts there.")));
     }
 }

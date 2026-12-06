@@ -61,6 +61,14 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
   sem o atraso de ~1 s que existia antes.
 - Temperatura da CPU via o serviço de sensores avançados (ver [Sensores avançados](#sensores-avançados-temperatura-da-cpu)).
 
+### ⚡ Custo de energia em reais
+- A linha de potência do monitor mostra **"Hoje R$ x · Mês R$ y"**: quanto o PC gastou no dia e no ciclo da conta de luz.
+- Em *Configurações › Monitor › Custo de energia*: tarifa em R$/kWh (vírgula ou ponto; vazio mostra em kWh), acréscimo
+  fixo em W para o que a leitura não pega (monitor, discos…), dia da leitura do medidor (início do ciclo) e
+  **"Ler a potência sempre"**, que continua contando em segundo plano com o monitor fechado.
+- O tooltip da linha detalha kWh e R$ de hoje e do ciclo. O histórico fica em `%LOCALAPPDATA%\BrimDeck\energy.json`.
+- É uma estimativa: a potência vem dos sensores (ou da soma CPU + GPU), não de um medidor na tomada.
+
 ## Arquivos alterados e adicionados
 
 | Arquivo | O que faz |
@@ -73,6 +81,7 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
 | `src/BrimDeck/SettingsApps.cs` | Configurações da página de Apps |
 | `src/BrimDeck/MonitorPanel.cs` | Sensores sem atraso ao abrir |
 | `src/BrimDeck/MainWindow*.cs`, `MainWindow.xaml`, `SettingsWindow.cs`, `UsagePanel.cs`, `DevicesPanel.cs` | Integração da nova página e ajustes de layout |
+| `src/BrimDeck.Core/EnergyLedger.cs`, `src/BrimDeck/EnergyStore.cs`, `MonitorPower.cs`, `SettingsMonitor.cs` | Custo de energia: kWh por dia, ciclo da conta, R$ e configurações |
 | `scripts/Instalar-Local.ps1` | Compila e instala a versão local com um comando |
 
 ## Como compilar e instalar
