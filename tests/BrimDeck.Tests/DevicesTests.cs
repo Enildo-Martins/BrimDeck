@@ -188,30 +188,64 @@ static class DevicesTests
             && nulls.Serialize().Contains("\"percent\": 80", StringComparison.Ordinal)
             && older.Of(mouse with { Percent = 60 }, start.AddMinutes(10)).TimeLeft == TimeSpan.FromMinutes(30));
 
-        // A learned rate: the first change only starts an interval; each interval seen end to end moves the rate by RateWeight.
+        // A learned rate: the first change only starts an interval; each interval seen end to end moves the hours per percent by
+        // RateWeight.
         var ema = new DeviceBatteryPace();
         var at = Drain(ema, mouse, start, 90, 88, TimeSpan.FromMinutes(30));
         var firstRate = ema.Of(mouse with { Percent = 88 }, at).TimeLeft is { } fr && Nearly(fr, TimeSpan.FromHours(44));
         at = Drain(ema, mouse, at, 88, 87, TimeSpan.FromMinutes(15));
-        // 2 %/h, then an interval at 4 %/h: 2 + 0.25 * (4 - 2) = 2.5 %/h -> 87 / 2.5 = 34.8 h, shown in hours.
-        var emaLeft = ema.Of(mouse with { Percent = 87 }, at).TimeLeft is { } el && Nearly(el, TimeSpan.FromHours(34.8));
-        var emaStatus = ema.Status(mouse with { Percent = 87 }, at) == Loc.T("约 35 小时 可用", "~35 h left");
-        // An interval with a gap longer than MaxAway does not teach: the rate stays 2.5 %/h.
+        // 0.5 h per %, then an interval of 0.25 h: 0.5 + 0.25 * (0.25 - 0.5) = 0.4375 h per % -> 87 * 0.4375 = 38.06 h, in hours.
+        var emaLeft = ema.Of(mouse with { Percent = 87 }, at).TimeLeft is { } el && Nearly(el, TimeSpan.FromHours(87 * 0.4375));
+        var emaStatus = ema.Status(mouse with { Percent = 87 }, at) == Loc.T("约 38 小时 可用", "~38 h left");
+        // An interval with a gap longer than MaxAway does not teach: it stays 0.4375 h per %.
         var gapAt = at;
         Watch(ema, mouse with { Percent = 87 }, gapAt, gapAt.AddMinutes(2));
         Watch(ema, mouse with { Percent = 87 }, gapAt.AddMinutes(5), gapAt.AddMinutes(10));
         ema.Observe([mouse with { Percent = 86 }], gapAt.AddMinutes(10));
-        var gapIgnored = ema.Of(mouse with { Percent = 86 }, gapAt.AddMinutes(10)).TimeLeft is { } gl && Nearly(gl, TimeSpan.FromHours(86 / 2.5));
+        var gapIgnored = ema.Of(mouse with { Percent = 86 }, gapAt.AddMinutes(10)).TimeLeft is { } gl && Nearly(gl, TimeSpan.FromHours(86 * 0.4375));
         // After a pause (estimates off, or nothing read) the next change does not teach either.
         var pauseAt = gapAt.AddMinutes(10);
         Watch(ema, mouse with { Percent = 86 }, pauseAt, pauseAt.AddMinutes(5));
         ema.Pause();
         Watch(ema, mouse with { Percent = 86 }, pauseAt.AddMinutes(6), pauseAt.AddMinutes(8));
         ema.Observe([mouse with { Percent = 85 }], pauseAt.AddMinutes(8));
-        var pauseIgnored = ema.Of(mouse with { Percent = 85 }, pauseAt.AddMinutes(8)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromHours(85 / 2.5));
-        var emaKept = DeviceBatteryPace.FromFile(ema.Serialize(), pauseAt.AddMinutes(8)).Of(mouse with { Percent = 85 }, pauseAt.AddMinutes(8)).TimeLeft is { } ek && Nearly(ek, TimeSpan.FromHours(85 / 2.5));
+        var pauseIgnored = ema.Of(mouse with { Percent = 85 }, pauseAt.AddMinutes(8)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromHours(85 * 0.4375));
+        var emaKept = DeviceBatteryPace.FromFile(ema.Serialize(), pauseAt.AddMinutes(8)).Of(mouse with { Percent = 85 }, pauseAt.AddMinutes(8)).TimeLeft is { } ek && Nearly(ek, TimeSpan.FromHours(85 * 0.4375));
         check("Devices pace: a learned rate follows seen intervals by a moving average, gaps and pauses do not teach, and it is kept in the file",
             firstRate && emaLeft && emaStatus && gapIgnored && pauseIgnored && emaKept);
+
+        // A meter that wavers by a percent and comes back teaches nothing, a short interval cannot multiply the rate, and a rise
+        // of more than a percent (a recharge the device does not report) starts over.
+        var wobble = new DeviceBatteryPace();
+        var w = Drain(wobble, mouse, start, 90, 88, TimeSpan.FromHours(1));
+        void Step(int percent, DateTimeOffset from, DateTimeOffset to)
+        {
+            Watch(wobble, mouse with { Percent = percent }, from, to);
+            wobble.Observe([mouse with { Percent = percent }], to);
+        }
+        Watch(wobble, mouse with { Percent = 88 }, w, w.AddMinutes(30));
+        Step(89, w.AddMinutes(30), w.AddMinutes(30));
+        Step(89, w.AddMinutes(30), w.AddMinutes(33));
+        Step(88, w.AddMinutes(33), w.AddMinutes(33));
+        Watch(wobble, mouse with { Percent = 88 }, w.AddMinutes(33), w.AddHours(1));
+        Step(87, w.AddHours(1), w.AddHours(1));
+        // 88 -> 89 -> 88 is the meter wavering: the interval runs from 88 to 87 over the whole hour, still 1 h per % -> 87 h.
+        var wavered = wobble.Of(mouse with { Percent = 87 }, w.AddHours(1)).TimeLeft is { } wl && Nearly(wl, TimeSpan.FromHours(87));
+        var shortAt = w.AddHours(1).AddMinutes(3);
+        Watch(wobble, mouse with { Percent = 87 }, w.AddHours(1), shortAt);
+        Step(86, shortAt, shortAt);
+        // A 3-minute interval: 1 + 0.25 * (0.05 - 1) = 0.7625 h per % -> 86 * 0.7625 = 65.6 h. Averaging the rate would give
+        // 1 + 0.25 * (20 - 1) = 5.75 %/h, about 15 h.
+        var cutShort = wobble.Of(mouse with { Percent = 86 }, shortAt).TimeLeft is { } sl && Nearly(sl, TimeSpan.FromHours(86 * 0.7625));
+        var rechargeAt = shortAt.AddMinutes(1);
+        Watch(wobble, mouse with { Percent = 86 }, shortAt, rechargeAt);
+        Step(95, rechargeAt, rechargeAt);
+        Watch(wobble, mouse with { Percent = 95 }, rechargeAt, rechargeAt.AddMinutes(30));
+        Step(94, rechargeAt.AddMinutes(30), rechargeAt.AddMinutes(30));
+        // The 30 minutes from 95 to 94 do not teach: where within 95 % the charge stood is unknown. Still 0.7625 h per %.
+        var restarted = wobble.Of(mouse with { Percent = 94 }, rechargeAt.AddMinutes(30)).TimeLeft is { } rl && Nearly(rl, TimeSpan.FromHours(94 * 0.7625));
+        check("Devices pace: a wavering meter does not teach, a short interval moves hours per percent, and a rise starts over",
+            wavered && cutShort && restarted);
 
         // Ticks exactly MaxAway apart keep the device in view; a second more is a gap and nothing is learned.
         bool LearnsWith(TimeSpan tick)

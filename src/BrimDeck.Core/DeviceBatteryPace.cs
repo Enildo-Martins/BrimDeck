@@ -10,10 +10,12 @@ public readonly record struct DeviceBatteryEstimate(TimeSpan? TimeLeft, TimeSpan
 // existing reports only: it never asks a device for anything further. Kept across runs in device-battery-pace.json
 // (DeviceBatteryPaceStore), one file for every profile; turning the setting off keeps it, and only Clear in the settings erases it.
 //
-// Each device learns a rate per mode (discharging, charging) in percent per hour of use. Every interval between two consecutive
-// percent changes that BrimDeck saw from start to end (no gap longer than MaxAway in between) moves the learned rate toward that
-// interval's rate by RateWeight. An interval with a gap (BrimDeck closed, devices not read, the device gone, the PC asleep) does
-// not teach anything, as it is unknown whether the device was used then. The estimate is the charge left (or to fill) divided by
+// Each device learns a rate per mode (discharging, charging) in percent per hour of use. Every time the percent goes past the
+// furthest it had reached (lower while discharging, higher while charging) and BrimDeck saw the device from that earlier change
+// to this one (no gap longer than MaxAway in between), the hours that took per percent move the learned hours per percent toward
+// it by RateWeight. A reading that goes back by a percent and returns is a meter wavering and teaches nothing. An interval with a
+// gap (BrimDeck closed, devices not read, the device gone, the PC asleep) does not teach anything either, as it is unknown whether
+// the device was used then. The estimate is the charge left (or to fill) divided by
 // the learned rate, so it is hours of use. Until a device has learned a rate in its present mode, the estimate falls back to the
 // slope of its recent readings over elapsed time. Call Observe on a steady tick while estimates are on so a gap can be told apart
 // from a stable percent.
@@ -30,12 +32,13 @@ public sealed class DeviceBatteryPace
     public static readonly TimeSpan TickEvery = TimeSpan.FromSeconds(30);
     // Longer than this since the device was last seen: BrimDeck was away or the device left the list; the interval has a gap.
     public static readonly TimeSpan MaxAway = TimeSpan.FromMinutes(2);
-    // Weight of the newest seen interval in the learned rate. A quarter follows a real change in use within a few percent while one
-    // odd interval moves the estimate by a quarter of its difference at most.
+    // Weight of the newest seen interval in the learned hours per percent. A quarter follows a real change in use within a few
+    // percent while one odd interval moves the estimate by a quarter of its difference at most. The hours are averaged, not the
+    // rate, so an interval cut short (a percent read late, then the next one early) cannot multiply the rate.
     public const double RateWeight = 0.25;
     // Two percent changes closer than this are a meter settling, not use; that interval does not teach the rate.
     public static readonly TimeSpan MinInterval = TimeSpan.FromMinutes(1);
-    // A 1 % bump from a reconnect or a coarse meter is noise; more than that starts a new slope.
+    // A 1 % bump from a reconnect or a coarse meter is noise; more than that starts a new slope, and a new interval to learn from.
     public const int ReverseSlackPercent = 1;
     // Slower than this (percent per hour) gives no estimate: a charger that barely moves it, or a device that is not being used.
     private const double SlowestCharge = 0.5, SlowestDischarge = 0.05;
@@ -61,8 +64,10 @@ public sealed class DeviceBatteryPace
         public double? In(bool charging) => charging ? Charge : Discharge;
         public bool Any => Discharge is not null || Charge is not null;
     }
-    // The last percent change BrimDeck saw happen, with the device in view ever since.
-    private readonly record struct Edge(DateTimeOffset At, int Percent, bool Charging);
+    // The furthest percent the device has reached in its present mode while in view, and when BrimDeck saw it get there. At is
+    // null for the percent it had when it came into view, the mode changed or a bump reset it: where within that percent the
+    // charge stood is unknown, so the interval up to the next change cannot be timed.
+    private readonly record struct Edge(DateTimeOffset? At, int Percent, bool Charging);
 
     private readonly Dictionary<string, List<Sample>> _series = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Rates> _rates = new(StringComparer.Ordinal);
@@ -133,19 +138,25 @@ public sealed class DeviceBatteryPace
 
                 bool inView = _lastSeen.TryGetValue(key, out var lastSeen) && now >= lastSeen && now - lastSeen <= MaxAway;
                 _lastSeen[key] = now;
-                if (!inView) _edges.Remove(key);
+                if (!inView || !_edges.TryGetValue(key, out var edge) || edge.Charging != charging)
+                    _edges[key] = new Edge(null, percent, charging);
+                else
+                {
+                    int ahead = charging ? percent - edge.Percent : edge.Percent - percent;
+                    // Past the furthest percent so far: the interval since BrimDeck saw it reach that percent is timed at both ends.
+                    if (ahead > 0)
+                    {
+                        if (edge.At is { } from) Learn(key, now - from, ahead, charging);
+                        _edges[key] = new Edge(now, percent, charging);
+                    }
+                    // Back by more than a wavering meter: a recharge the device does not report, or a reconnect; start over.
+                    else if (-ahead > ReverseSlackPercent) _edges[key] = new Edge(null, percent, charging);
+                }
 
                 if (list.Count > 0)
                 {
                     var last = list[^1];
                     if (last.Percent == percent && last.Charging == charging) continue;
-                    // Only a percent change seen as it happened, in the same mode, ends one interval and starts the next.
-                    if (inView && last.Charging == charging)
-                    {
-                        if (_edges.TryGetValue(key, out var edge) && edge.Charging == charging) Learn(key, edge, now, percent, charging);
-                        _edges[key] = new Edge(now, percent, charging);
-                    }
-                    else _edges.Remove(key);
                 }
                 list.Add(new Sample(now, percent, charging));
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
@@ -164,15 +175,15 @@ public sealed class DeviceBatteryPace
         }
     }
 
-    // Moves the learned rate toward this interval's rate. A step against the mode, or one too quick to be use, teaches nothing.
-    private void Learn(string key, Edge from, DateTimeOffset now, int percent, bool charging)
+    // Moves the learned hours per percent toward this interval's, and keeps the result as a rate. An interval too quick to be use
+    // teaches nothing.
+    private void Learn(string key, TimeSpan span, int moved, bool charging)
     {
-        int moved = charging ? percent - from.Percent : from.Percent - percent;
-        var span = now - from.At;
         if (moved <= 0 || span < MinInterval) return;
-        double rate = moved / span.TotalHours;
+        double perPercent = span.TotalHours / moved;
         var rates = _rates.TryGetValue(key, out var kept) ? kept : default;
-        double next = rates.In(charging) is { } old ? old + RateWeight * (rate - old) : rate;
+        double learned = rates.In(charging) is { } old ? 1 / old + RateWeight * (perPercent - 1 / old) : perPercent;
+        double next = 1 / learned;
         _rates[key] = charging ? rates with { Charge = next } : rates with { Discharge = next };
         Dirty = true;
     }
