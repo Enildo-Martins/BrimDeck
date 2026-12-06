@@ -161,9 +161,10 @@ public partial class MainWindow
         if (IsMonitorPage) { RenderMonitor(); return; }
         if (IsShelfPage) { RenderShelf(lazy: true); return; }
         if (CurrentPage == DeckPage.Devices) { RenderDevices(); return; }
+        if (CurrentPage == DeckPage.Apps) { RenderApps(); return; }
         // Only a page that was on screen hands over; one that arrives by the page switch or with the panel opening comes in whole.
         bool shown = UsageContent.IsVisible && _expanded && !_preview;
-        MusicContent.Visibility = Visibility.Collapsed; MonitorContent.Visibility = Visibility.Collapsed; ShelfContent.Visibility = Visibility.Collapsed; DevicesContent.Visibility = Visibility.Collapsed; UsageContent.Visibility = Visibility.Visible;
+        MusicContent.Visibility = Visibility.Collapsed; MonitorContent.Visibility = Visibility.Collapsed; ShelfContent.Visibility = Visibility.Collapsed; DevicesContent.Visibility = Visibility.Collapsed; AppsContent.Visibility = Visibility.Collapsed; UsageContent.Visibility = Visibility.Visible;
         if (!Settings.UsagePage) _details = false;
         RefreshStatus();
         if (_detailPopup is not null) { _flippedColumn = null; return; }
@@ -720,12 +721,13 @@ public partial class MainWindow
     {
         var entries = Entries(snapshot, days);
         var row = new Grid { Height = layout.FootRow };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(layout.CaptionWidth) });
+        // Portuguese captions are wider than the English ones the column was sized for; they take their own width, unspread.
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Loc.IsPortuguese ? Math.Max(layout.CaptionWidth, Math.Ceiling(captionWidth) + 8) : layout.CaptionWidth) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = grouped ? GridLength.Auto : new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
         // Captions end on one vertical line, so "今日" and "七日" stack cleanly and both figures start at the same distance.
-        var caption = new JustifiedText(label, layout.Foot, Look.Tertiary, captionWidth)
+        var caption = new JustifiedText(label, layout.Foot, Look.Tertiary, Loc.IsPortuguese ? JustifiedText.NaturalWidth(label, layout.Foot) : captionWidth)
         { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         row.Children.Add(caption);
         // Each row prices its records once; the figure and its tooltip share the result.

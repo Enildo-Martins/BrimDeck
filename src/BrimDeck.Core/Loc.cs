@@ -9,16 +9,30 @@ namespace BrimDeck.Core;
 // are shown, by Label.
 public static class Loc
 {
-    public const string Chinese = "zh-CN", English = "en-US";
+    public const string Chinese = "zh-CN", English = "en-US", Portuguese = "pt-BR";
+    // Portuguese is written in Latin letters as English is, so the code paths that set English text out serve it too:
+    // IsEnglish holds for both, and the English text of each pair is translated where it is asked for (LocPt).
     public static bool IsEnglish { get; private set; }
-    public static string Language => IsEnglish ? English : Chinese;
-    public static CultureInfo Culture => CultureInfo.GetCultureInfo(Language);
+    public static bool IsPortuguese { get; private set; }
+    public static string Language => IsPortuguese ? Portuguese : IsEnglish ? English : Chinese;
+    // Numbers and dates keep the English forms the texts were written around.
+    public static CultureInfo Culture => CultureInfo.GetCultureInfo(IsEnglish ? English : Chinese);
 
-    public static void Use(string language) => IsEnglish = Normalize(language) == English;
-    public static string Normalize(string? language) => language == Chinese ? Chinese : English;
-    public static string T(string chinese, string english) => IsEnglish ? english : chinese;
+    public static void Use(string language)
+    {
+        var normalized = Normalize(language);
+        IsPortuguese = normalized == Portuguese;
+        IsEnglish = normalized != Chinese;
+    }
+    public static string Normalize(string? language) => language == Chinese ? Chinese
+        : language is not null && language.StartsWith("pt", StringComparison.OrdinalIgnoreCase) ? Portuguese : English;
+    public static string T(string chinese, string english) => IsPortuguese ? LocPt.Translate(english) : IsEnglish ? english : chinese;
     // An English count with its noun: "1 item", "2 items".
-    public static string Count(long count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
+    public static string Count(long count, string one, string many)
+    {
+        var noun = count == 1 ? one : many;
+        return $"{count} {(IsPortuguese ? LocPt.Translate(noun) : noun)}";
+    }
     // Chinese text built around a name that may be Chinese or Latin ("请先在 {name} 中登录"): the spaces kept beside a Latin name are
     // dropped where they fall between two Chinese characters.
     public static string Joined(string chinese) => CjkSpace.Replace(chinese, "");
@@ -27,7 +41,7 @@ public static class Loc
     // The Windows display language decides the language of a first start and of "恢复默认". Every Chinese variant,
     // Traditional included, shows Simplified Chinese; any other language shows English.
     public static string SystemLanguage() => SystemLanguage(CultureInfo.CurrentUICulture);
-    public static string SystemLanguage(CultureInfo culture) => culture.TwoLetterISOLanguageName == "zh" ? Chinese : English;
+    public static string SystemLanguage(CultureInfo culture) => culture.TwoLetterISOLanguageName switch { "zh" => Chinese, "pt" => Portuguese, _ => English };
 
     private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
     {
@@ -52,6 +66,11 @@ public static class Loc
     {
         if (!IsEnglish || text.Length == 0) return text;
         if (text.Contains('·')) return string.Join(" · ", text.Split('·').Select(part => Label(part.Trim())));
+        var english = EnglishLabel(text);
+        return IsPortuguese ? LocPt.Label(english) : english;
+    }
+    private static string EnglishLabel(string text)
+    {
         if (Labels.TryGetValue(text, out var english)) return english;
         if (Regex.Match(text, @"^(\d+) 分钟(额度)?$") is { Success: true } minutes)
             return minutes.Groups[1].Value + "-minute" + (minutes.Groups[2].Success ? " limit" : "");

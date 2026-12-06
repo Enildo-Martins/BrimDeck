@@ -39,3 +39,7 @@ output/
 
 # Local development notes: architecture, design decisions, plans, release steps
 dev-docs/
+
+# Esta cópia (fork pt-BR): o app instalado neste PC e saídas de publish locais
+app/
+out/

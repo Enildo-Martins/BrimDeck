@@ -35,6 +35,10 @@ public partial class MainWindow
                     _monitorView?.CloseCard();
                     _monitorView = null; _monitorKey = ""; _monitorPlan = null;
                     break;
+                case DeckPage.Apps:
+                    held |= _appsBuilt;
+                    AppsContent.Children.Clear(); _appsBuilt = false; _appsKey = ""; _appsIcons.Clear(); _volumeBar?.Dispose(); _volumeBar = null; _mixer?.Dispose(); _mixer = null; _tilesPanel = null; _tilesHost = null;
+                    break;
                 case DeckPage.Devices:
                     held |= _devicesView is not null;
                     _devicesView = null; _devicesKey = ""; _devicesLayout = null;
