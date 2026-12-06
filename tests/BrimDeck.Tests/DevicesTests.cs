@@ -200,29 +200,70 @@ static class DevicesTests
         check("Devices pace: pause drops the last-seen time but keeps the readings",
             paused.Of(mouse with { Percent = 70 }, start.AddMinutes(16)).TimeLeft is { } pl && Nearly(pl, TimeSpan.FromMinutes(105)));
 
-        // A drop that happens while the device is away has no recognized time: the slope starts at the sample after the return.
+        // Hybrid time basis. A drop that happens while the device is away (seen 1 h of 15 h) uses the elapsed time.
         var away = new DeviceBatteryPace();
         away.Observe([mouse], start);
         Watch(away, mouse, start, start.AddHours(1));
         away.Observe([mouse with { Percent = 60 }], start.AddHours(15));
-        var awayCollecting = away.Of(mouse with { Percent = 60 }, start.AddHours(15)) is { TimeLeft: null, TimeToFull: null }
-            && away.Status(mouse with { Percent = 60 }, start.AddHours(15)) is { Length: > 0 };
+        // 20 % over 15 h elapsed -> 60 / (20 / 15) = 45 h; never collecting after the return.
+        var awayLeft = away.Of(mouse with { Percent = 60 }, start.AddHours(15)).TimeLeft is { } al && Nearly(al, TimeSpan.FromHours(45))
+            && away.Status(mouse with { Percent = 60 }, start.AddHours(15)) is { } awayStatus && !awayStatus.Contains("收集", StringComparison.Ordinal) && !awayStatus.Contains("Collecting", StringComparison.Ordinal);
         Watch(away, mouse with { Percent = 60 }, start.AddHours(15), start.AddHours(15).AddMinutes(10));
         away.Observe([mouse with { Percent = 50 }], start.AddHours(15).AddMinutes(10));
-        // 10 % over 10 minutes after the return -> 60 %/h -> 50 / 60 h, not a slope back to the 80 % before the gap.
-        var awayLeft = away.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft is { } al && Nearly(al, TimeSpan.FromMinutes(50));
         var awayAgain = DeviceBatteryPace.FromFile(away.Serialize(), start.AddHours(15).AddMinutes(10));
-        var awayKept = awayAgain.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft is { } ak && Nearly(ak, TimeSpan.FromMinutes(50));
-        // A known device keeps its last estimate across the same return.
+        // 30 % over 15 h 10 min elapsed -> 50 / (30 / (15 + 10 / 60)) h.
+        var awayNext = away.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft;
+        var awayExpected = TimeSpan.FromHours(50 / (30 / (15 + 10 / 60.0)));
+        var awayKept = awayNext is { } an && Nearly(an, awayExpected)
+            && awayAgain.Of(mouse with { Percent = 50 }, start.AddHours(15).AddMinutes(10)).TimeLeft is { } ak && Nearly(ak, awayExpected);
+        // Seen for 8 h of 10 h elapsed (a 2 h break) uses the seen time; so does exactly half of the elapsed time or more.
+        var mostlyPlain = new DeviceBatteryPace();
+        mostlyPlain.Observe([mouse], start);
+        Watch(mostlyPlain, mouse, start, start.AddHours(6));
+        Watch(mostlyPlain, mouse, start.AddHours(8), start.AddHours(10));
+        mostlyPlain.Observe([mouse with { Percent = 70 }], start.AddHours(10));
+        // Seen 8 h of 10 h elapsed -> 10 % / 8 h -> 70 / 1.25 = 56 h (elapsed time would give 70 h).
+        var mostlyLeft = mostlyPlain.Of(mouse with { Percent = 70 }, start.AddHours(10)).TimeLeft is { } ml && Nearly(ml, TimeSpan.FromHours(56));
+        TimeSpan? Share(TimeSpan seen)
+        {
+            var pace = new DeviceBatteryPace();
+            pace.Observe([mouse], start);
+            Watch(pace, mouse, start, start + seen);
+            pace.Observe([mouse with { Percent = 70 }], start.AddHours(2));
+            return pace.Of(mouse with { Percent = 70 }, start.AddHours(2)).TimeLeft;
+        }
+        // Exactly half seen: 10 % / 1 h -> 7 h. Under half (55 min): 10 % / 2 h elapsed -> 14 h. Over half (65 min): 70 / (10 / (65 / 60)) h.
+        var half = Share(TimeSpan.FromHours(1)) is { } hl && Nearly(hl, TimeSpan.FromHours(7));
+        var below = Share(TimeSpan.FromMinutes(55)) is { } bl && Nearly(bl, TimeSpan.FromHours(14));
+        var above = Share(TimeSpan.FromMinutes(65)) is { } abl && Nearly(abl, TimeSpan.FromHours(70 / (10 / (65 / 60.0))));
+        // Never seen between the readings (a single heartbeat at each end) is elapsed time too.
+        var unseen = new DeviceBatteryPace();
+        unseen.Observe([mouse], start);
+        unseen.Observe([mouse with { Percent = 70 }], start.AddHours(5));
+        var unseenLeft = unseen.Of(mouse with { Percent = 70 }, start.AddHours(5)).TimeLeft is { } ul && Nearly(ul, TimeSpan.FromHours(35));
+        // A known device keeps an estimate across a return and never goes back to collecting: elapsed time over the whole slope.
         var known = new DeviceBatteryPace();
         known.Observe([mouse], start);
         Watch(known, mouse, start, start.AddMinutes(10));
         known.Observe([mouse with { Percent = 60 }], start.AddMinutes(10));
         Watch(known, mouse with { Percent = 60 }, start.AddMinutes(10), start.AddMinutes(20));
         known.Observe([mouse with { Percent = 40 }], start.AddHours(12));
-        var keptEstimate = known.Of(mouse with { Percent = 40 }, start.AddHours(12)).TimeLeft is not null;
-        check("Devices pace: a drop while the device was away starts a new slope, and a known device keeps its last estimate",
-            awayCollecting && awayLeft && awayKept && keptEstimate);
+        // 40 % over 12 h elapsed -> 40 / (40 / 12) = 12 h.
+        var keptEstimate = known.Of(mouse with { Percent = 40 }, start.AddHours(12)).TimeLeft is { } kl && Nearly(kl, TimeSpan.FromHours(12))
+            && known.Status(mouse with { Percent = 40 }, start.AddHours(12)) is { } knownStatus && !knownStatus.Contains("收集", StringComparison.Ordinal) && !knownStatus.Contains("Collecting", StringComparison.Ordinal);
+        check("Devices pace: a drop while away uses elapsed time, seen time counts from half of the elapsed time, and a known device keeps an estimate",
+            awayLeft && awayKept && mostlyLeft && half && below && above && unseenLeft && keptEstimate);
+
+        // Files from before the clock was stored: gaps up to 24 h count as seen, longer ones are capped at 24 h.
+        var legacyJson = "[{\"key\":\"bt:AA\",\"samples\":[{\"at\":\"2026-03-01T00:00:00+00:00\",\"percent\":80,\"charging\":false},{\"at\":\"2026-03-02T12:00:00+00:00\",\"percent\":70,\"charging\":false}]}]";
+        var legacyNow = new DateTimeOffset(2026, 3, 2, 12, 0, 0, TimeSpan.Zero);
+        var legacy = DeviceBatteryPace.FromFile(legacyJson, legacyNow);
+        // A 36 h gap is capped at 24 h, seen for two thirds of the elapsed time: 10 % / 24 h -> 70 / (10 / 24) = 168 h (a 3 h cap gave 252 h).
+        var legacyLeft = legacy.Of(mouse with { Percent = 70 }, legacyNow).TimeLeft is { } ll && Nearly(ll, TimeSpan.FromHours(168));
+        var legacyShort = DeviceBatteryPace.FromFile(legacyJson.Replace("2026-03-02T12:00:00", "2026-03-01T20:00:00"), legacyNow);
+        // A 20 h gap counts in full: 10 % / 20 h -> 70 / 0.5 = 140 h.
+        var legacyFull = legacyShort.Of(mouse with { Percent = 70 }, legacyNow).TimeLeft is { } lf && Nearly(lf, TimeSpan.FromHours(140));
+        check("Devices pace: old files count gaps up to 24 h as seen", legacyLeft && legacyFull);
 
         // Regressions (c31b4422): case recharge / unreported cable charge resets slope, multi-day discharge estimates, full/slow stop collecting.
         var buds = new DeviceBatteryPace();
@@ -263,7 +304,7 @@ static class DevicesTests
             && slow.Status(mouse with { Percent = 50 }, start.AddHours(30)) is null
             && new DeviceBatteryPace().Status(mouse with { Percent = 50 }, start) is { Length: > 0 });
 
-        // Away overnight does not count; only the hour BrimDeck kept seeing the headset does.
+        // Seen for 1 h of the 15 h between the readings: the elapsed time counts, not just the hour BrimDeck kept seeing the headset.
         var idle = new DeviceBatteryPace();
         var headset = Bt("CC", 60, "Headset", DeviceKind.Headphones);
         idle.Observe([headset], start);
@@ -271,8 +312,9 @@ static class DevicesTests
         Watch(idle, headset with { Percent = 55 }, start.AddHours(14), start.AddHours(15));
         idle.Observe([headset with { Percent = 50 }], start.AddHours(15));
         var afterIdle = idle.Of(headset with { Percent = 50 }, start.AddHours(15));
-        check("Devices pace: time away from BrimDeck does not count",
-            afterIdle.TimeLeft is { } sessionLeft && Math.Abs(sessionLeft.TotalHours - 10) < 0.05);
+        // 10 % over 15 h elapsed -> 50 / (10 / 15) = 75 h.
+        check("Devices pace: mostly unseen time between readings uses the elapsed time",
+            afterIdle.TimeLeft is { } sessionLeft && Math.Abs(sessionLeft.TotalHours - 75) < 0.05);
 
         // A reconnect bump starts a new slope; only recognition after the bump counts.
         var bump = new DeviceBatteryPace();
@@ -285,22 +327,21 @@ static class DevicesTests
         check("Devices pace: a reverse bump starts a fresh session slope",
             afterBump.TimeLeft is { } bumpLeft && bumpLeft < TimeSpan.FromHours(12) && bumpLeft > TimeSpan.FromHours(5));
 
-        // Device gone from the list does not accrue; heartbeats while present do, even across a slow mouse.
+        // A device gone from the list does not accrue seen time, so a slope across the absence uses the elapsed time.
         var sparse = new DeviceBatteryPace();
         sparse.Observe([mouse with { Percent = 70 }], start);
         Watch(sparse, mouse with { Percent = 70 }, start, start.AddHours(3));
         sparse.Observe([mouse with { Percent = 69 }], start.AddHours(3));
-        // Gap with the device absent (empty observes) must not count.
         for (var at = start.AddHours(3).AddMinutes(30); at <= start.AddHours(20); at += DeviceBatteryPace.TickEvery)
             sparse.Observe([], at);
         Watch(sparse, mouse with { Percent = 69 }, start.AddHours(20), start.AddHours(23));
         sparse.Observe([mouse with { Percent = 68 }], start.AddHours(23));
         var sparseLeft = sparse.Of(mouse with { Percent = 68 }, start.AddHours(23));
-        // 2 % over 6 h recognized -> about 204 h left at 68 % (absence between the drops does not count).
-        check("Devices pace: only recognized time counts for a slow mouse",
-            sparseLeft.TimeLeft is { } mouseLeft && Math.Abs(mouseLeft.TotalHours - 204) < 2);
+        // Seen 6 h of 23 h elapsed: 2 % over 23 h -> 68 / (2 / 23) = 782 h.
+        check("Devices pace: a slow mouse that was mostly unseen uses the elapsed time",
+            sparseLeft.TimeLeft is { } mouseLeft && Math.Abs(mouseLeft.TotalHours - 782) < 2);
 
-        // A new device collects; after a slope, a reconnect or a bump keeps the last estimate until the new slope is ready.
+        // A new device collects; after a slope, a reconnect or a bump keeps an estimate and never goes back to collecting.
         var hold = new DeviceBatteryPace();
         hold.Observe([mouse], start);
         var newDevice = hold.Status(mouse, start) == Loc.T("正在收集电量数据…", "Collecting battery data…")
@@ -311,12 +352,13 @@ static class DevicesTests
         var afterReconnect = hold.Of(mouse with { Percent = 58 }, start.AddHours(14));
         hold.Observe([mouse with { Percent = 65 }], start.AddHours(14).AddMinutes(5));
         var afterHoldBump = hold.Of(mouse with { Percent = 65 }, start.AddHours(14).AddMinutes(5));
-        // 20 % / 10 min → 120 %/h; 58 % ≈ 29 min, 65 % ≈ 32.5 min.
-        check("Devices pace: a new device collects, a reconnect keeps the last estimate",
+        // After the reconnect the slope covers 22 % over 14 h elapsed (seen 10 min): 58 / (22 / 14) h. A bump starts a new slope
+        // that has no readings yet, so the earlier one is kept: 65 / (22 / 14) h.
+        check("Devices pace: a new device collects, a reconnect keeps an estimate",
             newDevice
-            && afterReconnect.TimeLeft is { } heldLeft && Nearly(heldLeft, TimeSpan.FromMinutes(29)) && afterReconnect.TimeToFull is null
-            && hold.Status(mouse with { Percent = 58 }, start.AddHours(14)) is { } heldStatus && heldStatus.Contains("29", StringComparison.Ordinal)
-            && afterHoldBump.TimeLeft is { } bumpHeld && Nearly(bumpHeld, TimeSpan.FromMinutes(32.5))
+            && afterReconnect.TimeLeft is { } heldLeft && Nearly(heldLeft, TimeSpan.FromHours(58 / (22 / 14.0))) && afterReconnect.TimeToFull is null
+            && hold.Status(mouse with { Percent = 58 }, start.AddHours(14)) is { } heldStatus && !heldStatus.Contains("收集", StringComparison.Ordinal) && !heldStatus.Contains("Collecting", StringComparison.Ordinal)
+            && afterHoldBump.TimeLeft is { } bumpHeld && Nearly(bumpHeld, TimeSpan.FromHours(65 / (22 / 14.0)))
             && hold.Status(mouse with { Percent = 65 }, start.AddHours(14).AddMinutes(5)) is { } bumpStatus && !bumpStatus.Contains("收集", StringComparison.Ordinal));
         hold.Clear();
         hold.Observe([mouse], start.AddHours(15));

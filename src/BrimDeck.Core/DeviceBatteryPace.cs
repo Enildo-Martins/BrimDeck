@@ -1,5 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
 
 namespace BrimDeck.Core;
 
@@ -11,9 +10,10 @@ public readonly record struct DeviceBatteryEstimate(TimeSpan? TimeLeft, TimeSpan
 // the devices' existing reports only: it never asks a device for anything further. Kept across runs in device-battery-pace.json
 // (DeviceBatteryPaceStore), one file for every profile; turning the setting off keeps it, and only Clear in the settings erases it.
 //
-// The slope uses recognized time only: each Observe while the device is in the list adds the short gap since it was last seen
-// (MaxAway). Gaps longer than that (BrimDeck closed, devices not watched, or the device gone) do not count. Call Observe on a
-// steady tick while estimates are on so stable percentages still accrue recognized time.
+// Each Observe while the device is in the list adds the short gap since it was last seen (MaxAway) to its recognized time. Gaps
+// longer than that (BrimDeck closed, devices not watched, or the device gone) do not count. Call Observe on a steady tick while
+// estimates are on so stable percentages still accrue recognized time. A slope uses that recognized time when BrimDeck saw the
+// device for at least ContinuousShare of the time between its two readings, and the elapsed time otherwise (SlopeHours).
 public sealed class DeviceBatteryPace
 {
     public const int MaxSamples = 48;
@@ -28,7 +28,9 @@ public sealed class DeviceBatteryPace
     // Longer than this since the device was last seen: BrimDeck was away or the device left the list; do not count that gap.
     public static readonly TimeSpan MaxAway = TimeSpan.FromMinutes(2);
     // Older pace files have no activeHours; wall gaps up to this many hours are treated as recognized when loading them.
-    private const double LegacyGapHours = 3;
+    private const double LegacyGapHours = 24;
+    // Share of the elapsed time between two readings that BrimDeck must have seen the device for, for the slope to use seen time.
+    public const double ContinuousShare = 0.5;
     // A 1 % bump from a reconnect or a coarse meter is noise; more than that starts a new slope.
     public const int ReverseSlackPercent = 1;
 
@@ -39,9 +41,6 @@ public sealed class DeviceBatteryPace
         public bool Charging { get; set; }
         // Null in files written before recognized-time tracking.
         public double? ActiveHours { get; set; }
-        // True when the device came back after being away; see Sample.
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
-        public bool Resumed { get; set; }
     }
     private sealed class DeviceRow
     {
@@ -52,9 +51,7 @@ public sealed class DeviceBatteryPace
         public List<SampleRow> Samples { get; set; } = [];
     }
 
-    // Resumed: first sample after the device was away (not seen for longer than MaxAway, or not seen since start). The percent
-    // may have dropped while it was away and that drop has no recognized time, so a slope never reaches back across it.
-    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging, double ActiveHours, bool Resumed = false);
+    private readonly record struct Sample(DateTimeOffset At, int Percent, bool Charging, double ActiveHours);
 
     private readonly Dictionary<string, List<Sample>> _series = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastSeen = new(StringComparer.Ordinal);
@@ -124,12 +121,10 @@ public sealed class DeviceBatteryPace
 
                 double active = _activeHours.TryGetValue(key, out var hours) ? hours : list.Count > 0 ? list[^1].ActiveHours : 0;
                 double carried = active;
-                bool away = true;
                 if (_lastSeen.TryGetValue(key, out var lastSeen))
                 {
                     var gap = now - lastSeen;
                     if (gap > TimeSpan.Zero && gap <= MaxAway) active += gap.TotalHours;
-                    away = gap > MaxAway;
                 }
                 _lastSeen[key] = now;
                 if (active > carried) HasUnsavedTime = true;
@@ -140,7 +135,7 @@ public sealed class DeviceBatteryPace
                     var last = list[^1];
                     if (last.Percent == percent && last.Charging == charging) continue;
                 }
-                list.Add(new Sample(now, percent, charging, active, away && list.Count > 0));
+                list.Add(new Sample(now, percent, charging, active));
                 if (list.Count > MaxSamples) list.RemoveRange(0, list.Count - MaxSamples);
                 Dirty = true;
             }
@@ -218,8 +213,7 @@ public sealed class DeviceBatteryPace
                         At = sample.At,
                         Percent = sample.Percent,
                         Charging = sample.Charging,
-                        ActiveHours = sample.ActiveHours,
-                        Resumed = sample.Resumed
+                        ActiveHours = sample.ActiveHours
                     })]
                 }).ToList();
             return JsonSerializer.Serialize(rows, Options);
@@ -248,7 +242,7 @@ public sealed class DeviceBatteryPace
                 foreach (var sample in (row.Samples ?? []).Where(sample => sample is { Percent: >= 0 and <= 100 }).Take(MaxSamples))
                 {
                     legacy |= sample.ActiveHours is null;
-                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging, sample.ActiveHours ?? 0, sample.Resumed));
+                    list.Add(new Sample(sample.At, sample.Percent, sample.Charging, sample.ActiveHours ?? 0));
                 }
                 list.Sort((a, b) => a.At.CompareTo(b.At));
                 if (legacy && list.Count > 0)
@@ -286,7 +280,7 @@ public sealed class DeviceBatteryPace
             if (points[i].Percent != last.Percent) { first = i; break; }
         }
         if (first < 0) return SlopeKind.Incomplete;
-        double hours = last.ActiveHours - points[first].ActiveHours;
+        double hours = SlopeHours(points[first], last);
         var min = charging ? MinChargeSpan : MinDischargeSpan;
         if (hours * 3600 < min.TotalSeconds || hours <= 0) return SlopeKind.Incomplete;
         double rate = (last.Percent - points[first].Percent) / hours;
@@ -303,6 +297,17 @@ public sealed class DeviceBatteryPace
         if (left is null) return SlopeKind.Unusable;
         estimate = new(left, null);
         return SlopeKind.Ready;
+    }
+
+    // The time a slope covers. BrimDeck counts as reading the device continuously over the span when it saw it (the time Observe
+    // accrued, which stops across a gap longer than MaxAway and while nothing is being read) for at least ContinuousShare of the
+    // elapsed time between the two readings. Then the seen time is used, so a PC that was off or asleep does not stretch the
+    // slope. Otherwise most of the drop happened unseen, and the elapsed time is the only honest basis.
+    private static double SlopeHours(Sample from, Sample to)
+    {
+        double elapsed = (to.At - from.At).TotalHours;
+        double seen = to.ActiveHours - from.ActiveHours;
+        return seen > 0 && seen >= elapsed * ContinuousShare - 1e-6 ? seen : elapsed;
     }
 
     // The latest earlier session in this mode that still gives an estimate at the current percent.
@@ -346,14 +351,12 @@ public sealed class DeviceBatteryPace
         return false;
     }
 
-    // The newest suffix that still moves with the mode. A reverse bump, a sample recorded after the device was away, or a
-    // percent step with no recognized time between the samples starts a new slope.
+    // The newest suffix that still moves with the mode. A reverse bump starts a new slope.
     private static List<Sample> Session(List<Sample> mode, bool charging)
     {
         int start = mode.Count - 1;
         for (int i = mode.Count - 2; i >= 0; i--)
         {
-            if (mode[i + 1].Resumed || mode[i + 1].ActiveHours <= mode[i].ActiveHours) break;
             int delta = mode[i + 1].Percent - mode[i].Percent;
             if (charging ? delta < -ReverseSlackPercent : delta > ReverseSlackPercent) break;
             start = i;
