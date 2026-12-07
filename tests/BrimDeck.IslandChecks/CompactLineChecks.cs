@@ -253,6 +253,8 @@ internal static class CompactLineChecks
             yield return ($"{item} with every figure", Strip(new CompactReading { Item = item, Figures = every }));
             yield return ($"{item} with every figure in line", Strip(new CompactReading { Item = item, Figures = every, FiguresInLine = true }));
             if (item != CompactMonitorItems.Storage) yield return ($"{item} as a dial alone", Strip(new CompactReading { Item = item, ShowValue = false }));
+            // The drive's temperature alone after its rates, in the row's type.
+            else yield return ($"{item} with its rates and temperature", Strip(new CompactReading { Item = item, Figures = [CompactFigures.Speed, CompactFigures.Temperature] }));
         }
         var devices = new DeviceStrip(new StripDevices([new StripDevice("Mouse", DeviceKind.Mouse, 81, false, MemoryLevel.Normal, "#FFFFFF", "#FFFFFF")], true), scale);
         devices.Width = devices.PreferredWidth;
