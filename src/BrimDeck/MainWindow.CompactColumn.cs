@@ -39,9 +39,10 @@ public partial class MainWindow
         var transfer = TransferBadge(scale);
         var devices = CompactDevices(scale);
         var weather = CompactWeather(scale);
-        // The notices give up what is wider than the column, a step at a time (CompactAttention).
-        var notices = CompactAttention(scale, 0);
-        for (int level = 1; level < AttentionLevels && (notices?.Width ?? 0) > column + .5; level++) notices = CompactAttention(scale, level);
+        // The notices give up what is wider than the column, a step at a time (CompactAttention). A column has no room for a line of
+        // words: the newest notice's words are left out from the start.
+        var notices = CompactAttention(scale, 1);
+        for (int level = 2; level < AttentionLevels && (notices?.Width ?? 0) > column + .5; level++) notices = CompactAttention(scale, level);
         // The planner's part stands its kinds one below the other (AgendaStripView.Column).
         var agenda = CompactAgendaColumn(scale, column);
         var layout = CompactMusicLayout.Calculate(10000, scale, media, apps.Count, text.Length > 0, FixedFace(scale, clock?.ReservedWidth ?? 0, transfer?.Width ?? 0, devices?.PreferredWidth ?? 0, weather?.Width ?? 0, notices?.Width ?? 0, agenda?.Width ?? 0), 0, equalizer, Settings.EqualizerBars, ring: QuotaRing.Diameter(Settings.QuotaRingStyle));

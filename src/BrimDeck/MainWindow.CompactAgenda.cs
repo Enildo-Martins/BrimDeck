@@ -158,6 +158,15 @@ public partial class MainWindow
         return part;
     }
 
+    // The width of the part at its last level (marks alone), the least a surface that keeps its own width can give it; built only
+    // to be measured, so the row's part is left as it is.
+    private double CompactAgendaLeast(double scale)
+    {
+        if ((_agendaStripState ?? AgendaStripContent()) is not var (content, shown, now)) return 0;
+        return AgendaStripView.Row(content, shown, now, Settings.AgendaStripEventForm, Settings.AgendaStripTodoForm, AgendaStripView.Levels - 1, 0, scale,
+            VisualTreeHelper.GetDpi(this).DpiScaleX, Look, null, inkFade: MarqueeInkFade(compact: true)).Element.Width;
+    }
+
     // The kind of the part under the pointer, as the planner's view; null when the pointer is not on the part.
     private AgendaView? PointerAgendaView()
     {

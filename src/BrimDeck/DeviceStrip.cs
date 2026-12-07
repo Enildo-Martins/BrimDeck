@@ -46,6 +46,8 @@ internal sealed class DeviceStrip : RasterTextElement
     private double Slot => Ring + (_devices.Figures ? Math.Round(4 * _scale) + Math.Ceiling(MonitorDraw.Text("100%", _font, Look.Primary, 1).WidthIncludingTrailingWhitespace) : 0);
     private double Gap => Math.Round((_devices.Figures ? 8 : 6) * _scale);
     public double PreferredWidth => _devices.Devices.Count == 0 ? 0 : Stacked ? Slot : _devices.Devices.Count * Slot + (_devices.Devices.Count - 1) * Gap;
+    // The narrowest room it may scroll in (CompactScroll): one device's.
+    public double LeastWidth => _devices.Devices.Count == 0 ? 0 : Slot;
 
     // New readings, drawn at once; only for as many devices, with or without figures, as the strip was built for.
     public bool Holds(StripDevices devices) => devices.Devices.Count == _devices.Devices.Count && devices.Figures == _devices.Figures;
