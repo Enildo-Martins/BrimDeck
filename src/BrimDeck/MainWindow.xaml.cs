@@ -312,9 +312,10 @@ public partial class MainWindow : Window
     private bool MirrorHit(IntPtr window, Point screen) => MirrorRoot(window) is { } root && root.InputHitTest(root.PointFromScreen(screen)) is not null;
 
     // The vertical wheel is only noted: a swipe that also scrolls is a scroll (HorizontalSwipe). The horizontal wheel (a touchpad's
-    // two-finger sideways swipe) runs the music page's or the file shelf's swipe; true when one took it.
+    // two-finger sideways swipe) scrolls the page switch under the pointer, or runs the music page's or the file shelf's swipe;
+    // true when one took it.
     private void VerticalWheel() { _swipe.Vertical(DateTimeOffset.UtcNow); _shelfSwipe.Vertical(DateTimeOffset.UtcNow); }
-    private bool HorizontalWheel(int delta) => MusicWheelSwipe(delta) || ShelfSideWheel(delta);
+    private bool HorizontalWheel(int delta) => PageRowSideWheel(delta) || MusicWheelSwipe(delta) || ShelfSideWheel(delta);
 
     // A press, a release or a wheel turn over the taskbar mirror, at a place on screen in physical pixels. It is raised as WPF's
     // own mouse events on the element at that place (or on the element that holds the mouse, as during a drag), so the island

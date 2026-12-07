@@ -1,19 +1,19 @@
 using System.Windows;
-using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Data;
 using System.Windows.Media;
-using System.Windows.Shapes;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using BrimDeck.Core;
 
 namespace BrimDeck;
 
-// The clock in the middle of the header, and the page switch fitted to the room left of it: the pages that do not fit go into the
-// more button's list. The capsule under the chosen button is placed in MainWindow.PageSwitch.cs.
+// The clock in the middle of the header, and the page switch fitted to the room left of it. While every page fits, they all show;
+// otherwise the switch is a window of whole slots onto the row of pages: the chosen page stands in the middle slot, the row
+// against an end when the middle would leave a slot empty there, and a side with pages beyond the window fades out. The capsule
+// under the chosen button is placed in MainWindow.PageSwitch.cs.
 public partial class MainWindow
 {
-    // The clock always stands in the middle of the panel. The page switch keeps to the room left of it; FitPageSwitch moves the
-    // pages that do not fit there into the more button's list.
+    // The clock always stands in the middle of the panel. The page switch keeps to the room left of it (FitPageSwitch).
     private void PlaceClock()
     {
         ClockLabel.HorizontalAlignment = HorizontalAlignment.Center;
@@ -21,10 +21,9 @@ public partial class MainWindow
         FitPageSwitch();
     }
 
-    // Each page button is 28 DIP wide with 1 DIP between buttons, inside the switch's 2 DIP padding; the more button is 40 DIP.
-    // Where all the pages would fit with buttons a little narrower, down to 24 DIP (as wide as they are high), the buttons narrow
-    // and no page goes to the more button.
-    private const double SwitchButtonWidth = 28, SwitchNarrowWidth = 24, SwitchMoreWidth = 40, ClockGap = 8, PagerGap = 11;
+    // Each page button is 28 DIP wide with 1 DIP between buttons, inside the switch's 2 DIP padding. Where all the pages would fit
+    // with buttons a little narrower, down to 24 DIP (as wide as they are high), the buttons narrow and every page still shows.
+    private const double SwitchButtonWidth = 28, SwitchNarrowWidth = 24, ClockGap = 8, PagerGap = 11;
     private (string Text, FontFamily Font, System.Globalization.CultureInfo Culture, double Dpi)? _measuredClock;
     private double _measuredClockWidth;
 
@@ -39,46 +38,120 @@ public partial class MainWindow
         return _measuredClockWidth;
     }
 
-    // Shows as many page buttons as fit between the switch's left inset and the clock (less the usage page's application pager,
-    // which stands right after the switch), and the more button for the rest.
+    // Fits the switch between its left inset and the clock (less the usage page's application pager, which stands right after the
+    // switch): the buttons' width, how many slots the window shows, and which pages stand in them.
     private void FitPageSwitch()
     {
-        var shown = DeckPages.Visible(Settings);
-        int direct = shown.Count;
-        double width = ContentCanvas.Width, each = SwitchButtonWidth;
-        if (double.IsFinite(width) && direct > 0)
+        HookPageRow();
+        var shown = DeckPages.Visible(Settings).ToList();
+        int count = shown.Count, slots = count, start = 0;
+        double width = ContentCanvas.Width, each = SwitchButtonWidth, padding = 2 * PanelHeader.SwitchPadding;
+        int chosen = Math.Max(0, shown.IndexOf(CurrentPage));
+        int focused = shown.FindIndex(page => PageButton(page).IsKeyboardFocused);
+        // The row follows the chosen page again once another page is chosen or the panel closes; a scroll of the row stays put
+        // while the panel lays it out again for anything else (the clock, the notices, a resize).
+        bool led = (CurrentPage, focused) != _rowLed;
+        if (CurrentPage != _rowLed.Page || !_expanded) _rowScroll = null;
+        if (double.IsFinite(width) && count > 0)
         {
             double pager = PagerWidth();
             double room = (width - ClockTextWidth()) / 2 - ClockGap - _header.Side - (pager > 0 ? pager + PagerGap : 0);
-            each = PageSwitchFit.ButtonWidth(shown.Count, room, SwitchButtonWidth, SwitchNarrowWidth, 2 * PanelHeader.SwitchPadding);
-            direct = PageSwitchFit.Direct(shown.Count, room, each, SwitchMoreWidth, 2 * PanelHeader.SwitchPadding);
+            each = PageSwitchFit.ButtonWidth(count, room, SwitchButtonWidth, SwitchNarrowWidth, padding);
+            slots = PageSwitchFit.Slots(count, room, each, padding);
+            start = PageSwitchFit.Start(count, slots, chosen);
+            if (focused >= 0 && led)
+            {
+                if (_rowScroll is { } scrolled) _rowScroll = PageSwitchFit.Reveal((int)Math.Round(scrolled), slots, focused);
+                else start = PageSwitchFit.Reveal(start, slots, focused);
+            }
         }
-        _pagesInMenu.Clear();
-        for (int i = direct; i < shown.Count; i++) _pagesInMenu.Add(shown[i]);
+        if (_rowScroll is { } kept) _rowScroll = slots < count ? Math.Clamp(kept, 0, count - slots) : null;
         bool first = true;
         foreach (var page in DeckPages.Order)
         {
             var button = PageButton(page);
-            bool visible = shown.Contains(page) && !_pagesInMenu.Contains(page);
+            bool visible = shown.Contains(page);
             button.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             button.Width = each;
             if (visible) { button.Margin = new Thickness(first ? 0 : 1, 0, 0, 0); first = false; }
         }
-        PageMoreButton.Visibility = _pagesInMenu.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        PageMoreButton.Margin = new Thickness(first ? 0 : 1, 0, 0, 0);
-        UpdateMoreButton();
-        double switchWidth = PageSwitchFit.Width(direct, _pagesInMenu.Count > 0, each, SwitchMoreWidth, 2 * PanelHeader.SwitchPadding);
-        ApplicationPages.Margin = new Thickness(_header.Side + switchWidth + (shown.Count <= 1 ? 4 : PagerGap), 0, 0, 0);
-        // The capsule moves when the chosen page's button changes, and also when the same button moves or changes its width: the
-        // more button stands one place further left or right when a page leaves or joins the switch (the clock's text or the pager
-        // can change the room), and the buttons narrow or widen with the room.
-        var fit = (direct, _pagesInMenu.Count > 0, each);
+        MarkChosenButton();
+
+        _rowLed = (CurrentPage, focused);
+        _rowFit = (shown, slots, start, each);
+        PageWindow.Width = PageSwitchFit.Width(slots, each, 0);
+        PageWindow.Height = _header.ButtonHeight;
+        // The row moves with the chosen page (or the keyboard) as the capsule glides to it; a resize sets it in place.
+        PlacePageRow(led && _expanded && !_preview && PageSwitch.IsVisible && Animates ? Soft.Choose : 0);
+
+        ApplicationPages.Margin = new Thickness(_header.Side + PageSwitchFit.Width(slots, each, padding) + (count <= 1 ? 4 : PagerGap), 0, 0, 0);
+        // The capsule moves when the chosen page's button changes, and also when the same button moves within the row or changes
+        // its width: a page shown or hidden in the settings, or the buttons narrowing and widening with the room.
+        var fit = (count, each);
         bool moved = fit != _switchFit;
         _switchFit = fit;
-        if (_capsuleOn is { } on && (moved || !ReferenceEquals(on, SwitchButton(CurrentPage)))) PlacePageCapsule();
+        if (_capsuleOn is { } on && (moved || !ReferenceEquals(on, PageButton(CurrentPage)))) PlacePageCapsule();
     }
-    // The number of page buttons in the switch, whether the more button shows, and the buttons' width, as FitPageSwitch last set them.
-    private (int Direct, bool More, double Each) _switchFit;
+    // The number of page buttons and their width, as FitPageSwitch last set them.
+    private (int Count, double Each) _switchFit;
+    // The chosen page and the page button the keyboard was on (-1 for none) when FitPageSwitch last placed the row.
+    private (DeckPage Page, int Focused) _rowLed = ((DeckPage)(-1), -1);
+    // The shown pages, the slots, the first page in the window as the chosen page puts it, and the buttons' width, as
+    // FitPageSwitch last set them.
+    private (List<DeckPage> Shown, int Slots, int Start, double Each) _rowFit = ([], 0, 0, SwitchButtonWidth);
+    // Where the wheel or a touchpad over the switch has scrolled the row, in slots from its first page (fractions while a touchpad
+    // drags it); null while the row follows the chosen page.
+    private double? _rowScroll;
+
+    // Puts the row at its place (the scrolled one, else the chosen page's), with the fades and the dots that place calls for, over
+    // milliseconds, or at once for 0. A glide under way is left to finish when the place is the same: FitPageSwitch runs more
+    // than once for one switch.
+    private void PlacePageRow(int milliseconds)
+    {
+        var (shown, slots, start, each) = _rowFit;
+        int count = shown.Count;
+        double at = _rowScroll ?? start;
+        double shift = -at * (each + 1);
+        if ((double)PageRowShift.GetAnimationBaseValue(TranslateTransform.XProperty) != shift)
+            Soft.Glide(PageRowShift, TranslateTransform.XProperty, shift, milliseconds > 0, Math.Max(1, milliseconds));
+        bool fadeLeft = at > .01, fadeRight = at < count - slots - .01;
+        FadePageEdges(fadeLeft, fadeRight, PageSwitchFit.Width(slots, each, 0), each, milliseconds > 0);
+
+        // Unseen notices on a page beyond the window, or in the faded slot at its edge.
+        int firstShown = (int)Math.Round(at), notices = shown.IndexOf(DeckPage.Notices);
+        bool unseen = notices >= 0 && CurrentPage != DeckPage.Notices && NoticesBadge.Visibility == Visibility.Visible;
+        PageEdgeDotLeft.Visibility = unseen && fadeLeft && notices <= firstShown ? Visibility.Visible : Visibility.Collapsed;
+        PageEdgeDotRight.Visibility = unseen && fadeRight && notices >= firstShown + slots - 1 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    // The wheel or a touchpad over the switch scrolls the row while some pages are beyond the window, without choosing a page:
+    // a notch (120) moves it one slot, and a touchpad's parts of a notch drag it along. Toward later pages is positive (the wheel
+    // turned down, or the horizontal wheel to the right, as Windows reports a touchpad's sideways swipe under its scrolling
+    // direction). A pause settles the row on whole slots. True when the switch took it.
+    private bool ScrollPageRow(int delta)
+    {
+        var (shown, slots, start, _) = _rowFit;
+        if (!_expanded || _preview || !PageSwitch.IsVisible || slots <= 0 || slots >= shown.Count || delta == 0) return false;
+        _rowScroll = Math.Clamp((_rowScroll ?? start) + delta / 120.0, 0, shown.Count - slots);
+        PlacePageRow(Animates ? RowScrollMs : 0);
+        _rowSettle ??= new DispatcherTimer(TimeSpan.FromMilliseconds(RowSettleMs), DispatcherPriority.Input, (_, _) => SettlePageRow(), Dispatcher) { IsEnabled = false };
+        _rowSettle.Stop(); _rowSettle.Start();
+        return true;
+    }
+    private void SettlePageRow()
+    {
+        _rowSettle?.Stop();
+        if (_rowScroll is not { } at) return;
+        _rowScroll = Math.Round(at);
+        PlacePageRow(Animates ? Soft.Choose : 0);
+    }
+    // Each wheel part glides the row to its new place in this time, so that notches and a touchpad's parts both move it smoothly;
+    // a pause this long after the last part settles it on whole slots.
+    private const int RowScrollMs = 160, RowSettleMs = 180;
+    private DispatcherTimer? _rowSettle;
+    // The horizontal wheel over the switch (HorizontalWheel in MainWindow.xaml.cs).
+    private bool PageRowSideWheel(int delta) => PageSwitch.IsMouseOver && ScrollPageRow(delta);
+
     // The usage page's application pager (‹ 1/2 ›) while the usage page shows it; 0 otherwise.
     private double PagerWidth()
     {
@@ -88,99 +161,63 @@ public partial class MainWindow
         return width;
     }
 
-    // What the more button's icon was last made for.
-    private object? _moreGlyphKey;
-
-    // Three dots, or the chosen page's icon while the chosen page is in the list; a dot while the notices page is in the list and
-    // has notices not seen yet, unless the button already shows the bell with its own dot.
-    private void UpdateMoreButton()
+    // The chosen page's button shows no hover or press fill of its own: the one fill under it is the capsule, which glides over
+    // from the page left, so a click lights nothing at the new page before the capsule arrives.
+    private void MarkChosenButton()
     {
-        bool chosenInside = _pagesInMenu.Contains(CurrentPage);
-        PageMoreButton.Foreground = UI.Brush(chosenInside ? Look.Primary : Look.Secondary);
-        // Made again only when what it shows changed: this runs several times on every step of a resize.
-        object glyph = chosenInside ? (CurrentPage, ShelfPageIcon.Data, NoticesBadge.Visibility, NoticesBadge.Fill) : "dots";
-        if (!Equals(glyph, _moreGlyphKey))
+        foreach (var page in DeckPages.Order)
         {
-            _moreGlyphKey = glyph;
-            PageMoreGlyph.Content = chosenInside ? PageGlyph(CurrentPage, PageMoreButton) : MoreDots(PageMoreButton);
-        }
-        PageMoreBadge.Visibility = _pagesInMenu.Contains(DeckPage.Notices) && CurrentPage != DeckPage.Notices && NoticesBadge.Visibility == Visibility.Visible
-            ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(PageMoreButton, chosenInside ? Loc.T("更多页面：", "More pages: ") + PageTitle(CurrentPage) : Loc.T("更多页面", "More pages"));
-    }
-
-    // One row per page in the list, each with its icon and name; the chosen page's row is checked.
-    private void PageMore_Click(object sender, RoutedEventArgs e)
-    {
-        if (_shelfMenu is { IsOpen: true } open && ReferenceEquals(open.PlacementTarget, PageMoreButton)) { CloseMenu(); return; }
-        if (_pagesInMenu.Count == 0) return;
-        var menu = NewMenu();
-        foreach (var page in _pagesInMenu)
-        {
-            var glyph = new Viewbox { Width = 14, Height = 14, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, Child = PageGlyph(page, null) };
-            menu.Items.Add(Item(PageTitle(page), () => SelectPage(page), check: page == CurrentPage, glyph: glyph));
-        }
-        OpenMenu(menu, PageMoreButton);
-    }
-
-    // The page's names, as the settings' list of pages gives them.
-    private string PageTitle(DeckPage page) => page switch
-    {
-        DeckPage.Music => Loc.T("音乐", "Music"),
-        DeckPage.Monitor => Loc.T("系统监控", "System monitor"),
-        DeckPage.Clipboard => Settings.ShelfShown switch
-        {
-            ShelfShown.Clipboard => Loc.T("剪贴板", "Clipboard"),
-            ShelfShown.Files => Loc.T("文件中转", "File transfer"),
-            _ => Loc.T("剪贴板与文件中转", "Clipboard and file transfer")
-        },
-        DeckPage.Devices => Loc.T("设备电量", "Device batteries"),
-        DeckPage.Notices => Loc.T("通知", "Notices"),
-        DeckPage.Agenda => Loc.T("计划", "Planner"),
-        DeckPage.Weather => Loc.T("天气", "Weather"),
-        DeckPage.Usage => Loc.T("AI 用量", "AI usage"),
-        // A page added later and not named here shows no name of another page.
-        _ => page.ToString()
-    };
-
-    // A copy of the page button's icon as it is drawn now (the clipboard page's icon and the bell's dot change). Its lines take
-    // the foreground of the given button, or the menu's secondary color without one.
-    private FrameworkElement PageGlyph(DeckPage page, Button? owner)
-        => PageButton(page).Content is UIElement icon && CopyGlyph(icon, owner) is FrameworkElement copy ? copy : MoreDots(owner);
-    private UIElement? CopyGlyph(UIElement part, Button? owner)
-    {
-        switch (part)
-        {
-            case Path path:
-                var copy = new Path
-                {
-                    Data = path.Data?.CloneCurrentValue(), Fill = path.Fill, StrokeThickness = path.StrokeThickness, Stretch = path.Stretch,
-                    StrokeStartLineCap = path.StrokeStartLineCap, StrokeEndLineCap = path.StrokeEndLineCap, StrokeLineJoin = path.StrokeLineJoin,
-                    Clip = path.Clip?.CloneCurrentValue(), Visibility = path.Visibility, IsHitTestVisible = false
-                };
-                if (path.Stroke is not null) Paint(copy, owner);
-                return copy;
-            case Viewbox box:
-                return new Viewbox { Width = box.Width, Height = box.Height, Child = box.Child is { } inner ? CopyGlyph(inner, owner) : null };
-            case Panel panel:
-                Panel copied = panel is Canvas ? new Canvas() : new Grid();
-                copied.Width = panel.Width; copied.Height = panel.Height;
-                foreach (UIElement child in panel.Children) if (CopyGlyph(child, owner) is { } c) copied.Children.Add(c);
-                return copied;
-            default:
-                return null;
+            var button = PageButton(page);
+            if (button.Template is null && !button.ApplyTemplate()) continue;
+            var show = page == CurrentPage ? Visibility.Hidden : Visibility.Visible;
+            foreach (var part in new[] { "HoverLayer", "PressLayer" })
+                if (button.Template?.FindName(part, button) is UIElement layer) layer.Visibility = show;
         }
     }
-    // Three dots across a 16 DIP box, drawn like the page icons: a 24 unit drawing at 16.
-    private FrameworkElement MoreDots(Button? owner)
+
+    // A button the keyboard moves to is brought into the window; the wheel over the switch scrolls the row (ScrollPageRow).
+    private bool _rowHooked;
+    private void HookPageRow()
     {
-        var dots = new Path { Data = Geometry.Parse("M 5,12 L 5,12 M 12,12 L 12,12 M 19,12 L 19,12"), StrokeThickness = 2.6, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
-        Paint(dots, owner);
-        return new Viewbox { Width = 16, Height = 16, Child = new Canvas { Width = 24, Height = 24, Children = { dots } } };
+        if (_rowHooked) return;
+        _rowHooked = true;
+        foreach (var page in DeckPages.Order)
+        {
+            var button = PageButton(page);
+            button.GotKeyboardFocus += (_, _) => FitPageSwitch();
+            button.LostKeyboardFocus += (_, _) => FitPageSwitch();
+        }
+        // Handled before the panel's own wheel (PanelWheel), which would otherwise walk the pages.
+        PageSwitch.MouseWheel += (_, e) => { if (ScrollPageRow(-e.Delta)) e.Handled = true; };
     }
-    private void Paint(Shape shape, Button? owner)
+
+    // The fade at each side of the window that has pages beyond it: over the outermost slot, the icons go from whole to clear at
+    // the window's edge. The switch's own fill and corners stay as they are, since the mask lies on the window inside them.
+    private LinearGradientBrush? _pageFade;
+    private void FadePageEdges(bool left, bool right, double window, double each, bool animate)
     {
-        if (owner is null) shape.Stroke = UI.Brush(Look.Secondary);
-        else shape.SetBinding(Shape.StrokeProperty, new Binding(nameof(Button.Foreground)) { Source = owner });
+        if (!left && !right && _pageFade is null) return;
+        if (_pageFade is null)
+        {
+            _pageFade = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, 0) };
+            for (int i = 0; i < 4; i++) _pageFade.GradientStops.Add(new GradientStop(Colors.Black, i / 3.0));
+            PageWindow.OpacityMask = _pageFade;
+        }
+        _pageFade.EndPoint = new Point(Math.Max(1, window), 0);
+        double inner = window > 2 * each ? each / window : .5;
+        var stops = _pageFade.GradientStops;
+        stops[1].Offset = inner; stops[2].Offset = 1 - inner;
+        FadeStop(stops[0], left, animate);
+        FadeStop(stops[3], right, animate);
+    }
+    private static void FadeStop(GradientStop stop, bool faded, bool animate)
+    {
+        var to = faded ? Color.FromArgb(0, 0, 0, 0) : Colors.Black;
+        if ((Color)stop.GetAnimationBaseValue(GradientStop.ColorProperty) == to) return;
+        var from = stop.Color;
+        stop.BeginAnimation(GradientStop.ColorProperty, null);
+        stop.Color = to;
+        if (animate && from != to)
+            stop.BeginAnimation(GradientStop.ColorProperty, new ColorAnimation(from, to, TimeSpan.FromMilliseconds(Soft.Choose)) { EasingFunction = Soft.Follow, FillBehavior = FillBehavior.Stop });
     }
 }

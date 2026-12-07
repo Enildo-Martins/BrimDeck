@@ -804,7 +804,8 @@ public partial class MainWindow
         NoticesBadge.Visibility = unseen ? Visibility.Visible : Visibility.Collapsed;
         NoticesBell.Clip = unseen ? NoticeBellCut : null;
         AutomationProperties.SetName(NoticesPageButton, Loc.T("通知", "Notices") + (count > 0 ? " · " + NoticeText.Count(count) : ""));
-        UpdateMoreButton();
+        // The dot at the switch's edge follows the bell's while the notices page is beyond the window or in its faded slot.
+        FitPageSwitch();
     }
 
     // ----- The notices page -----
