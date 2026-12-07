@@ -98,5 +98,44 @@ internal static class NoticeGlyphTests
         line.LineDrops(line.Settled, circles, necks);
         check("IslandLiquid: ripples reach center and settle on Capsule/Notch, stay still when disabled, and shed no drops after settling on Line",
             ripplesOk && still.Settled == 0 && still.Outline.All(p => still.EdgeOut(p.S, .3) == 0) && circles.Count == 0 && necks.Count == 0);
+
+        // The capsule and the notch move symmetrically about the island's vertical middle line (the user's 1.4.0 video, 2026-12-07):
+        // the outline itself, how far each point stands out, and the beads in mirrored pairs. Widths up to twice RelayMost (200),
+        // between twice and three times it (swells coming in) and beyond (the swells alone carry the motion).
+        var lopsided = new List<string>();
+        bool moved = true, beaded = true;
+        foreach (var form in new[] { IslandForm.Notch, IslandForm.Capsule })
+            foreach (double width in new[] { 120.0, 196, 380, 500, 700, 1340 })
+            {
+                var model = new IslandLiquid(form, width, 32);
+                var outline = model.Outline;
+                int count = outline.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    var (a, b) = (outline[i], outline[count - 1 - i]);
+                    if (Math.Abs(a.X + b.X - width) > 1e-9 || Math.Abs(a.Y - b.Y) > 1e-9 || Math.Abs(a.Nx + b.Nx) > 1e-9 || Math.Abs(a.Ny - b.Ny) > 1e-9
+                        || Math.Abs(a.S + b.S - model.OutlineLength) > 1e-6) { lopsided.Add($"{form} {width} outline {i}"); break; }
+                }
+                var edge = new double[count];
+                var beads = new List<IslandLiquid.Circle>();
+                bool anyEdge = false, anyBead = false;
+                for (int k = 1; k < 80; k++)
+                {
+                    double t = model.Settled * k / 80;
+                    model.EdgeOuts(t, edge);
+                    for (int i = 0; i < count; i++)
+                    {
+                        anyEdge |= edge[i] > .5;
+                        if (Math.Abs(edge[i] - edge[count - 1 - i]) > 1e-6) { lopsided.Add($"{form} {width} edge t={t:F3} at {i}"); break; }
+                    }
+                    model.Beads(t, beads);
+                    anyBead |= beads.Count > 0;
+                    if (beads.Count % 2 != 0 || beads.Any(b => !beads.Any(m => Math.Abs(m.X - (width - b.X)) < 1e-6 && Math.Abs(m.Y - b.Y) < 1e-6 && Math.Abs(m.R - b.R) < 1e-9)))
+                        lopsided.Add($"{form} {width} beads t={t:F3}");
+                }
+                moved &= anyEdge; beaded &= anyBead;
+            }
+        check("IslandLiquid: Notch and Capsule ripples, swells and beads mirror each other about the vertical middle (" + string.Join(", ", lopsided.Take(4)) + ")",
+            lopsided.Count == 0 && moved && beaded);
     }
 }
