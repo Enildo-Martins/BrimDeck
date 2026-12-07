@@ -16,14 +16,14 @@ namespace BrimDeck;
 
 public partial class MainWindow
 {
-    internal static readonly DependencyProperty SuppressMusicToolTipsProperty = DependencyProperty.RegisterAttached(
-        "SuppressMusicToolTips", typeof(bool), typeof(MainWindow), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
+    internal static readonly DependencyProperty SuppressToolTipsProperty = DependencyProperty.RegisterAttached(
+        "SuppressToolTips", typeof(bool), typeof(MainWindow), new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
     static MainWindow()
     {
         // ToolTipOpening is a direct event. A class handler covers nested template elements as well as their controls.
         static void Suppress(object sender, ToolTipEventArgs e)
         {
-            if (sender is DependencyObject element && (bool)element.GetValue(SuppressMusicToolTipsProperty)) e.Handled = true;
+            if (sender is DependencyObject element && (bool)element.GetValue(SuppressToolTipsProperty)) e.Handled = true;
         }
         EventManager.RegisterClassHandler(typeof(FrameworkElement), ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(Suppress), true);
         EventManager.RegisterClassHandler(typeof(FrameworkContentElement), ToolTipService.ToolTipOpeningEvent, new ToolTipEventHandler(Suppress), true);
@@ -303,9 +303,9 @@ public partial class MainWindow
     }
     private void RenderPageSwitch()
     {
-        if ((bool)GetValue(SuppressMusicToolTipsProperty) != IsMusicPage)
+        if ((bool)GetValue(SuppressToolTipsProperty) != IsMusicPage)
         {
-            SetValue(SuppressMusicToolTipsProperty, IsMusicPage);
+            SetValue(SuppressToolTipsProperty, IsMusicPage);
             foreach (var control in new FrameworkElement[] { AIUsageButton, MonitorPageButton, MusicPageButton, ShelfPageButton, WeatherPageButton, DevicesPageButton, NoticesPageButton, AgendaPageButton, PageMoreButton, MediaSourceButton, ClockLabel })
                 ToolTipService.SetIsEnabled(control, !IsMusicPage);
         }
@@ -560,7 +560,7 @@ public partial class MainWindow
         if (MediaSourceButton.ContextMenu?.IsOpen == true) { CloseSourceMenu(); return; }
         if (_mediaTrack is null) { if (FullControlEntryShown) _ = StartNeteaseFullControl(); return; }
         var menu = new ContextMenu { Style = (Style)FindResource("MediaSourceMenu") };
-        menu.SetValue(SuppressMusicToolTipsProperty, true);
+        menu.SetValue(SuppressToolTipsProperty, true);
         foreach (var track in _mediaTracks)
         {
             var state = track.State switch { MediaState.Playing => Loc.T("播放中", "Playing"), MediaState.Paused => Loc.T("已暂停", "Paused"),
@@ -1177,13 +1177,13 @@ string key = $"{track?.Id}|{albumPending}|{track?.SongKey}|{logMode}|{appleEntry
     // The scrolling title does the same while it overhangs its room.
     private static void ShowCutText(MusicMarquee title, string text)
     {
-        title.SetValue(SuppressMusicToolTipsProperty, false);
+        title.SetValue(SuppressToolTipsProperty, false);
         title.ToolTip = text.Length > 0 ? text : null;
         title.ToolTipOpening += (_, e) => { if (!title.Overflows) e.Handled = true; };
     }
     private static void ShowCutText(TextBlock block, string text)
     {
-        block.SetValue(SuppressMusicToolTipsProperty, false);
+        block.SetValue(SuppressToolTipsProperty, false);
         block.ToolTip = text.Length > 0 ? text : null;
         block.ToolTipOpening += (_, e) => { if (!UI.IsCut(block)) e.Handled = true; };
     }

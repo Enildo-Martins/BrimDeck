@@ -79,7 +79,7 @@ public partial class MainWindow
         var number = CompactStacks.Words(count > 99 ? "99+" : count.ToString(CultureInfo.InvariantCulture), s, Look.Primary);
         var badge = CompactStacks.Row(stack, number, s, dpi);
         string tip = Loc.T($"{count} 条未读通知", Loc.Count(count, "unread notice", "unread notices")) + (apps.Count > 0 ? Loc.T("：", ": ") + string.Join(Loc.T("、", ", "), apps.Select(notice => notice.AppName)) : "");
-        badge.ToolTip = tip; AutomationProperties.SetName(badge, tip);
+        AutomationProperties.SetName(badge, tip);
         _compactNotices = badge;
         return badge;
     }

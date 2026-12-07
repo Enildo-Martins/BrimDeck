@@ -27,7 +27,7 @@ The weather page shows the weather of the current location or a saved city: the 
 
 ## When collapsed
 
-Turn on "Weather" for the notch or the capsule in Settings › Collapsed view › Content, and the island shows the weather icon and the temperature. Settings › Weather › When collapsed adds the place name (its last level) and the condition, and chooses the actual or the felt temperature. After two hours without a successful update the part is hidden rather than showing an old figure.
+Turn on "Weather" for the notch or the capsule in Settings › Collapsed view › Content, and the island shows the weather icon and the temperature. Settings › Weather › When collapsed adds the place name (its last level) and the condition, and chooses the actual or the felt temperature. Once the observation is two hours old, the island uses the cached forecast for the current hour at that location. If there is no matching forecast, the last observation stays visible. To see the observation time, open the weather page and select Details.
 
 ## Alerts
 

@@ -168,13 +168,13 @@ public partial class MainWindow
         _stripShowing = false; UpdateMonitorDemand();
     }
 
-    // The quota rings in lines across the column, each line centred; the tooltip lists every quota.
+    // The quota rings in lines across the column, each line centred.
     private FrameworkElement ColumnRings(IReadOnlyList<AppEntry> apps, CompactMusicLayout layout, double gap, double column, out double height)
     {
         var rings = QuotaRings(apps);
         var (perLine, count) = CompactColumn.Rings(rings.Length, layout.RingSize, gap, column);
         height = count * layout.RingSize + Math.Max(0, count - 1) * gap;
-        var canvas = new Canvas { Width = column, Height = height, ToolTip = string.Join("\n", rings.Select(ring => ring.Tip)) };
+        var canvas = new Canvas { Width = column, Height = height };
         for (int i = 0; i < rings.Length; i++)
         {
             int line = i / perLine, inLine = Math.Min(perLine, rings.Length - line * perLine);
@@ -184,7 +184,7 @@ public partial class MainWindow
             Canvas.SetTop(ring, line * (layout.RingSize + gap));
             canvas.Children.Add(ring);
         }
-        System.Windows.Automation.AutomationProperties.SetName(canvas, Loc.T("配额环 ", "Quota rings ") + canvas.ToolTip);
+        System.Windows.Automation.AutomationProperties.SetName(canvas, Loc.T("配额环 ", "Quota rings ") + string.Join("\n", rings.Select(ring => ring.Tip)));
         return canvas;
     }
 
