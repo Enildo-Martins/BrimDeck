@@ -1,0 +1,14 @@
+# Configuração do gitleaks: todas as regras padrão, menos valores falsos usados nos testes
+# (vindos do projeto original). Os padrões são bem específicos para não esconder segredo de verdade.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Valores falsos dos testes"
+regexTarget = "match"
+regexes = [
+  # Chaves de sala inventadas em WeTypeWxp2pTests.cs (ex.: 0x8877665544332211UL)
+  '''^roomKey = 0x[0-9A-Fa-f]{16}UL''',
+  # Textos "SENTINEL-..." de UsageLastSeenTests.cs, que testam que nenhum dado vaza
+  '''= "SENTINEL-[^"]*"$''',
+]
