@@ -310,6 +310,9 @@ public partial class MainWindow
         ApplyResize(Math.Round(_springWidth.Value), Math.Round(_springHeight.Value));
         if (moving) return;
         StopSpring();
+        // The pointer held still: the row is built for the size the surface came to rest at (RowWaitsFor). After the button is
+        // released FinishResize builds it, with the settings saved.
+        if (_resizeCompact && !_resizeSettling) CatchUpRow();
         if (_resizeSettling) FinishResize();
         // The pointer held still during a drag: the weather page is drawn for the size it stopped at.
         else if (_weatherResizeStale && !_resizeCompact && _resizePage == DeckPage.Weather) ResizeWeather();
@@ -348,7 +351,9 @@ public partial class MainWindow
             // The surface is drawn at the scale; its width is saved before it.
             Settings.SetCompactWidth(style, width / _scale); Settings.SetCompactAutoWidth(style, false);
             UpdateCollapsedGeometry();
-            SetExpanded(false, instant: true);
+            // The surface follows every frame; the row is built again only once in a while (RowWaitsFor).
+            _rowWaits = true;
+            try { SetExpanded(false, instant: true); } finally { _rowWaits = false; }
             _grips.Light(LitEdges, true, SizeLabel(Collapsed.Surface.Width, 0));
             return;
         }
