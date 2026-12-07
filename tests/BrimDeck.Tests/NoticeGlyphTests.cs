@@ -83,6 +83,24 @@ internal static class NoticeGlyphTests
         });
         check("Notice glow: secondary and tertiary text stay readable (>= 4.5:1) over Dark and Light glow", glowReadable);
 
+        // On a light surface no glow differs from it by more than LightDifference, a blue one makes it no bluer than LightBlue and is
+        // held well below the others; on a dark one nothing is held.
+        var lightPalette = PanelThemes.Resolve(PanelThemes.BuiltIn(PanelThemes.Light)!);
+        var lightSurface = lightPalette.SurfaceStops[0].Over(ThemeColor.Black);
+        var blue = lightPalette.Readable(ThemeColor.Parse("#3B82F6"));
+        byte blueCenter = NoticeGlow.Center(blue, lightPalette);
+        bool blueHeld = blueCenter < NoticeGlow.Faint && NoticeGlow.Bluer(blue.WithAlpha(blueCenter).Over(lightSurface), lightSurface) <= NoticeGlow.LightBlue + .0005;
+        bool othersHeld = new[] { "#E5484D", "#2EAD5B", "#F5B400", "#888888" }.All(text =>
+        {
+            var color = lightPalette.Readable(ThemeColor.Parse(text));
+            byte center = NoticeGlow.Center(color, lightPalette);
+            return center > blueCenter + 6 && ThemeColor.Difference(color.WithAlpha(center).Over(lightSurface), lightSurface) <= NoticeGlow.LightDifference + .001;
+        });
+        var darkPalette = PanelThemes.Resolve(PanelThemes.BuiltIn(PanelThemes.Dark)!);
+        bool darkKept = NoticeGlow.Center(darkPalette.Readable(ThemeColor.Parse("#3B82F6")), darkPalette) >= NoticeGlow.Faint
+            && NoticeGlow.Share(ThemeColor.Parse("#1C1C1E")) == 0;
+        check("Notice glow: held on a light surface, blue the most; a dark surface keeps its strength", blueHeld && othersHeld && darkKept);
+
         // Merged from IslandLiquidTests.cs: ripple reaches middle of long forms, settles cleanly, respects liquid:false, and sheds no drops after settle.
         bool ripplesOk = new[] { IslandForm.Capsule, IslandForm.Notch }.All(form =>
         {

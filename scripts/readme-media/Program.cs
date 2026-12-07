@@ -367,6 +367,18 @@ internal sealed partial class Renderer(App app, string output, string language, 
             await Settle();
             await Save($"notices-page-{width}x{height}", 2);
         }
+        // The glow behind the focus column on the light surfaces, where it is held by NoticeGlow.LightDifference and LightBlue.
+        var look = Type.GetType("BrimDeck.PanelTheme, BrimDeck")!.GetMethod("Use", [typeof(DeckSettings), typeof(bool), typeof(bool)])!;
+        string wasTheme = _settings.PanelTheme;
+        _settings.NoticesWidth = 760; _settings.NoticesHeight = 330;
+        foreach (string theme in new[] { PanelThemes.Light, "github-light", PanelThemes.IslandHoliday })
+        {
+            _settings.PanelTheme = theme; look.Invoke(null, [_settings, false, false]); Refresh();
+            _deck.SetExpanded(true, true);
+            await Settle();
+            await Save($"notices-page-760x330-{theme}", 2);
+        }
+        _settings.PanelTheme = wasTheme; look.Invoke(null, [_settings, false, false]); Refresh();
         SelectPage(DeckPage.Usage);
         _deck.SetExpanded(false, true);
         _settings.Animations = true;
