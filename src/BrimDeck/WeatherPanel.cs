@@ -182,7 +182,8 @@ internal static class CompactWeatherBadge
         }
         if (weather.CompactCity && City.FirstOf(name) is { Length: > 0 } place)
             Add(new CompactWords(place, 12 * scale, secondary) { Height = height }, 0);
-        if (weather.CompactDotGlyph && code is { } dotCode)
+        // The dot-matrix page style shows its 7 x 7 dot icon here too.
+        if (weather.Style == WeatherViewStyle.DotMatrix && code is { } dotCode)
             Add(new CompactMark(new WeatherDotGlyph(dotCode, day, inks.Look) { Width = 15 * scale, Height = 15 * scale }) { Height = height }, gap);
         else
             Add(new CompactMark(new WeatherIcon(WeatherIcons.For(code, day), inks, 15 * scale)) { Height = height }, gap);

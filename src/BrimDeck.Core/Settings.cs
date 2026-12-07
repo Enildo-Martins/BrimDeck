@@ -167,13 +167,11 @@ public sealed class WeatherSettings
     public WindUnit Wind { get; set; }
     public WeatherPane Pane { get; set; }
     public WeatherViewStyle Style { get; set; } = WeatherViewStyle.Standard;
-    public bool DotSkyAnimate { get; set; } = true;
     public bool Warnings { get; set; } = true;
     public bool RainAlerts { get; set; } = true;
     // The collapsed part: the icon and the temperature always; the place (its last level) and the condition when switched on;
     // the temperature as measured or as it feels.
     public bool CompactCity { get; set; }
-    public bool CompactDotGlyph { get; set; }
     public bool CompactCondition { get; set; }
     public bool CompactFeelsLike { get; set; }
     // 「Key 是否已配置」只有一个来源：密钥存储本身，不另存布尔值，避免两者失同步。
