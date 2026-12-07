@@ -11,6 +11,7 @@ try
     ClipboardSyncTests.Run(Check);
     await WeatherCacheTests.Run(Check);
     WeatherPageTests.Run(Check);
+    WeatherDotSkyTests.Run(Check);
     await PlaceSearchTests.Run(Check);
     await PiUsageTests.Run(root, Check);
     await HermesUsageTests.Run(root, Check);
