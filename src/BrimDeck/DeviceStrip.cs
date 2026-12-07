@@ -66,7 +66,7 @@ internal sealed class DeviceStrip : RasterTextElement
             var middle = new Point(x + ring / 2, center);
             if (device.Earlier) drawing.PushOpacity(DevicesView.EarlierOpacity);
             double badge = Math.Round(7.5 * _scale, MidpointRounding.AwayFromZero);
-            bool cut = DevicesView.PushBadgeCut(drawing, device.Charging, middle, (ring - stroke) / 2, badge, Look);
+            bool cut = DevicesView.PushBadgeCut(drawing, device.Charging, middle, (ring - stroke) / 2, badge);
             DevicesView.Ring(drawing, middle, ring, stroke, device.Percent is { } p ? Devices.Clamp(p) / 100.0 : null, device.Ring, look: Look);
             if (device.Percent is null) drawing.PushOpacity(.5);
             DeviceGlyphs.Draw(drawing, device.Kind, new Rect(middle.X - icon / 2, middle.Y - icon / 2, icon, icon), Look.Primary);
