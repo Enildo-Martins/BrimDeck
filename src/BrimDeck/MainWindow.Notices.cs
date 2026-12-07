@@ -823,9 +823,10 @@ public partial class MainWindow
     private static string UnreadColor => UI.Accent;
     // A call stays in front for this long after it arrived.
     private static readonly TimeSpan CallFocus = TimeSpan.FromMinutes(2);
-    // The notice put in front (by a click in the list, or from the island); the list shows only unread ones.
+    // The notice put in front (by a click in the list, or from the island); the list shows only unread ones, from each start on,
+    // until "未读" is clicked off, so that a notice read leaves the list.
     private string? _noticeFocus;
-    private bool _noticeUnread;
+    private bool _noticeUnread = true;
 
     // How many of the listed rows the list shows: a page as the page comes into view, a page more each time it is scrolled to its
     // end (ShowMoreNotices). The rows shown (built, or still to build) and the filter they were listed under.
