@@ -1796,6 +1796,7 @@ internal sealed class HidBatteries(Dispatcher dispatcher, Action<DeviceSource, I
         var read = Hid.Transact<object>([device], () => device.Write(Dongles.GmouseRequest()), r => Dongles.GmouseBattery(r) is { } b ? b : null, 800);
         if (read is not BatteryRead battery) return [];
         claimed.Add(info.Path);
+        if ((info.Vendor, info.Product) == Dongles.AjazzGmouseReceiver) return [Mouse("ajazz", info, "AJAZZ", battery)];
         return [Mouse("mchose", info, "MCHOSE", battery)];
     }
 
