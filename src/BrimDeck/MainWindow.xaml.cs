@@ -1318,7 +1318,7 @@ public partial class MainWindow : Window
     internal void TrackPointer()
     {
         CheckMoveOvertaken();
-        if (_preview && _previewExpanded || IsSuppressed || !IsVisible || PresentationSource.FromVisual(Stage) is null || Resizing || BootHoldsPointer) { HideHoverFrame(); TrackDropHelper(default, tracking: false); return; }
+        if (_preview && _previewExpanded || IsSuppressed || !IsVisible || PresentationSource.FromVisual(Stage) is null || Resizing || Lifting || BootHoldsPointer) { HideHoverFrame(); TrackDropHelper(default, tracking: false); return; }
         var cursor = WindowsHost.Cursor();
         // While BrimDeck runs as administrator, files dragged in arrive through the drop helper (MainWindow.DropHelper.cs).
         TrackDropHelper(cursor);
