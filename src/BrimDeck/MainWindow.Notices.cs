@@ -1148,7 +1148,9 @@ public partial class MainWindow
             };
 
         // The buttons, at the foot of the column.
-        var buttons = FocusButtons(notice, center, asSession);
+        TextBox? mailBody = null;
+        string? MailText() => mailBody?.Text;
+        var buttons = FocusButtons(notice, center, asSession, MailText);
         DockPanel.SetDock(buttons, System.Windows.Controls.Dock.Bottom); stack.Children.Add(buttons);
         // A sender's questions take the place of the strip and the words: the questions are the words.
         if (QuestionFormFor(notice, center) is { } questions) { stack.Children.Add(questions); return column; }
@@ -1177,7 +1179,15 @@ public partial class MainWindow
                 newest.Children.Add(body);
                 words.Children.Add(newest);
             }
-            else words.Children.Add(body);
+            else
+            {
+                words.Children.Add(body);
+                if (!_preview && _app.Mail?.BodyReader(notice) is { } read)
+                {
+                    mailBody = body;
+                    BindMailBody(column, words, body, notice, read, Settings.CodesHidden);
+                }
+            }
         }
         if (notice.Code.Length > 0) words.Children.Add(NoticeCodeBlock(notice.Code));
         if (notice.Progress is { } progress) words.Children.Add(ProgressTrack(progress, accent));
@@ -1200,7 +1210,7 @@ public partial class MainWindow
         void OfferCopy(object sender, MouseButtonEventArgs e)
         {
             string selected = WordsBox(e.OriginalSource) is { SelectionLength: > 0 } picked ? picked.SelectedText : "";
-            var text = CopyText(notice, group.Count > 0 ? group : [notice]);
+            var text = MailText() ?? CopyText(notice, group.Count > 0 ? group : [notice]);
             if (selected.Length == 0 && text is not { Length: > 0 }) return;
             e.Handled = true;
             var menu = NewMenu();
@@ -1222,6 +1232,58 @@ public partial class MainWindow
     // The focus column's words, while it shows them.
     private ScrollViewer? _focusScroll;
     private RowBatches<Notice>? _wordBatches;
+
+    private static void BindMailBody(FrameworkElement column, Panel words, TextBox body, Notice notice, Func<CancellationToken, Task<string?>> read, bool hideCodes)
+    {
+        var status = UI.Text("", 12, UI.Secondary);
+        words.Children.Add(status);
+        CancellationTokenSource? pending = null;
+        bool complete = false;
+        async void ReadWhenVisible(object sender, DependencyPropertyChangedEventArgs e)
+        {
+            if (!column.IsVisible)
+            {
+                pending?.Cancel();
+                pending = null;
+                return;
+            }
+            if (complete || pending is not null) return;
+            using var request = new CancellationTokenSource();
+            pending = request;
+            status.Text = Loc.T("正在读取邮件全文…", "Loading full message…");
+            try
+            {
+                string? text = await read(request.Token);
+                if (request.IsCancellationRequested) return;
+                if (text is null)
+                {
+                    status.Text = Loc.T("收件箱中找不到这封邮件。", "Message no longer in the inbox.");
+                    return;
+                }
+                if (string.IsNullOrWhiteSpace(text))
+                {
+                    status.Text = Loc.T("这封邮件没有可显示的文字正文。", "This message has no text body to display.");
+                    complete = true;
+                    return;
+                }
+                string subject = notice.Body.Split('\n', 2)[0];
+                string full = subject + "\n" + text;
+                var masked = hideCodes ? NoticeCodes.Words(notice.Title, full) : null;
+                body.Text = masked?.Body ?? full;
+                body.FlowDirection = NoticeText.RightToLeft(body.Text) ? FlowDirection.RightToLeft : FlowDirection.LeftToRight;
+                AutomationProperties.SetName(body, masked?.HasCode == true ? masked.SpokenBody : "");
+                status.Visibility = Visibility.Collapsed;
+                complete = true;
+            }
+            catch (Exception) when (request.IsCancellationRequested) { }
+            catch (Exception)
+            {
+                status.Text = Loc.T("无法读取全文。请检查邮箱连接后重新打开邮件。", "Could not load the full message. Check the mailbox connection and reopen the message.");
+            }
+            finally { if (ReferenceEquals(pending, request)) pending = null; }
+        }
+        column.IsVisibleChanged += ReadWhenVisible;
+    }
 
     // One earlier message of the focus's conversation under its newest: its words, wrapped, and when it came on the right.
     private void AddOtherWords(Panel words, Notice other, DateTimeOffset now)
@@ -1379,7 +1441,7 @@ public partial class MainWindow
     // notice is a coding agent's approval or question, shown as its session (SessionColumn): the buttons are those of every
     // session's focus, delete (first, as every notice's) and its turns, then the answers; nothing is copied or added to the planner
     // from it.
-    private FrameworkElement FocusButtons(Notice notice, NoticeCenter center, BrimDeck.Core.Agents.AgentSession? asSession = null)
+    private FrameworkElement FocusButtons(Notice notice, NoticeCenter center, BrimDeck.Core.Agents.AgentSession? asSession, Func<string?> mailText)
     {
         // Delete and the notice's own actions, then the main button, which stays at the right. Where they do not fit one line, "打开应用"
         // becomes a round icon like the others, then copy is left out and the buttons move closer; they wrap to a second line only
@@ -1405,7 +1467,7 @@ public partial class MainWindow
             {
                 string copyName = Loc.T("复制内容", "Copy text");
                 Button? copyAll = null;
-                copyAll = GlyphPill("", copyName, () => SayCopied(copyAll!, CopyWords(text), copyName));
+                copyAll = GlyphPill("", copyName, () => SayCopied(copyAll!, CopyWords(mailText() ?? text), copyName));
                 flow.Add(copyAll);
                 row.Optional = copyAll;
             }
