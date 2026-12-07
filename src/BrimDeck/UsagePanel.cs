@@ -367,7 +367,9 @@ public partial class MainWindow
         var order = snapshot.Metrics.Select(Group).Distinct().ToList();
         var sets = snapshot.Id switch
         {
-            ProviderId.Antigravity => quotas.GroupBy(Group).OrderBy(x => x.Key switch { "Gemini" => 0, "Argon" => 1, { Length: > 0 } => 2, _ => 3 }).Select(x => x.ToList()).ToList(),
+            // This edition: the most used group comes first (Claude when it is the one being spent), ties in the usual order.
+            ProviderId.Antigravity => quotas.GroupBy(Group).OrderBy(x => x.Key.Length == 0 ? 1 : 0).ThenByDescending(x => x.Max(m => m.UsedPercent ?? 0))
+                .ThenBy(x => x.Key switch { "Gemini" => 0, "Argon" => 1, { Length: > 0 } => 2, _ => 3 }).Select(x => x.ToList()).ToList(),
             ProviderId.Claude => quotas.GroupBy(Group).OrderBy(x => order.IndexOf(x.Key)).Select(x => x.ToList()).ToList(),
             _ => [quotas]
         };
