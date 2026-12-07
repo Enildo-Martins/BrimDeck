@@ -104,17 +104,16 @@ public partial class MainWindow
     // A reading the README renderer shows in place of the background one, which it never fetches.
     internal WeatherLive.Reading? ReadingShown { get; set; }
 
-    // The collapsed part: hidden after two hours without a reading, rather than showing an old temperature.
     private FrameworkElement? CompactWeather(double scale)
     {
         if (!Settings.ShowsWeather(EffectiveStyle)) return null;
-        var reading = ReadingShown ?? (_liveWeather is { Latest: { } latest, Stale: false } ? latest : null);
+        var reading = ReadingShown ?? _liveWeather?.Displayed;
         // The settings preview releases the live reader but can still show its last valid reading.
         if (reading is null && _preview && WeatherSelection(_app.Settings) is { } key)
             reading = WeatherLive.ForPreview(key);
         if (reading is null) return null;
         var badge = CompactWeatherBadge.Build(reading.Name, reading.Temperature, reading.Feels, reading.Code, reading.Day, Settings.Weather, scale, Look.Primary, Look.Secondary, WeatherInks.For(Look));
-        badge.ToolTip = $"{reading.Name} · {reading.At.ToLocalTime():HH:mm}";
+        System.Windows.Automation.AutomationProperties.SetHelpText(badge, $"{reading.Name} · {reading.At.ToLocalTime():g}");
         badge.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         badge.Width = Math.Ceiling(badge.DesiredSize.Width);
         badge.Height = badge.DesiredSize.Height;

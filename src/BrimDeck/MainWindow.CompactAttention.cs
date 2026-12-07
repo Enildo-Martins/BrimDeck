@@ -95,7 +95,7 @@ public partial class MainWindow
         if (count > 0) lines.Add(Loc.T($"{count} 条未读通知", Loc.Count(count, "unread notice", "unread notices")) + (apps.Count > 0 ? Loc.T("：", ": ") + string.Join(Loc.T("、", ", "), apps.Select(notice => notice.AppName)) : ""));
         lines.AddRange(sessions.Select(session => session.Name + (session.Project.Length > 0 ? " · " + session.Project : "") + " · " + AgentStateName(session.State)));
         string tip = string.Join("\n", lines);
-        badge.ToolTip = tip; AutomationProperties.SetName(badge, tip.Replace("\n", Loc.T("；", "; ")));
+        AutomationProperties.SetName(badge, tip.Replace("\n", Loc.T("；", "; ")));
         _compactNotices = badge;
         return badge;
     }

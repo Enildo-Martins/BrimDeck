@@ -102,7 +102,7 @@ public partial class MainWindow
         if (_agentElapsed is null) StopAgentClock(); else StartAgentClock();
         var badge = CompactStacks.Row(stacked, text, s, dpi, reserve);
         string tip = string.Join("\n", sessions.Select(session => session.Name + (session.Project.Length > 0 ? " · " + session.Project : "") + " · " + AgentStateName(session.State)));
-        badge.ToolTip = tip; AutomationProperties.SetName(badge, tip.Replace("\n", Loc.T("；", "; ")));
+        AutomationProperties.SetName(badge, tip.Replace("\n", Loc.T("；", "; ")));
         _compactAgents = badge;
         return badge;
     }

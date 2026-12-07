@@ -130,7 +130,7 @@ public partial class MainWindow
     private FrameworkElement AgendaStripPart(AgendaStripView.Built built, AgendaStripContent content, IReadOnlyList<AgendaStripKind> shown, DateTime now)
     {
         string tip = AgendaStrip.Describe(content, shown, now);
-        built.Element.ToolTip = tip; AutomationProperties.SetName(built.Element, tip.Replace("\n", Loc.T("；", "; ")));
+        AutomationProperties.SetName(built.Element, tip.Replace("\n", Loc.T("；", "; ")));
         _compactAgenda = built.Element; _compactAgendaKinds = built.Kinds;
         return built.Element;
     }
