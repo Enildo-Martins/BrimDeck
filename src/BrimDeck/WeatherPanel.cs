@@ -123,7 +123,7 @@ public partial class MainWindow
 
     private void WeatherPage_Click(object sender, RoutedEventArgs e) => SelectPage(DeckPage.Weather);
 
-    // RenderUsage on the weather page: the header of every page, the page under it with the content margins of the planner.
+    // RenderUsage on the weather page: the shared header and the weather content below it.
     private void RenderWeather()
     {
         RefreshStatus();
@@ -133,7 +133,7 @@ public partial class MainWindow
         double width = ContentCanvas.Width, height = ContentCanvas.Height;
         if (!double.IsFinite(width) || !double.IsFinite(height)) return;
         ApplyPageHeader(PanelHeader.ForPanel(height));
-        WeatherContent.Margin = new Thickness(_header.ContentSide, WeatherView.Top(height), _header.ContentSide, WeatherView.Bottom);
+        WeatherContent.Margin = new Thickness(_header.ContentSide, 0, _header.ContentSide, 14);
         if (_weatherView is null)
         {
             if (!_expanded && !_preview) return;
@@ -148,7 +148,8 @@ public partial class MainWindow
     {
         if (_weatherView is null || !double.IsFinite(ContentCanvas.Width) || !double.IsFinite(ContentCanvas.Height)) return;
         double height = ContentCanvas.Height;
-        _weatherView.Render(ContentCanvas.Width, height, ContentCanvas.Width - 2 * _header.ContentSide, height - _header.Row - WeatherView.Top(height) - WeatherView.Bottom);
+        var margin = WeatherContent.Margin;
+        _weatherView.Render(ContentCanvas.Width, height, ContentCanvas.Width - margin.Left - margin.Right, height - _header.Row - margin.Top - margin.Bottom);
     }
 
     // What the page asks of the panel.

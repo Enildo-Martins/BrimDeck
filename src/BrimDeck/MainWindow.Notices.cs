@@ -1765,7 +1765,7 @@ public partial class MainWindow
         // out, not the list in it: the viewer clips what lies beyond its bounds, and cut the rows' rounded left edge flush to their icons.
         // The space under the header lies outside the viewer too: inside it, the space scrolled away with the rows, and a scrolled
         // list was cut flush to the header.
-        var scroll = new ScrollViewer { Content = list, Margin = new Thickness(-8, NoticeListGap, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly };
+        var scroll = new ScrollViewer { Content = list, Margin = new Thickness(-8, sessionsHead ? 5 : NoticeListGap, 0, 0), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false, PanningMode = PanningMode.VerticalOnly };
         // With rows enough to scroll the list keeps the wheel; a short or empty list lets it through to the panel (PassWheel).
         _pageScroll = PassWheel(scroll);
         // Scrolled to within a view's height of the end, the list adds its next page (ShowMoreNotices).
