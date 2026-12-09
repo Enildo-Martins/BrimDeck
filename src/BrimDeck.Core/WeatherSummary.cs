@@ -205,6 +205,9 @@ public static class WeatherSummary
     private static string EnglishPeriod(DateTime time, DateTime now)
     {
         bool tomorrow = time.Date > now.Date;
+        // This edition: in Portuguese the words read after "a partir de" and "abrindo" ("hoje à tarde", "amanhã de manhã").
+        if (Loc.IsPortuguese)
+            return (tomorrow ? "amanhã " : "hoje ") + time.Hour switch { < 6 => "de madrugada", < 12 => "de manhã", < 14 => "ao meio-dia", < 18 => "à tarde", _ => "à noite" };
         string part = time.Hour switch { < 6 => "overnight", < 12 => "morning", < 14 => "around noon", < 17 => "afternoon", < 20 => "evening", _ => "tonight" };
         if (part == "overnight") return "overnight";
         if (part == "around noon") return tomorrow ? "tomorrow around noon" : "around noon";

@@ -62,7 +62,7 @@ internal sealed partial class WeatherView
         var weekday = Text(isToday ? Loc.T("今天", "Today") : WeatherText.Weekday(date.DayOfWeek), 12.5, Look.Primary, FontWeights.SemiBold);
         WeatherInkText OnLine(WeatherInkText text) { text.BaselineWith = weekday; return text; }
         Put(weekday, 0);
-        Put(OnLine(Text(date.ToString("M/d", CultureInfo.InvariantCulture), 11, Look.Tertiary)), 2);
+        Put(OnLine(Text(date.ToString(Loc.IsPortuguese ? "d/M" : "M/d", CultureInfo.InvariantCulture), 11, Look.Tertiary)), 2);
         int? code = day.Code ?? day.NightCode;
         if (code is not null) Put(new WeatherIcon(WeatherIcons.For(code, true), Inks, 20), 4);
         Put(OnLine(Text(WeatherText.DayCondition(day), 12, Look.Secondary)), 6);
