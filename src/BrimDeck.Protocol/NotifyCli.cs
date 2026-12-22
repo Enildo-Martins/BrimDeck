@@ -91,6 +91,8 @@ public static class NotifyCli
                     }
                     message = whole;
                 }
+                // An agent's icon that is no picture BrimDeck would take is left out, said why; the report still goes.
+                if (message.Type == NoticeTypes.Agent && message.Icon is { } icon) message.Icon = AgentIconFile(icon, warn: true);
                 if (message.Wait == true && message.Stop != true) return await WaitAsync(sender, message);
                 int code = Report(await SendAsync(sender, message), sender.Unreachable, message);
                 // A timer, stopwatch or event: its key, for stopping it later.
@@ -105,15 +107,22 @@ public static class NotifyCli
     // A hook's input at most (a file write's whole text comes with its approval).
     private const int MaxHookInput = 8 * 1024 * 1024;
 
-    // brim hook: the tool's hook input from standard input, planned by AgentHook. It always exits with 0 and prints only an
-    // answer given in BrimDeck (or, for a tool that reads an object from every hook, an empty one): unreadable input, BrimDeck not
-    // running, a question dismissed, timed out or sent back to the terminal all leave the tool to its own flow.
+    // Ordinary hooks read one JSON document. ACP observes a copy of a connection, one message per line.
     private static async Task<int> HookAsync(AgentHookCommand hook, NotifySender sender)
     {
+        bool chinese = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
         System.Text.Json.JsonElement input;
         try
         {
             using var stream = sender.Input?.Invoke() ?? Console.OpenStandardInput();
+            if (hook.Format == AgentHookFormats.Acp)
+            {
+                var connection = new AgentHook.AcpStream(hook, chinese);
+                var host = ProcessAncestry.DetectCurrent();
+                await foreach (var plan in connection.ReadAsync(stream, MaxHookInput))
+                    await SendHookAsync(hook, sender, plan, host);
+                return 0;
+            }
             using var buffer = new MemoryStream();
             var chunk = new byte[16384];
             int n;
@@ -129,8 +138,13 @@ public static class NotifyCli
             input = document.RootElement.Clone();
         }
         catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or UnauthorizedAccessException) { return Print(AgentHook.Quiet(hook.Format, "")); }
-        bool chinese = System.Globalization.CultureInfo.CurrentUICulture.Name.StartsWith("zh", StringComparison.OrdinalIgnoreCase);
-        var plan = AgentHook.Plan(hook.Format, hook.Id, hook.Name, input, chinese);
+        return await SendHookAsync(hook, sender, AgentHook.Plan(hook.Format, hook.Id, hook.Name, input, chinese, hook.Event), ProcessAncestry.DetectCurrent());
+    }
+
+    private static async Task<int> SendHookAsync(AgentHookCommand hook, NotifySender sender, AgentHookPlan plan, HostAttribution? host)
+    {
+        if (hook.Icon is { } icon) Stamp(plan, icon);
+        StampHost(plan, host);
         var quick = sender.SendQuick ?? sender.Send;
         // BrimDeck is not running: nothing more is tried, so the tool waits for nothing.
         if (plan.Report is { } report && await quick(report) is null) return Print(plan.Quiet);
@@ -154,10 +168,66 @@ public static class NotifyCli
             stop.Cancel();
         }
         var (reply, result) = await waiting;
-        if (reply?.Waiting != true || plan.Reply(result) is not { } output) return Print(plan.Quiet);
-        Print(output);
-        if (plan.Answered is { } answered) await quick(answered);
-        return 0;
+        if (reply?.Waiting != true) return Print(plan.Quiet);
+        string? output = plan.Reply(result);
+        int exitCode = plan.ExitCode?.Invoke(result) ?? 0;
+        if (output is null && exitCode == 0) return Print(plan.Quiet);
+        if (output is { Length: > 0 }) Print(output);
+        if (plan.Stderr?.Invoke(result) is { Length: > 0 } errText) Console.Error.WriteLine(errText);
+        if (result is { Result: NoticeWaits.Action } && result.ActionKey != AgentHook.Terminal && plan.Answered is { } answered) await quick(answered);
+        return exitCode;
+    }
+
+    private static void StampHost(AgentHookPlan plan, HostAttribution? host)
+    {
+        if (host is not { } h) return;
+        foreach (var message in new[] { plan.Report, plan.Answered, plan.Watch?.Moved, plan.Watch?.Interrupted })
+        {
+            if (message?.Type != NoticeTypes.Agent) continue;
+            message.HostApp ??= h.HostApp;
+            message.HostPid ??= h.HostPid;
+            message.HostHwnd ??= h.HostHwnd;
+        }
+    }
+
+    // The hook's --icon on every report of the session's state it may send. Its notices name none of their own: they show the
+    // session's, BrimDeck's copy of the picture. "none" takes the session's icon away. A file BrimDeck would not take is left
+    // out without a word: a hook's output belongs to the tool.
+    private static void Stamp(AgentHookPlan plan, string icon)
+    {
+        bool none = icon.Equals("none", StringComparison.OrdinalIgnoreCase);
+        string? file = none ? null : AgentIconFile(icon, warn: false);
+        foreach (var message in new[] { plan.Report, plan.Answered, plan.Watch?.Moved, plan.Watch?.Interrupted })
+        {
+            if (message?.Type != NoticeTypes.Agent) continue;
+            if (none) message.HideIcon = true;
+            else message.Icon = file;
+        }
+    }
+
+    // The largest icon file BrimDeck reads (NoticeIcons), and the kinds it decodes.
+    private const long MaxIconFile = 2_000_000;
+    private static readonly string[] IconKinds = [".png", ".ico", ".jpg", ".jpeg", ".bmp"];
+
+    // An agent's icon as a full path, or null when it is no file BrimDeck would take: missing, too large, of another kind, or on a
+    // network share. BrimDeck checks it again on its side. warn: says why on standard error.
+    internal static string? AgentIconFile(string icon, bool warn)
+    {
+        string? full = NotifyCommandLine.ResolveIcon(icon, OperatingSystem.IsWindows(), Path.GetFullPath, File.Exists);
+        string? problem;
+        try
+        {
+            var file = full is null ? null : new FileInfo(full);
+            problem = file is null || full!.StartsWith(@"\\", StringComparison.Ordinal) ? "is not on a local drive"
+                : !file.Exists ? "does not exist"
+                : !IconKinds.Contains(file.Extension.ToLowerInvariant()) ? "is not a PNG, ICO, JPEG or BMP file"
+                : file.Length is 0 or > MaxIconFile ? "is empty or larger than 2 MB"
+                : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException or UnauthorizedAccessException) { problem = "is not a valid path"; }
+        if (problem is null) return full;
+        if (warn) Console.Error.WriteLine(Name + ": the icon " + icon + " " + problem + "; the report is sent without it.");
+        return null;
     }
 
     // How often a waiting hook looks at the session's transcript, and how long after the call's result a stop of the turn may
@@ -356,6 +426,17 @@ public static class NotifyCli
         if (reply is { Result: NoticeResults.Rejected, Detail: "unknown-type" } && sent?.Type is NoticeTypes.List or NoticeTypes.Remove)
         {
             Console.Error.WriteLine(Name + ": this BrimDeck cannot " + sent.Type + " notices; update BrimDeck.");
+            return Refused;
+        }
+        // A turn's speed alone: a BrimDeck from before it asks for a state; the session or the turn named is not known.
+        if (reply is { Result: NoticeResults.Rejected, Detail: "bad-agent" } && sent is { Type: NoticeTypes.Agent, State: null, TurnSpeed: not null })
+        {
+            Console.Error.WriteLine(Name + ": this BrimDeck cannot take a turn's speed without --state; update BrimDeck.");
+            return Refused;
+        }
+        if (reply is { Result: NoticeResults.Rejected, Detail: "no-session" or "no-turn" } && sent?.Type == NoticeTypes.Agent)
+        {
+            Console.Error.WriteLine(Name + ": " + (reply.Detail == "no-session" ? "BrimDeck knows no such session; report its state first." : "BrimDeck knows no turn " + sent.TurnId + " in that session."));
             return Refused;
         }
         if (reply.Result == NoticeResults.Rejected) { Console.Error.WriteLine(Name + ": " + "BrimDeck refused the notice: " + (reply.Detail ?? "unknown reason")); return Refused; }

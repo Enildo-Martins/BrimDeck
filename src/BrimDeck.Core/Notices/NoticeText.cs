@@ -22,7 +22,7 @@ public static class NoticeText
         var local = time.ToLocalTime();
         if (local.Date == now.ToLocalTime().Date) return local.ToString("HH:mm", CultureInfo.InvariantCulture);
         if (local.Date == now.ToLocalTime().Date.AddDays(-1)) return Loc.T("昨天 ", "Yesterday ") + local.ToString("HH:mm", CultureInfo.InvariantCulture);
-        return local.ToString("MM-dd HH:mm", CultureInfo.InvariantCulture);
+        return local.ToString(Loc.MonthDay + " HH:mm", CultureInfo.InvariantCulture);
     }
 
     public static string Count(int count) => Loc.T($"{count} 条新通知", Loc.Count(count, "new notice", "new notices"));

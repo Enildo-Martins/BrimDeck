@@ -2,8 +2,8 @@ namespace BrimDeck.Core.Agents;
 
 // The application ids (AUMIDs) the coding tools' own desktop applications and IDEs register with Windows, by AgentHarnesses id.
 // Each was checked on a machine with the application installed (2026-11-25; Qoder, Qoder CN, the Antigravity IDE 2026-11-28).
-// The tools' icons are read from these Start menu entries (AgentIcons), and a Windows notification under one of these ids is
-// the tool's own (NoticeFamilies). Tools without a desktop application (CodeAgent, the CLIs) have none.
+// The tools' icons are read from these Start menu entries (AgentIcons). Tools without a desktop application (CodeAgent, the
+// CLIs) have none.
 public static class AgentApps
 {
     private static readonly Dictionary<string, string[]> s_ids = new(StringComparer.Ordinal)
@@ -20,10 +20,21 @@ public static class AgentApps
         ["trae-cn"] = ["ByteDance.TraeCN"],
         ["opencode"] = ["ai.opencode.desktop"],
         ["workbuddy"] = ["WorkBuddy.WorkBuddy"],
+        ["codebuddy"] = ["Tencent.CodeBuddy", "Tencent.CodeBuddyCN"],
         ["workbuddy-ai"] = ["WorkBuddy.WorkBuddyAI"],
         ["zcode"] = ["dev.zcode.app"],
         ["mimo"] = ["com.xiaomi.mimo.desktop"],
         ["commandcode"] = ["ai.commandcode.desktop", "electron.app.Command Code"],
+        // Checked 2026-12-11 (0.2.2-rc.5).
+        ["dsh"] = ["com.deepseek.dsh"],
+        ["copilot"] = ["com.github.githubapp", "Microsoft.VisualStudioCode", "Microsoft.VisualStudioCode.Insiders"],
+        ["windsurf"] = ["Codeium.Windsurf", "Windsurf.Windsurf"],
+        ["kiro"] = ["AWS.Kiro"],
+        ["doubao"] = ["Doubao.ChatApp"],
+        ["doubaowork"] = ["DoubaoWork.ChatApp"],
+        ["dola"] = ["Cici.ChatApp"],
+        ["qwenworkcn"] = ["com.qwen.work.cn"],
+        ["grokbot"] = ["electron.app.Grok Bot"],
     };
 
     private static readonly Dictionary<string, string> s_harnessOf = s_ids.SelectMany(pair => pair.Value.Select(id => (Id: id, Harness: pair.Key)))

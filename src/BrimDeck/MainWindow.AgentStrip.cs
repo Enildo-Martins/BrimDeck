@@ -31,7 +31,7 @@ public partial class MainWindow
         => _app.Agents is { } agents && Settings.ShowsAgents(EffectiveStyle) ? agents.Active : [];
 
     private static string AgentStripKey(IReadOnlyList<AgentSession> sessions)
-        => string.Join('|', sessions.Select(s => s.Key + "/" + s.State + "/" + s.Since.UtcTicks));
+        => string.Join('|', sessions.Select(s => s.Key + "/" + s.State + "/" + s.Since.UtcTicks + "/" + s.Icon));
 
     private void SubscribeAgents()
     {
@@ -51,8 +51,8 @@ public partial class MainWindow
     // is built; closing it builds the row (RefreshCompactCounts).
     private void AgentStripChanged()
     {
-        if (_expanded || _islandCovered) return;
-        if (AgentStripKey(AgentStripContent()) != _agentStripShown) RenderCompact();
+        if (_expanded) return;
+        if (AgentStripKey(AgentStripContent()) != _agentStripShown) RequestCompact(attentionOnly: true);
     }
 
     internal static string AgentStateName(AgentState state) => state switch
@@ -61,9 +61,13 @@ public partial class MainWindow
         AgentState.Question => Loc.T("待回答", "Question"),
         AgentState.Working => Loc.T("运行中", "Working"),
         AgentState.Started => Loc.T("已启动", "Started"),
+        AgentState.Paused => Loc.T("已暂停", "Paused"),
         AgentState.Done => Loc.T("已完成", "Done"),
+        AgentState.Failed => Loc.T("出错", "Failed"),
+        AgentState.Interrupted => Loc.T("已中断", "Interrupted"),
+        AgentState.Disconnected => Loc.T("已断连", "Disconnected"),
         AgentState.Idle => Loc.T("空闲", "Idle"),
-        _ => Loc.T("已结束", "Ended")
+        _ => Loc.T("历史", "History")
     };
 
     // The agents' group of the notices shown apart (MainWindow.CompactAttention.cs). words: whether it says in words what the
@@ -81,6 +85,7 @@ public partial class MainWindow
         CompactWords? text = null;
         string? reserve = null;
         bool waits = stack.Label is AgentLabel.Approval or AgentLabel.Question or AgentLabel.Waiting;
+        bool failed = stack.Label == AgentLabel.Failed;
         if (words)
         {
             string said = stack.Label switch
@@ -88,11 +93,12 @@ public partial class MainWindow
                 AgentLabel.Approval => Loc.T("待批准", "Approval"),
                 AgentLabel.Question => Loc.T("待回答", "Question"),
                 AgentLabel.Waiting => Loc.T($"{stack.Count} 个待处理", $"{stack.Count} waiting"),
+                AgentLabel.Failed => stack.Count > 1 ? Loc.T($"{stack.Count} 个出错", $"{stack.Count} failed") : Loc.T("出错", "Failed"),
                 AgentLabel.Working => Loc.T($"{stack.Count} 个运行中", $"{stack.Count} working"),
                 AgentLabel.Elapsed => AgentStacks.Elapsed(DateTimeOffset.UtcNow - stack.Front.Since),
                 _ => Loc.T("已完成", "Done")
             };
-            text = CompactStacks.Words(said, s, waits ? Look.Hex("caution") : Look.Secondary);
+            text = CompactStacks.Words(said, s, failed ? Look.Hex("danger") : waits ? Look.Hex("caution") : Look.Secondary);
             if (stack.Label == AgentLabel.Elapsed)
             {
                 _agentElapsed = text; _agentSince = stack.Front.Since;
@@ -118,8 +124,8 @@ public partial class MainWindow
             {
                 if (_agentElapsed is not { } shown || _expanded) { StopAgentClock(); return; }
                 var time = DateTimeOffset.UtcNow - _agentSince;
-                if (AgentStacks.ElapsedPattern(time) != _agentElapsedPattern) { RenderCompact(); return; }
-                shown.Text = AgentStacks.Elapsed(time);
+                if (AgentStacks.ElapsedPattern(time) != _agentElapsedPattern) { RequestCompact(attentionOnly: true); return; }
+                shown.SetTextInPlace(AgentStacks.Elapsed(time));
             };
         }
         if (!_agentClock.IsEnabled) _agentClock.Start();
@@ -133,17 +139,18 @@ public partial class MainWindow
     {
         if (_agentElapsed is not { } shown || _expanded || !SurfaceOnScreen) { StopAgentClock(); return; }
         var time = DateTimeOffset.UtcNow - _agentSince;
-        if (AgentStacks.ElapsedPattern(time) != _agentElapsedPattern) { RenderCompact(); return; }
+        if (AgentStacks.ElapsedPattern(time) != _agentElapsedPattern) { RequestCompact(attentionOnly: true); return; }
         shown.Text = AgentStacks.Elapsed(time);
         StartAgentClock();
     }
 
-    // The tool's own program icon (AgentIcons), round; while it is read or when the tool has none, its first letter in its color.
+    // The icon the session's reports gave it, else the tool's own program icon (AgentIcons), round; while it is read or when there
+    // is none, the tool's first letter in its color.
     private FrameworkElement AgentIcon(AgentSession session, double s)
     {
         double size = CompactStacks.Diameter(s);
         var color = PanelTheme.Readable(AgentColor(session.Harness));
-        if (_app.Notices?.Icons is not { } icons || AgentIcons.Ref(session.Harness) is not { } iconRef) return CompactStacks.Icon(null, size, s, Look, session.Name, color);
+        if (_app.Notices?.Icons is not { } icons || (session.Icon ?? AgentIcons.Ref(session.Harness)) is not { } iconRef) return CompactStacks.Icon(null, size, s, Look, session.Name, color);
         // Still being read: the letter for now, the icon once it arrives (NoticeStripIconLoaded).
         _agentStripIcons.Add(iconRef);
         return CompactStacks.Icon(icons.Get(iconRef, out _), size, s, Look, session.Name, color);
@@ -155,8 +162,10 @@ public partial class MainWindow
         var provider = harness switch
         {
             "claude" => ProviderId.Claude, "codex" => ProviderId.Codex, "cursor" => ProviderId.Cursor, "antigravity" => ProviderId.Antigravity, "codeagent" => ProviderId.CodeAgent,
-            "qoder" => ProviderId.Qoder, "qoder-cn" => ProviderId.QoderCn, "workbuddy" => ProviderId.WorkBuddy, "workbuddy-ai" => ProviderId.WorkBuddyAi, "zcode" => ProviderId.ZCode,
+            "qoder" => ProviderId.Qoder, "qoder-cn" => ProviderId.QoderCn, "codebuddy" => ProviderId.CodeBuddy, "workbuddy" => ProviderId.WorkBuddy, "workbuddy-ai" => ProviderId.WorkBuddyAi, "zcode" => ProviderId.ZCode,
             "opencode" => ProviderId.OpenCode, "kimi" => ProviderId.Kimi, "commandcode" => ProviderId.CommandCode, "mimo" => ProviderId.MiMo, "trae" => ProviderId.Trae, "trae-cn" => ProviderId.TraeCn,
+            "copilot" => ProviderId.Copilot,
+            "dsh" => ProviderId.Dsh,
             _ => (ProviderId?)null
         };
         try { return (Color)ColorConverter.ConvertFromString(provider is { } id ? AppPresets.ThemeColor(id) : "#8E8E93"); }

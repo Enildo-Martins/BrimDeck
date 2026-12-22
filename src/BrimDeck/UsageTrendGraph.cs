@@ -83,7 +83,7 @@ internal sealed class UsageTrendGraph : RasterTextElement
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        int index = Hit(e.GetPosition(this).X);
+        int index = Hit(PixelClip.Position(e, this).X);
         if (index == _hot) return;
         _hot = index;
         if (index < 0 || index >= _days.Count) { _tip.IsOpen = false; InvalidateVisual(); return; }
@@ -145,7 +145,7 @@ internal sealed class UsageTrendGraph : RasterTextElement
         {
             var start = _days[i].Start;
             bool date = !_hourly || step >= 24 || severalDays && start.Hour == 0;
-            return start.ToString(date ? "MM-dd" : "HH:00", CultureInfo.InvariantCulture);
+            return start.ToString(date ? Loc.MonthDay : "HH:00", CultureInfo.InvariantCulture);
         }
         FormattedText Label(int i) => new(Text(i), CultureInfo.CurrentUICulture, FlowDirection.LeftToRight, typeface, 10, brush, ppd);
         step = UsageTrend.LabelStep(pitch, Label(_days.Count - 1).Width, _hourly);

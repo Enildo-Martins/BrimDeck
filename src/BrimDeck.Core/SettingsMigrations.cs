@@ -34,13 +34,16 @@ public static class SettingsMigrations
         foreach (var (version, apply) in Steps)
             if (version > saved && version <= running) { apply(root); foreach (var values in profiles) apply(values); }
         MemoryModeFromSwitch(root);
+        StartupModeFromSwitch(root);
         DateFromTwoLineClock(root);
         NoticeSwitchesPerProfile(root);
+        NoticesWithoutIslandSwitch(root);
         AgentNoticeRules(root);
         WeatherWithoutPerCity(root);
         WeatherDefaultSize(root);
         DriveBoxes(root);
         DriveFigures(root);
+        SurfaceTransparencyApart(root);
         var settings = root.Deserialize<DeckSettings>() ?? new();
         settings.Normalize();
         return settings;
@@ -151,6 +154,14 @@ public static class SettingsMigrations
         root["MemoryMode"] = (int)(on ? MemoryMode.Saver : MemoryMode.Balanced);
     }
 
+    // 开机自启动 was a switch before it had the high-priority choice: on stays on (the startup entry), off stays off. Not a step: it
+    // reads the old switch wherever the mode is missing, which is also what an older version writes.
+    private static void StartupModeFromSwitch(JsonObject root)
+    {
+        if (root.ContainsKey(nameof(DeckSettings.StartupMode)) || root["LaunchAtStartup"] is not NodeValue launch || !launch.TryGetValue(out bool on)) return;
+        root[nameof(DeckSettings.StartupMode)] = (int)(on ? StartupMode.On : StartupMode.Off);
+    }
+
     // The two-line clock style (1), the time over the date and weekday, became the minimal style with the date below the time
     // (DeckSettings.ClockDate). Not a step: it changed after 1.3.3 was released, while the builds still count as 1.3.3. It runs on any
     // file, profile or theme choice whose clock style is 1, a number no later version writes.
@@ -170,7 +181,7 @@ public static class SettingsMigrations
         }
     }
 
-    // The notice switches became each profile's own, independent of each other (DeckSettings.NoticeIsland, NoticesPage). Before, one
+    // The notice switches became each profile's own, independent of each other (NoticeIsland, NoticesPage). Before, one
     // switch every profile shared (NoticesEnabled) received notices, "在岛上提示" (NoticeIsland, on by default) was shared as well,
     // and the expanded page (NoticesPage, on by default) was a profile's; each read as on only while notices were received. Every
     // profile starts with the switches as they read, so each screen shows what it showed. The screens a notice showed on
@@ -199,6 +210,21 @@ public static class SettingsMigrations
             values["NoticesPage"] = received && Flag(values, "NoticesPage");
         }
         root.Remove("NoticesEnabled"); root.Remove("NoticeScreen");
+    }
+
+    // "提示新通知" (NoticeIsland) is gone: a profile's notices page switch (NoticesPage) now decides whether its screens show
+    // notices at all. A profile that showed notices on its island keeps receiving them, so its switch is turned on. Not a step: it
+    // changed after 1.4.1 was released, while the builds still count as 1.4.1. It runs on any file or profile that has the old
+    // member, which nothing writes any more.
+    private static void NoticesWithoutIslandSwitch(JsonObject root)
+    {
+        var profiles = (root[nameof(DeckSettings.Profiles)] as JsonArray ?? []).OfType<JsonObject>().Select(profile => profile[nameof(DeckProfile.Values)]).OfType<JsonObject>();
+        foreach (var values in profiles.Prepend(root))
+        {
+            if (!values.ContainsKey("NoticeIsland")) continue;
+            if (Flag(values, "NoticeIsland")) values[nameof(DeckSettings.NoticesPage)] = true;
+            values.Remove("NoticeIsland");
+        }
     }
 
     // The weather settings of the first weather page (1.4.0 development builds): a source per city (CitySources) and alert switches
@@ -289,6 +315,17 @@ public static class SettingsMigrations
                         figures[i] = busy ? CompactFigures.Activity : CompactFigures.Space;
             }
         }
+    }
+
+    // One transparency for the surface, collapsed and expanded (SurfaceTransparency), became one for each form, beside the rim's and
+    // the content's (DeckSettings.CompactSurfaceTransparency and the others), which start opaque as the rim and the content were.
+    // Not a step: it changed while the builds count as 1.4.1. It runs on any file or profile that still has the old member, which
+    // no later version writes.
+    private static void SurfaceTransparencyApart(JsonObject root)
+    {
+        var profiles = (root[nameof(DeckSettings.Profiles)] as JsonArray ?? []).OfType<JsonObject>().Select(profile => profile[nameof(DeckProfile.Values)]).OfType<JsonObject>();
+        foreach (var values in profiles.Prepend(root))
+            Split(values, "SurfaceTransparency", nameof(DeckSettings.CompactSurfaceTransparency), nameof(DeckSettings.ExpandedSurfaceTransparency));
     }
 
     private static bool Flag(JsonObject root, string name) => root[name] is not NodeValue value || !value.TryGetValue(out bool flag) || flag;

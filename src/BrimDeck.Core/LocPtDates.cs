@@ -13,6 +13,8 @@ public static class LocPtDates
     public static string Weekday(DayOfWeek day) => Weekdays[(int)day];
     // "Domingo" … "Sábado".
     public static string WeekdayName(DayOfWeek day) => WeekdayNames[(int)day];
+    // "dez".
+    public static string MonthShort(int month) => Months[month - 1];
     // "Dezembro de 2026".
     public static string Month(int year, int month) => $"{MonthNames[month - 1]} de {year}";
     // "6 dez"; with the year, "6 dez 2026".

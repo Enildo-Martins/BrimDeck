@@ -18,7 +18,7 @@ public sealed partial class SettingsWindow
         var label = TextLine(title, 13, TextPrimary, FontWeights.SemiBold);
         label.VerticalAlignment = VerticalAlignment.Center;
         if (help is null) return label;
-        return new HelpHeading(label, HelpIcon(title, help, 14)) { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
+        return new HelpHeading(label, HelpIcon(title, help, 14)) { InkCentred = true, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left };
     }
 
     // The info icon that shows a setting's or a section's description on hover or focus.
@@ -72,6 +72,35 @@ public sealed partial class SettingsWindow
         info.LostKeyboardFocus += (_, _) => tooltip.IsOpen = false;
         info.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { tooltip.IsOpen = false; e.Handled = true; } };
         info.Unloaded += (_, _) => tooltip.IsOpen = false;
+    }
+
+    // The search box: a magnifier, the words, and a cross that empties it.
+    private Grid SearchField(string hint, out TextBox input)
+    {
+        // The typed words and the hint are centred by their letters as drawn (LetterBox): centred by its line box, the hint's
+        // Chinese sat a device pixel high at 100%. The hint is a box like this one, so it is where the typed words will be.
+        var box = new LetterBox { Style = (Style)FindResource("SettingsField"), Height = 30, FontSize = 12.5, Padding = new Thickness(28, 0, 28, 0),
+            FontFamily = SettingsFont(UiFontRole.Panel), Sample = "中" };
+        input = box;
+        AutomationProperties.SetName(box, hint);
+        var placeholder = AgendaFields.Hint(box, hint, TextTertiary);
+        placeholder.Height = 30;
+        var glass = Stroke("M 6.5,11.5 A 5,5 0 1 1 6.51,11.5 M 10.2,10.2 L 14,14", 16, 16, TextTertiary);
+        glass.IsHitTestVisible = false; glass.HorizontalAlignment = HorizontalAlignment.Left; glass.Margin = new Thickness(9, 0, 0, 0);
+        var cross = Stroke("M 1,1 L 9,9 M 9,1 L 1,9", 10, 10, TextSecondary);
+        var clear = new Button { Style = (Style)FindResource("SettingsGlyphButton"), Content = cross, Width = 24, Height = 24, Padding = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 0, 3, 0), Visibility = Visibility.Collapsed };
+        AutomationProperties.SetName(clear, Loc.T("清除搜索", "Clear search"));
+        clear.Click += (_, _) => { box.Clear(); box.Focus(); };
+        box.TextChanged += (_, _) =>
+        {
+            bool any = box.Text.Length > 0;
+            placeholder.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+            clear.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+        };
+        var grid = new Grid();
+        grid.Children.Add(box); grid.Children.Add(placeholder); grid.Children.Add(glass); grid.Children.Add(clear);
+        return grid;
     }
 
     // A text field's keyboard focus: the field draws no outline of its own (FocusVisualStyle is off in SettingsNumber), so its frame
@@ -133,6 +162,10 @@ public sealed partial class SettingsWindow
     // A slider and its framed number. With steps, the slider moves through those values (not evenly apart) and a typed number
     // takes the nearest of them; without, through whole numbers from min to max by tick.
     private (Slider Slider, Border Number) NumericControls(string title, double value, double min, double max, double tick, string unit, Action<double> changed, double[]? steps = null)
+        => NumericControls(title, value, min, max, tick, unit, changed, steps, out _);
+
+    // input: the number's text box, for a row that shows a word in place of the number (TransparencyRow).
+    private (Slider Slider, Border Number) NumericControls(string title, double value, double min, double max, double tick, string unit, Action<double> changed, double[]? steps, out TextBox input)
     {
         // The slider's position of a number, and the number of a position.
         double Position(double number) => steps is null ? Math.Clamp(Math.Round(number),min,max) : Array.IndexOf(steps,steps.MinBy(step=>Math.Abs(step-number)));
@@ -141,36 +174,48 @@ public sealed partial class SettingsWindow
         if(steps is not null){min=0;max=steps.Length-1;tick=1;}
         var slider = new Slider { Style=(Style)FindResource("SettingsSlider"),Minimum=min,Maximum=max,Value=Position(value),
             SmallChange=tick,LargeChange=tick*2,TickFrequency=tick,IsSnapToTickEnabled=true,IsMoveToPointEnabled=true,VerticalAlignment=VerticalAlignment.Center };
-        var input = new TextBox { Style=(Style)FindResource("SettingsNumber"),Width=40,Text=Shown(slider.Value),VerticalAlignment=VerticalAlignment.Center };
-        AutomationProperties.SetName(slider,title); AutomationProperties.SetName(input,Loc.T(title+"数值", title+" value"));
+        var box = new TextBox { Style=(Style)FindResource("SettingsNumber"),Width=40,Text=Shown(slider.Value),VerticalAlignment=VerticalAlignment.Center };
+        input = box;
+        AutomationProperties.SetName(slider,title); AutomationProperties.SetName(box,Loc.T(title+"数值", title+" value"));
         var units=TextLine(unit,10,TextTertiary);units.Margin=new Thickness(4,0,6,0);units.VerticalAlignment=VerticalAlignment.Center;
         var minus=new RepeatButton { Style=(Style)FindResource("SettingsStepper"),Content="−" };
         var plus=new RepeatButton { Style=(Style)FindResource("SettingsStepper"),Content="+" };
         AutomationProperties.SetName(minus,Loc.T("减少"+title, "Decrease "+title));AutomationProperties.SetName(plus,Loc.T("增加"+title, "Increase "+title));
         // The framed box: the number, its unit, a divider and the steppers (NumberBox).
-        var chip=NumberBox.Create(input,units,minus,plus,UI.Brush(Divider),UI.Brush(_palette.Input),UI.Brush(_palette.InputBorder));
-        FieldFocus(chip, input, () => UI.Brush(_palette.InputBorder));
+        var chip=NumberBox.Create(box,units,minus,plus,UI.Brush(Divider),UI.Brush(_palette.Input),UI.Brush(_palette.InputBorder));
+        FieldFocus(chip, box, () => UI.Brush(_palette.InputBorder));
         void Move(double position)
         {
             var next=Math.Clamp(Math.Round(position),min,max);
-            if(Math.Abs(slider.Value-next)<.01) { input.Text=Shown(next);return; }
+            if(Math.Abs(slider.Value-next)<.01) { box.Text=Shown(next);return; }
             slider.Value=next;
         }
-        slider.ValueChanged+=(_,_)=>{input.Text=Shown(slider.Value);changed(Number(slider.Value));};
+        slider.ValueChanged+=(_,_)=>{box.Text=Shown(slider.Value);changed(Number(slider.Value));};
         void Commit()
         {
-            if(double.TryParse(input.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var number)&&double.IsFinite(number))Move(Position(number));
-            input.Text=Shown(slider.Value);
+            if(double.TryParse(box.Text,NumberStyles.Float,CultureInfo.InvariantCulture,out var number)&&double.IsFinite(number))Move(Position(number));
+            box.Text=Shown(slider.Value);
         }
         minus.Click+=(_,_)=>Move(slider.Value-tick);plus.Click+=(_,_)=>Move(slider.Value+tick);
-        input.LostKeyboardFocus+=(_,_)=>Commit();
-        input.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Commit();e.Handled=true;}if(e.Key==Key.Escape){input.Text=Shown(slider.Value);e.Handled=true;}};
+        box.LostKeyboardFocus+=(_,_)=>Commit();
+        box.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Commit();e.Handled=true;}if(e.Key==Key.Escape){box.Text=Shown(slider.Value);e.Handled=true;}};
         return(slider,chip);
     }
     private FrameworkElement Dimension(string title, double value, double min, double max, Action<double> changed)
+        => Dimension(title, value, min, max, changed, out _);
+
+    // Presets write both dimensions together. Reflect them without saving or starting the preview twice more.
+    private FrameworkElement Dimension(string title, double value, double min, double max, Action<double> changed, out Action<double> display)
     {
         var panel=new StackPanel();
-        var controls=NumericControls(title,value,min,max,10,"DIP",changed);
+        bool updating = false;
+        var controls = NumericControls(title, value, min, max, 10, "DIP", v => { if (!updating) changed(v); });
+        display = v =>
+        {
+            updating = true;
+            try { controls.Slider.Value = v; }
+            finally { updating = false; }
+        };
         KeepPreview(controls.Slider); KeepPreview(controls.Number);
         var head=new DockPanel();DockPanel.SetDock(controls.Number,Dock.Right);head.Children.Add(controls.Number);
         var label=TextLine(title,13,TextPrimary);label.VerticalAlignment=VerticalAlignment.Center;head.Children.Add(label);panel.Children.Add(head);
@@ -181,7 +226,7 @@ public sealed partial class SettingsWindow
 
     // A question before an action that cannot be undone, in a small dialog over the settings: Cancel (Esc) or the action, in red
     // (in the accent color when it is not a danger). subject: what the action is done to, shown between the title and the message.
-    private bool Confirm(string title, string message, string action, bool danger = true, FrameworkElement? subject = null)
+    private bool Confirm(string title, string message, string action, bool danger = true, FrameworkElement? subject = null, string? cancelText = null)
     {
         var dialog = new Window { Title = title, Owner = this, Width = 400, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, ShowInTaskbar = false, FontFamily = SettingsFont(UiFontRole.Panel),
@@ -192,6 +237,7 @@ public sealed partial class SettingsWindow
         TextOptions.SetTextFormattingMode(dialog, TextFormattingMode.Display);
         bool confirmed = false;
         dialog.Content = ConfirmFrame(dialog, title, message, action, danger, subject, chosen => { confirmed = chosen; dialog.Close(); }, out var cancel);
+        if (cancelText is not null) cancel.Content = cancelText;
         // Cancel has the focus, so Enter alone does not delete.
         dialog.Loaded += (_, _) => cancel.Focus();
         dialog.ShowModal();
@@ -224,18 +270,18 @@ public sealed partial class SettingsWindow
 internal sealed class DropDownButton : System.Windows.Controls.Button
 {
     public Func<string> Value { get; init; } = () => "";
-    public System.Windows.Controls.Primitives.Popup? Menu
+    public Action? CloseMenu
     {
-        get => _menu;
+        get => _closeMenu;
         set
         {
-            _menu = value;
-            if (value is null) return;
-            value.Opened += (_, _) => Changed(ExpandCollapseState.Collapsed, ExpandCollapseState.Expanded);
-            value.Closed += (_, _) => Changed(ExpandCollapseState.Expanded, ExpandCollapseState.Collapsed);
+            var before = State;
+            _closeMenu = value;
+            if (before != State) Changed(before, State);
         }
     }
-    private System.Windows.Controls.Primitives.Popup? _menu;
+    private Action? _closeMenu;
+    private ExpandCollapseState State => CloseMenu is null ? ExpandCollapseState.Collapsed : ExpandCollapseState.Expanded;
     private void Changed(ExpandCollapseState from, ExpandCollapseState to) =>
         (UIElementAutomationPeer.FromElement(this) as Peer)?.RaisePropertyChangedEvent(ExpandCollapsePatternIdentifiers.ExpandCollapseStateProperty, from, to);
 
@@ -247,10 +293,9 @@ internal sealed class DropDownButton : System.Windows.Controls.Button
         protected override string GetClassNameCore() => nameof(DropDownButton);
         public override object GetPattern(PatternInterface pattern) =>
             pattern is PatternInterface.ExpandCollapse or PatternInterface.Value ? this : base.GetPattern(pattern);
-        public ExpandCollapseState ExpandCollapseState => owner._menu?.IsOpen == true ? ExpandCollapseState.Expanded : ExpandCollapseState.Collapsed;
-        // Opening goes through the button's own click, which first fits the list to the screen.
-        public void Expand() { if (owner._menu?.IsOpen != true) ((IInvokeProvider)this).Invoke(); }
-        public void Collapse() { if (owner._menu is { IsOpen: true } menu) menu.IsOpen = false; }
+        public ExpandCollapseState ExpandCollapseState => owner.State;
+        public void Expand() { if (owner.CloseMenu is null) ((IInvokeProvider)this).Invoke(); }
+        public void Collapse() => owner.CloseMenu?.Invoke();
         public string Value => owner.Value();
         public bool IsReadOnly => true;
         public void SetValue(string value) => throw new InvalidOperationException();

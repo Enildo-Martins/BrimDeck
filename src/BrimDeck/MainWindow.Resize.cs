@@ -54,6 +54,10 @@ public partial class MainWindow
     // The page being resized, and when its content was last laid out again during the drag.
     private DeckPage _resizePage;
     private long _resizeRendered;
+    // Saving the size can rebuild the page once more after the spring stops. Its first
+    // layout still replaces visible content, even though pointer tracking has resumed.
+    private bool _savingPageSize;
+    internal bool ResizingPage => _expanded && !_resizeCompact && (Resizing || _savingPageSize) && CurrentPage == _resizePage;
     // The widest a page can be on this monitor, and the limits of the page being resized.
     private double PageMaxWidth => DeckPages.MaxWidthOn(WorkDip.Width, _scale);
     private (double MinWidth, double MaxWidth, double MinHeight, double MaxHeight) PageLimits => PageLimitsOf(_resizePage);
@@ -86,13 +90,15 @@ public partial class MainWindow
     // Which form the grips take now: the open monitor page, the collapsed surface, or none (another page, a preview, hidden,
     // powering off).
     private bool PanelResizable => _expanded && !_preview && IsVisible && !IsSuppressed && !_poweringOff;
+    // The open panel's grips, its sides and bottom and the handle above the clock, unless the settings turn them off ("面板把手").
+    private bool PanelGrips => PanelResizable && Settings.PanelHandles;
     private bool CompactResizable => !_expanded && !_preview && IsVisible && !IsSuppressed && !_poweringOff && !IslandFromLine;
 
     // The island's box in the window's coordinates, where the grip layer draws.
     private DipRect IslandBox()
     {
         if (PresentationSource.FromVisual(Island) is null || Island.ActualWidth <= 0) return default;
-        var origin = Island.TranslatePoint(new Point(), Stage);
+        var origin = PixelClip.ToAncestor(Island, Stage).Transform(new Point());
         return new DipRect(origin.X, origin.Y, Island.ActualWidth, Island.ActualHeight);
     }
 
@@ -104,10 +110,11 @@ public partial class MainWindow
     {
         if (_grips is null) return;
         if (_moveArmed) { ShowMoveGrips(); return; }
-        // Under mouse pass-through the grips are not offered, nor the collapsed ones when the settings turn them off; the resize
-        // shortcut still works.
-        var form = PanelResizable && !PanelIgnoresPointer ? ResizeGripLayer.Form.Panel
-            : CompactResizable && !ClickThrough && Settings.GripDoubleClick != GripDoubleClick.Off || Resizing && _resizeCompact ? ResizeGripLayer.Form.Compact : ResizeGripLayer.Form.None;
+        // Under mouse pass-through the grips are not offered, nor the open panel's or the collapsed ones when the settings turn
+        // them off; the resize shortcut still works.
+        // A notice covering the island takes the collapsed ones away (SetIslandCovered): dragging them would resize the island under it.
+        var form = PanelGrips && !PanelIgnoresPointer ? ResizeGripLayer.Form.Panel
+            : CompactResizable && !_islandCovered && !ClickThrough && Settings.GripDoubleClick != GripDoubleClick.Off || Resizing && _resizeCompact ? ResizeGripLayer.Form.Compact : ResizeGripLayer.Form.None;
         if (Resizing && !_resizeCompact) form = ResizeGripLayer.Form.Panel;
         _grips.Show(form, IslandBox(), GripHeaderHeight, PanelRadius, EffectiveStyle == CompactStyle.Line);
         if (form == ResizeGripLayer.Form.None && _hoverEdge != ResizeEdges.None && !Dragging && !Lifting) SetHoverEdge(ResizeEdges.None);
@@ -117,7 +124,7 @@ public partial class MainWindow
     // handles as the pointer nears them. Returns the grip under the pointer.
     private ResizeEdges TrackGrips(Point screen)
     {
-        // At rest collapsed (no animation/resize in flight and island dimensions match the grip rect), skip repeated TranslatePoint calls.
+        // At rest collapsed (no animation/resize in flight and island dimensions match the grip rect), skip repeated transforms.
         long now = Environment.TickCount64;
         bool settledCompact = !_expanded && !Resizing && !_moveArmed && _grips.Shape == ResizeGripLayer.Form.Compact
             && now > _collapseEnds + 100 && now > _contentResizeEnds + 100
@@ -156,7 +163,7 @@ public partial class MainWindow
 
     private bool NearGrips(Point screen)
     {
-        if (!PanelResizable || PresentationSource.FromVisual(Stage) is null) return false;
+        if (!PanelGrips || PresentationSource.FromVisual(Stage) is null) return false;
         var area = ResizeGrips.PanelArea(IslandBox());
         var point = Stage.PointFromScreen(screen);
         return point.X >= area.X - GripSlack && point.X <= area.Right + GripSlack && point.Y >= area.Y + GripHeaderHeight && point.Y <= area.Bottom + GripSlack;
@@ -261,6 +268,13 @@ public partial class MainWindow
     // size it shows, which a smaller monitor may hold below the saved one. Returns whether it picked up a settling resize.
     private bool BeginResize(bool compact)
     {
+        RestoreFullWindowSize();
+        // A notice that shows on the island leaves it and waits for the resize to end (HoldsNotices), as for a move (EnterMoveMode).
+        if (compact)
+        {
+            if (_noticeWindow?.Item is { } shown) { _noticeWindow.HandOver(); ShowAfterBoot(shown); }
+            else if (NoticeCovering) _noticeWindow?.Abort();
+        }
         bool settling = SettlingHere(compact);
         if (_resizeSettling && !settling) { StopSpring(); FinishResize(); }
         if (!compact) { _monitorView?.CloseCard(); _detailPopup?.Close(); }
@@ -282,6 +296,45 @@ public partial class MainWindow
 
     private string SizeLabel(double width, double height) => _resizeCompact ? $"{width:0}" : $"{width:0} × {height:0}";
 
+#if MEM_BENCH
+    // Bench only: the open page resized as a drag of its lower right corner would, out and back over a period, for ms
+    // milliseconds, then back to the size it had. Reports the times between the frames WPF raised.
+    internal void BenchResize(int ms, Action<string> done)
+    {
+        if (!_expanded || Resizing) { done("not open"); return; }
+        BeginResize(false);
+        _resizeSettling = false; _resizeByKey = false; _resizeEdge = ResizeEdges.Right | ResizeEdges.Bottom;
+        var from = _resizeFrom;
+        var (minWidth, maxWidth, minHeight, maxHeight) = PageLimits;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var gaps = new List<double>(); double last = 0; var lastTime = TimeSpan.Zero;
+        EventHandler frame = null!;
+        frame = (_, e) =>
+        {
+            var time = ((RenderingEventArgs)e).RenderingTime;
+            if (time == lastTime) return;
+            lastTime = time;
+            double now = watch.Elapsed.TotalMilliseconds;
+            gaps.Add(now - last); last = now;
+            if (now >= ms || !_expanded)
+            {
+                CompositionTarget.Rendering -= frame;
+                _springWidth.Target = from.Width; _springHeight.Target = from.Height;
+                _resizeEdge = ResizeEdges.None; _resizeSettling = true;
+                StartSpring();
+                gaps.RemoveAt(0);
+                gaps.Sort();
+                done(gaps.Count == 0 ? "no frames" : $"page {CurrentPage} frames {gaps.Count} in {now:0} ms mean {gaps.Average():0.0} p50 {gaps[gaps.Count / 2]:0.0} p95 {gaps[(int)(gaps.Count * .95)]:0.0} max {gaps[^1]:0.0} over25 {gaps.Count(g => g > 25)} over40 {gaps.Count(g => g > 40)}");
+                return;
+            }
+            double swing = Math.Sin(now / 1200 * 2 * Math.PI);
+            _springWidth.Target = Spring.Resist(from.Width + 110 * swing, minWidth, maxWidth);
+            _springHeight.Target = Spring.Resist(from.Height + 60 * swing, minHeight, maxHeight);
+            StartSpring();
+        };
+        CompositionTarget.Rendering += frame;
+    }
+#endif
     private void StartSpring()
     {
         if (_springHooked) return;
@@ -314,6 +367,9 @@ public partial class MainWindow
         // released FinishResize builds it, with the settings saved.
         if (_resizeCompact && !_resizeSettling) CatchUpRow();
         if (_resizeSettling) FinishResize();
+        // The last movement may have fallen between two throttled layouts. A held grip
+        // must show the final cover and lyric sizes even before the user releases it.
+        else if (!_resizeCompact && _resizePage == DeckPage.Music && _resizeChanged) RenderMusic();
         // The pointer held still during a drag: the weather page is drawn for the size it stopped at.
         else if (_weatherResizeStale && !_resizeCompact && _resizePage == DeckPage.Weather) ResizeWeather();
     }
@@ -373,7 +429,6 @@ public partial class MainWindow
             UpdateMotion();
             LayoutExpansion(expanded: true, wasExpanded: true, instant: true, keyboard: false);
             PlaceClock(); PlacePageCapsule();
-            if (IsMusicPage) UpdateMusicPosition();
             UpdateGrips();
         }
         // The surface follows every frame. The monitor page, the usage page's columns and the model details are built again only
@@ -463,6 +518,11 @@ public partial class MainWindow
     private void FinishResize()
     {
         bool compact = _resizeCompact, byKey = _resizeByKey;
+        if (_resizeChanged && ResizingPage)
+        {
+            _savingPageSize = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () => _savingPageSize = false);
+        }
         _resizeSettling = false; _resizeCompact = false; _resizeByKey = false; _keyEdges = ResizeEdges.None; _weatherResizeStale = false;
         // Saved like any change from the settings window, which applies it to every panel and fits the window again. A press that
         // moved nothing only fits the window again. The notices page is not built anew for what is only a copy of the

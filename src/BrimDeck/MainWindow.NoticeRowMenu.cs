@@ -25,12 +25,10 @@ public partial class MainWindow
             if (SessionOf(notice) is not { } session) return null;
             menu.Items.Add(Item(Loc.T("查看各轮记录", "Show the turns"), () => ShowTurnsOf(notice, session), RowMenuIcons.Turns));
             menu.Items.Add(Separator());
-            menu.Items.Add(Item(Loc.T("从列表中删除这个会话", "Delete this session from the list"), () => ForgetSession(session, center), MenuIcons.Delete, danger: true));
+            menu.Items.Add(Item(RowDeleteName(notice), () => ForgetSession(session, center), MenuIcons.Delete, danger: true));
             return menu;
         }
-        string conversation = Conversation(notice);
-        var members = center.Hub.Notices.Where(n => Conversation(n) == conversation).ToList();
-        if (members.Count == 0) members = [notice];
+        var members = RowMembers(notice);
 
         if (center.CanOpen(notice) && !center.CanAnswer(notice))
             menu.Items.Add(Item(Loc.T("打开应用", "Open app"), () => _ = OpenFromPage(notice), MenuIcons.Open));
@@ -52,8 +50,7 @@ public partial class MainWindow
         }
 
         if (menu.Items.Count > 0) menu.Items.Add(Separator());
-        string deleteName = members.Count > 1 ? Loc.T($"删除这个会话的 {members.Count} 条记录", $"Delete this conversation's {members.Count} notices") : Loc.T("删除这条记录", "Delete this notice");
-        menu.Items.Add(Item(deleteName, () => DeleteRow(members), MenuIcons.Delete, danger: true));
+        menu.Items.Add(Item(RowDeleteName(notice), () => DeleteRow(members), MenuIcons.Delete, danger: true));
         return menu;
     }
 
@@ -65,6 +62,29 @@ public partial class MainWindow
         RenderNotices();
     }
 
+    // The notices a row stands for: its conversation's (one notice where it is not a chat's).
+    private List<Notice> RowMembers(Notice notice)
+    {
+        string conversation = Conversation(notice);
+        var members = _app.Notices.Hub.Notices.Where(n => Conversation(n) == conversation).ToList();
+        return members.Count == 0 ? [notice] : members;
+    }
+
+    // What deleting a row does, as its menu names it and its bin (Row) tells a screen reader.
+    private string RowDeleteName(Notice notice)
+    {
+        if (IsSession(notice)) return Loc.T("从列表中删除这个会话", "Delete this session from the list");
+        int count = RowMembers(notice).Count;
+        return count > 1 ? Loc.T($"删除这个会话的 {count} 条记录", $"Delete this conversation's {count} notices") : Loc.T("删除这条记录", "Delete this notice");
+    }
+
+    // The row's bin: what the delete of its menu does, for a session's row or a notice's.
+    private void DeleteFromRow(Notice notice)
+    {
+        if (IsSession(notice)) { if (SessionOf(notice) is { } session) ForgetSession(session, _app.Notices); return; }
+        DeleteRow(RowMembers(notice));
+    }
+
     // Deletes the conversation the row stands for, as the delete button of its focus does: from BrimDeck's records only.
     private void DeleteRow(List<Notice> members)
     {
@@ -72,7 +92,7 @@ public partial class MainWindow
         bool focused = _noticeFocus is { } id && members.Any(member => member.Id == id);
         center.Delete(members);
         if (focused) _noticeFocus = null;
-        RenderNotices();
+        if (!UpdateNoticeRows()) RenderNotices();
     }
 
     // The conversation's newest notice is not seen again: the row has its dot back, and the collapsed count and the page switch's
@@ -86,7 +106,7 @@ public partial class MainWindow
         _freshNotices.Add(newest.Id);
         if (FocusedNotice(center) is { } focus && Conversation(focus) == conversation) _keptUnread = conversation;
         center.Hub.MarkUnviewed(newest.Id);
-        RenderNotices();
+        if (!UpdateNoticeRows()) RenderNotices();
     }
 
     // "加入日程": the planner's editor opens in the focus, so the notice is put there first.

@@ -19,7 +19,7 @@ internal sealed partial class WeatherView
 
     private Grid NowColumn(WeatherSnapshot s, double width, double height)
     {
-        var column = new Grid { Width = width, HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = false };
+        var column = new ClipGrid { Width = width, HorizontalAlignment = HorizontalAlignment.Left, ClipToBounds = false };
         foreach (var size in new[] { GridLength.Auto, GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto, GridLength.Auto })
             column.RowDefinitions.Add(new RowDefinition { Height = size });
         var now = Now(s);
@@ -156,9 +156,15 @@ internal sealed partial class WeatherView
             var first = new StackPanel { Orientation = Orientation.Horizontal, Height = 22 };
             // Faded with outdated data, as the temperature is grayed.
             first.Children.Add(new WeatherIcon(WeatherIcons.For(code, s.IsDay), Inks, 22) { VerticalAlignment = VerticalAlignment.Center, Opacity = outdated ? .5 : 1 });
-            var name = Text(WeatherText.Condition(code, s.IsDay), 15, Look.Primary, FontWeights.SemiBold);
+            var name = Text(WeatherText.Condition(s), 15, Look.Primary, FontWeights.SemiBold);
             name.Margin = new Thickness(6, 0, 0, 0);
             first.Children.Add(name);
+            right.Children.Add(first);
+        }
+        else
+        {
+            var first = new StackPanel { Orientation = Orientation.Horizontal, Height = 22 };
+            first.Children.Add(Text(WeatherText.Condition(s), 15, Look.Secondary, FontWeights.SemiBold));
             right.Children.Add(first);
         }
         int today = TodayIndex(s, now);
@@ -178,8 +184,8 @@ internal sealed partial class WeatherView
 
     private FrameworkElement Hints(WeatherSnapshot s, DateTimeOffset now, double width, int lines, bool compact)
     {
-        var stack = new StackPanel { ClipToBounds = false };
-        var warnings = WeatherText.Active(s.Warnings, now);
+        var stack = new ClipStack { ClipToBounds = false };
+        var warnings = WeatherText.Active(s.Warnings, now, s.FetchedAt);
         var (rain, sentences) = SummaryFor(s, now);
         bool unreachable = Unreachable(s);
         bool raining = rain is { Any: true } && !unreachable;
@@ -233,7 +239,7 @@ internal sealed partial class WeatherView
         double foot = graded && low > 0 ? Foot : 0;
         double least = graded ? Math.Max(26, shown * Band + foot) : 26, most = graded ? shown * 22 + foot : 48;
         var first = stack.Children.Cast<UIElement>().ToList();
-        var host = new Border { ClipToBounds = false };
+        var host = new ClipBorder { ClipToBounds = false };
         (int Lines, double Canvas, bool Bare, bool Hours)? laid = null;
         double Height(UIElement? element)
         {
@@ -275,7 +281,7 @@ internal sealed partial class WeatherView
             // The warning row moves from the panel it was in to the new one.
             stack.Children.Clear();
             if (host.Child is StackPanel before) before.Children.Clear();
-            var panel = new StackPanel { ClipToBounds = false };
+            var panel = new ClipStack { ClipToBounds = false };
             foreach (var element in first) panel.Children.Add(element);
             if (summary(choice.Lines) is { } words) panel.Children.Add(words);
             if (choice.Canvas > 0) panel.Children.Add(RainBars(s, rain, width, choice.Canvas, choice.Bare, choice.Hours));
@@ -290,10 +296,12 @@ internal sealed partial class WeatherView
     private static string Fit(List<string> sentences, double width, int lines)
     {
         string joint = Loc.T("", " "), shown = "";
+        TextBlock? probe = null;
         foreach (var sentence in sentences)
         {
             string next = shown.Length == 0 ? sentence : shown + joint + sentence;
-            var probe = Words(next, 13, 20, "#FFFFFF", wrap: true);
+            probe ??= new TextBlock { FontFamily = UI.PanelFont, FontSize = 13, LineHeight = 20, LineStackingStrategy = LineStackingStrategy.BlockLineHeight, TextWrapping = TextWrapping.Wrap };
+            probe.Text = next;
             probe.Measure(new Size(width, double.PositiveInfinity));
             if (shown.Length > 0 && probe.DesiredSize.Height > 20 * lines + .5) break;
             shown = next;
@@ -336,7 +344,7 @@ internal sealed partial class WeatherView
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var icon = Line(WarningIcon, 13, color);
+        var icon = Line(WeatherIcons.WarningGlyph(WeatherText.WarningIcon(first)), 13, color);
         grid.Children.Add(icon);
         var label = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(6, 0, 6, 0) };
         var named = Text(name, 12.5, color, FontWeights.SemiBold);
@@ -349,8 +357,16 @@ internal sealed partial class WeatherView
             named.MaxWidth = Math.Max(0, e.NewSize.Width - rest);
         };
         Grid.SetColumn(label, 1); grid.Children.Add(label);
+        var tail = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        if (warnings.Length > 1)
+        {
+            int extraDots = Math.Min(warnings.Length - 1, 3);
+            for (int i = 1; i <= extraDots; i++)
+                tail.Children.Add(new Ellipse { Width = 4.5, Height = 4.5, Fill = UI.Brush(ToneColor(WeatherText.Tone(warnings[i]))), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 0) });
+        }
         var chevron = Line(NextIcon, 10, color); chevron.Opacity = .8;
-        Grid.SetColumn(chevron, 2); grid.Children.Add(chevron);
+        tail.Children.Add(chevron);
+        Grid.SetColumn(tail, 2); grid.Children.Add(tail);
         bool open = _warning is not null;
         string rest = AgendaDraw.Tint(color, tone == WarningTone.Yellow ? .13 : .15);
         var face = new Border
@@ -369,9 +385,7 @@ internal sealed partial class WeatherView
     // shown: the grade above the heaviest, so a bar shows how far it is from it. Not graded for snow, or without a wet bar.
     private static (RainLevels.Level[] Levels, int Low, int High, int Top, bool Graded) Grading(WeatherSnapshot s, RainOutlook rain)
     {
-        // A place that could not be named ("当前位置") says nothing of its country; China's time zone does.
-        bool china = Geo.IsChina(new City(s.Name, 0, 0)) || City.FirstOf(s.Name) is "" or "当前位置" && s.TimeZoneId is "Asia/Shanghai" or "Asia/Urumqi";
-        var levels = RainLevels.For(china, rain.BarMinutes);
+        var levels = RainLevels.For(RainLevels.InChina(s), rain.BarMinutes);
         var wet = rain.Bars.Where(value => value > 0).ToArray();
         if (rain.Snow || wet.Length == 0) return (levels, 0, 0, 0, false);
         int low = RainLevels.Of(levels, wet.Min()), high = RainLevels.Of(levels, wet.Max()), top = Math.Min(high + 1, levels.Length - 1);
@@ -550,7 +564,7 @@ internal sealed partial class WeatherView
             Grid.SetColumn(items[i], grid.ColumnDefinitions.Count - 1);
             grid.Children.Add(items[i]);
         }
-        return new Border { BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), Child = grid, ClipToBounds = true };
+        return new ClipBorder { BorderBrush = UI.Brush(Look.Hairline), BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 11, 0, 0), Child = grid, ClipToBounds = true };
     }
 
     // ---- The update time ----

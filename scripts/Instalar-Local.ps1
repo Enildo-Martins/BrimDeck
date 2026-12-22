@@ -23,6 +23,17 @@ $bin = Get-ChildItem $binRoot -Directory -Filter 'net*-windows*' | Where-Object 
 if (-not $bin) { throw "BrimDeck.exe não encontrado em $binRoot" }
 Copy-Item "$sensors\BrimDeck.Sensors.exe" $bin -Force
 
+# brim.exe (linha de comando) leva as sessões e os pedidos de aprovação do Claude Code e de outros agentes até a ilha; o
+# BrimDeck.Notify é o avisador que ele usa. Sem eles na pasta do app, a página de agentes não consegue ligar nenhuma ferramenta.
+# O BrimDeck.Startup (serviço de "Alta prioridade") fica de fora: a tarefa agendada já abre o app na entrada do Windows.
+foreach ($tool in 'BrimDeck.Notify', 'BrimDeck.Cli') {
+    dotnet publish "$repo\src\$tool\$tool.csproj" -c Release -r win-x64 --self-contained false -o "$repo\out\$tool" --nologo -v q
+    if ($LASTEXITCODE) { throw "Falha ao compilar o $tool" }
+    Get-ChildItem "$repo\out\$tool" -File | Where-Object { -not (Test-Path (Join-Path $bin $_.Name)) -or $_.Name -match '^(brim|BrimDeck\.Notify)' } |
+        Copy-Item -Destination $bin -Force
+}
+if (-not (Test-Path (Join-Path $bin 'brim.exe'))) { throw 'brim.exe não foi gerado' }
+
 Write-Host '3/4 Fechando o BrimDeck aberto...' -ForegroundColor Cyan
 Get-Process BrimDeck -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 800

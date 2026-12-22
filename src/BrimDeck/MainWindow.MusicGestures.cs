@@ -29,6 +29,8 @@ public partial class MainWindow
     // A drag recognised as a volume drag adjusts the volume as it goes on, by how far the pointer moves along its axis from where it
     // was recognised; it then keeps to the volume until released, whatever its trail does. Player marks the player's own volume.
     private (bool Horizontal, int Sign, double From, float Start, IVolumeLevel Device, bool Player)? _volumeDrag;
+    // The level the device last took during that drag, so a write it no longer takes is not shown as if it had.
+    private float _volumeDragLevel;
     // The player had no audio session when this drag looked for one; it does not look again until the next drag.
     private bool _playerVolumeMissing;
     // Puts away the label a touchpad swipe on the player's volume shows.
@@ -52,7 +54,7 @@ public partial class MainWindow
     {
         _dragPress = null;
         if (!GesturesAllowed || !MusicGestures.AnyDrag(Settings) || OnControl(e.OriginalSource as DependencyObject)) return;
-        _dragPress = e.GetPosition(GestureLayer);
+        _dragPress = PixelClip.Position(e, GestureLayer);
     }
     private bool OnControl(DependencyObject? node)
     {
@@ -69,7 +71,7 @@ public partial class MainWindow
     {
         if (_dragPress is not { } start) return;
         if (e.LeftButton != MouseButtonState.Pressed) { _dragPress = null; if (_dragging) { MusicContent.ReleaseMouseCapture(); EndTrail(); } return; }
-        var point = e.GetPosition(GestureLayer);
+        var point = PixelClip.Position(e, GestureLayer);
         if (!_dragging)
         {
             if ((point - start).Length < MusicGestures.DragStart) return;
@@ -87,20 +89,40 @@ public partial class MainWindow
             bool player = MusicGestures.IsPlayerVolume(action);
             if (sign != 0 && (!player || !_playerVolumeMissing) && CanRunGesture(action))
             {
-                IVolumeLevel? device = player ? _media?.CurrentOwner is { } owner ? PlayerVolume.Open(owner) : null : SystemVolume.Open();
+                IVolumeLevel? device = player ? PlayerVolumeNow() : SystemVolume.Open();
                 if (device is not null)
                 {
                     bool horizontal = direction is GestureDirection.Left or GestureDirection.Right;
                     _volumeDrag = (horizontal, sign, horizontal ? point.X : point.Y, device.Level, device, player);
+                    _volumeDragLevel = device.Level;
+                    // The player's own volume comes out audible: the drag lifts its mute, as a turn of the speaker does.
+                    if (player) device.TrySetMuted(false);
                 }
                 else if (player) _playerVolumeMissing = true;
             }
         }
         if (_volumeDrag is { } volume)
         {
-            double level = MusicGestures.VolumeLevel(volume.Start, volume.Sign, (volume.Horizontal ? point.X : point.Y) - volume.From);
-            volume.Device.Level = (float)level;
-            ShowDragLabel(VolumeLabel(volume.Player, level), true);
+            double asked = MusicGestures.VolumeLevel(volume.Start, volume.Sign, (volume.Horizontal ? point.X : point.Y) - volume.From);
+            // The label names the level the device took, not the one the finger asked for. A session that no longer answers (its
+            // device has gone) is looked up anew once, and the drag keeps that one, so its later moves are written without
+            // another lookup; a write neither session took leaves the label at the level the device still holds.
+            float? taken = volume.Device.TrySetLevel((float)asked);
+            if (taken is null && volume.Player && _media?.CurrentOwner is { } owner)
+            {
+                // The session the drag holds has gone with its device: the level goes through one looked up anew, and the drag
+                // keeps that one, so its later moves are written without another lookup.
+                volume.Device.Dispose();
+                if (PlayerVolume.Open(owner) is { } fresh)
+                {
+                    fresh.TrySetMuted(false); taken = fresh.TrySetLevel((float)asked);
+                    _volumeDrag = (volume.Horizontal, volume.Sign, volume.From, volume.Start, fresh, true);
+                }
+                else _volumeDrag = null;
+            }
+            if (taken is { } held) { _volumeDragLevel = held; ShowDragLabel(VolumeLabel(volume.Player, held), true); }
+            // Neither session took the write: the label keeps the level the device still holds rather than the one asked for.
+            else ShowDragLabel(VolumeLabel(volume.Player, _volumeDragLevel), false);
         }
         else ShowDragAction(point);
         e.Handled = true;
@@ -111,7 +133,7 @@ public partial class MainWindow
         if (_dragPress is not { } start) return;
         _dragPress = null;
         if (!_dragging) return;
-        var direction = DragDirection(e.GetPosition(GestureLayer));
+        var direction = DragDirection(PixelClip.Position(e, GestureLayer));
         bool adjusted = _volumeDrag is not null;
         // Released after the trail is put away, so LostMouseCapture finds nothing left to do.
         EndTrail();
@@ -156,7 +178,7 @@ public partial class MainWindow
     // only one plays.
     private string? NeighbourSource(int step)
     {
-        var tracks = _mediaTracks.ToList();
+        var tracks = SourcesInMenuOrder.ToList();
         int at = _mediaTrack is { } track ? tracks.FindIndex(t => t.Id == track.Id) : -1;
         return at >= 0 && tracks.Count > 1 ? tracks[((at + step) % tracks.Count + tracks.Count) % tracks.Count].Id : null;
     }
@@ -166,11 +188,14 @@ public partial class MainWindow
         if (MusicGestures.IsSystemVolume(action)) { VolumeKeys.Press(action == MusicGestureAction.VolumeUp, MusicGestures.VolumeSteps); return; }
         if (MusicGestures.IsPlayerVolume(action))
         {
-            using var volume = _media?.CurrentOwner is { } owner ? PlayerVolume.Open(owner) : null;
+            using var volume = PlayerVolumeNow();
             if (volume is null) { FlashGestureLabel(PlayerVolumeMissing, false); return; }
-            double level = MusicGestures.PlayerVolumeStepped(volume.Level, action);
-            volume.Level = (float)level;
-            FlashGestureLabel(VolumeLabel(true, level), true);
+            double start = volume.Level;
+            // The player's own volume comes out audible, as a turn of the speaker does; the label names the level the player took,
+            // and one it did not take leaves the label at the level it still holds.
+            volume.TrySetMuted(false);
+            double level = MusicGestures.PlayerVolumeStepped(start, action);
+            FlashGestureLabel(VolumeLabel(true, volume.TrySetLevel((float)level) ?? start), true);
             return;
         }
         if (_mediaTrack is not { } track) return;
@@ -203,6 +228,7 @@ public partial class MainWindow
         _dragTrail.Points.Add(start);
         _dragLabel = NewGestureLabel();
         GestureLayer.Children.Add(_dragTrail); GestureLayer.Children.Add(_dragLabel);
+        RefreshIslandClip();
     }
     private Border NewGestureLabel() => new()
     {
@@ -224,6 +250,7 @@ public partial class MainWindow
         Canvas.SetLeft(label, Math.Max(4, (GestureLayer.ActualWidth - label.DesiredSize.Width) / 2));
         Canvas.SetTop(label, Math.Max(4, (GestureLayer.ActualHeight - label.DesiredSize.Height) / 2));
         GestureLayer.Children.Add(label);
+        RefreshIslandClip();
         if (_volumeFlash is null)
         {
             _volumeFlash = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
@@ -262,9 +289,9 @@ public partial class MainWindow
     private void FadeGestureLayer()
     {
         if (GestureLayer.Children.Count == 0) return;
-        if (!Animates) { GestureLayer.Children.Clear(); return; }
+        if (!Animates) { GestureLayer.Children.Clear(); RefreshIslandClip(); return; }
         var fade = new DoubleAnimation(0, TimeSpan.FromMilliseconds(180)) { EasingFunction = Soft.Out };
-        fade.Completed += (_, _) => { if (!_dragging) { GestureLayer.Children.Clear(); GestureLayer.BeginAnimation(OpacityProperty, null); GestureLayer.Opacity = 1; } };
+        fade.Completed += (_, _) => { if (!_dragging) { GestureLayer.Children.Clear(); GestureLayer.BeginAnimation(OpacityProperty, null); GestureLayer.Opacity = 1; RefreshIslandClip(); } };
         GestureLayer.BeginAnimation(OpacityProperty, fade);
     }
 }

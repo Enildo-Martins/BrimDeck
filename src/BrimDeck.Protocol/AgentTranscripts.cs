@@ -89,6 +89,249 @@ public static class AgentTranscripts
     }
 }
 
+// The Qoder IDE (international and CN) runs a subagent as a session of its own: its tool calls come with a session_id of their
+// own and no agent_id, and nothing in them, in its transcript or in the parent's names the other (1.43.0 and CN 1.44.1,
+// 2026-12-11). What tells them apart is the transcript, ~/.qoder[-cn]/projects/<folder>/transcript/<session>.jsonl:
+// - A session's begins with {"type":"session_meta",...} or with the record of its SessionStart hook ({"type":"progress",
+//   "data":{"hookEvent":"SessionStart",...}}); a subagent's begins with its first call ({"type":"assistant",...}) or with the
+//   record of a hook on it (PreToolUse, PermissionRequest).
+// - The parent wrote the call that started it, {"type":"assistant","message":{"content":[{"type":"tool_use","name":"Agent",
+//   "id":"call_1",...}]}}, and writes its result ({"type":"user",...{"type":"tool_result","tool_use_id":"call_1"}}) when it
+//   ended: while a subagent works, its parent is the session in the same folder with an Agent call and no result yet.
+// A subagent's events are then told as its parent's, as Claude Code tells them (one session, its approvals in the parent's turn).
+public static class QoderTranscripts
+{
+    // How far back a parent is looked for: transcripts written in the last day, the latest first. Each is read from its end, a
+    // block at a time, only until an Agent call with no result or its turn's prompt (Working), and never further back than Furthest. The hook waits for
+    // this, so the files looked at are bounded too: at most Looked of the latest, of which Candidates sessions.
+    private static readonly TimeSpan Recent = TimeSpan.FromDays(1);
+    private const int Candidates = 8, Looked = 64, Head = 64 << 10, Block = 256 << 10;
+    private const long Furthest = 8L << 20;
+
+    // The parent of the subagent whose transcript this is: its session id and transcript; null when the transcript is a
+    // session's own, cannot be read, or no session in its folder has a subagent at work.
+    public static (string Session, string Transcript)? Parent(string? transcript)
+    {
+        if (string.IsNullOrEmpty(transcript)) return null;
+        try
+        {
+            if (!File.Exists(transcript) || Begins(transcript) != Start.Subagent) return null;
+            var folder = new DirectoryInfo(Path.GetDirectoryName(transcript)!);
+            DateTime since = DateTime.UtcNow - Recent;
+            var files = folder.EnumerateFiles("*.jsonl")
+                .Where(f => f.LastWriteTimeUtc >= since && !string.Equals(f.FullName, Path.GetFullPath(transcript), StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(f => f.LastWriteTimeUtc).Take(Looked);
+            (string Session, string Transcript)? matched = null;
+            int sessions = 0;
+            // Subagents write their transcripts while their parent waits, so the parent is often not among the latest files: only
+            // sessions' own transcripts count toward Candidates.
+            foreach (var file in files)
+            {
+                if (Begins(file.FullName) != Start.Session) continue;
+                if (++sessions > Candidates) break;
+                if (!Working(file.FullName)) continue;
+                // Ambiguous: multiple concurrent parent sessions in the same folder have open Agent calls; preserve uncertainty.
+                if (matched is not null) return null;
+                matched = (Path.GetFileNameWithoutExtension(file.Name), file.FullName);
+            }
+            return matched;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        return null;
+    }
+
+    private enum Start { Unknown, Session, Subagent }
+
+    // What the file's first record says it is.
+    private static Start Begins(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        var bytes = new byte[(int)Math.Min(Head, stream.Length)];
+        stream.ReadExactly(bytes, 0, bytes.Length);
+        int end = Array.IndexOf(bytes, (byte)'\n');
+        if (end < 0) return Start.Unknown;
+        try
+        {
+            using var record = JsonDocument.Parse(bytes.AsMemory(0, end));
+            var root = record.RootElement;
+            string? type = root.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
+            if (type is "session_meta" or "user") return Start.Session;
+            if (type == "assistant") return Start.Subagent;
+            if (type == "progress" && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("hookEvent", out var hook) && hook.ValueKind == JsonValueKind.String)
+                return hook.GetString() is "SessionStart" or "UserPromptSubmit" ? Start.Session
+                    : hook.GetString() is "PreToolUse" or "PostToolUse" or "PostToolUseFailure" or "PermissionRequest" ? Start.Subagent : Start.Unknown;
+        }
+        catch (JsonException) { }
+        return Start.Unknown;
+    }
+
+    // True when an Agent call of the file's latest turn has no result yet. The file is read back from its end, a block at a time,
+    // until such a call, the prompt that began the turn (calls before it ended with their turn, or were stopped), or Furthest.
+    private static bool Working(string file)
+    {
+        using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        long position = stream.Length, stop = Math.Max(0, position - Furthest);
+        // A line that begins right at the limit is whole.
+        bool wholeAtStop = stop == 0;
+        if (!wholeAtStop) { stream.Seek(stop - 1, SeekOrigin.Begin); wholeAtStop = stream.ReadByte() == '\n'; }
+        var block = new byte[Block];
+        var results = new HashSet<string>(StringComparer.Ordinal);
+        // The start of a line that went on past the block read last.
+        byte[] rest = [];
+        while (position > stop)
+        {
+            int size = (int)Math.Min(Block, position - stop);
+            position -= size;
+            stream.Seek(position, SeekOrigin.Begin);
+            stream.ReadExactly(block, 0, size);
+            byte[] text = [.. block.AsSpan(0, size), .. rest];
+            // Before the first line break: the end of a line that began further back (whole at the start of what is read).
+            bool whole = position == stop && wholeAtStop;
+            int first = whole ? -1 : Array.IndexOf(text, (byte)'\n');
+            if (first >= 0 || whole)
+            {
+                var lines = Encoding.UTF8.GetString(text, first + 1, text.Length - first - 1).Split('\n');
+                for (int i = lines.Length - 1; i >= 0; i--)
+                {
+                    if (Calls(lines[i], results) is { } open) { if (open) return true; }
+                    else if (Prompt(lines[i])) return false;
+                }
+            }
+            rest = first >= 0 ? text[..first] : text;
+        }
+        return false;
+    }
+
+    // Whether the record is the user's prompt (words, not a tool's result), which begins a turn.
+    private static bool Prompt(string line)
+    {
+        if (!line.Contains("\"user\"") || line.Contains("\"tool_result")) return false;
+        try
+        {
+            using var record = JsonDocument.Parse(line);
+            var root = record.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var type) || !type.ValueEquals("user")
+                || !root.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object || !message.TryGetProperty("content", out var content)) return false;
+            if (content.ValueKind == JsonValueKind.String) return true;
+            return content.ValueKind == JsonValueKind.Array && content.EnumerateArray().Any(part => part.ValueKind == JsonValueKind.Object
+                && part.TryGetProperty("type", out var kind) && kind.ValueEquals("text"));
+        }
+        catch (JsonException) { return false; }
+    }
+
+    // A record's Agent calls: null when it has none (its results are added to results); else whether one of them has no result yet.
+    private static bool? Calls(string line, HashSet<string> results)
+    {
+        if (!line.Contains("\"tool_use") && !line.Contains("\"tool_result")) return null;
+        try
+        {
+            using var record = JsonDocument.Parse(line);
+            if (record.RootElement.ValueKind != JsonValueKind.Object || !record.RootElement.TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.Array) return null;
+            bool any = false, open = false;
+            foreach (var part in content.EnumerateArray())
+            {
+                if (part.ValueKind != JsonValueKind.Object || !part.TryGetProperty("type", out var kind)) continue;
+                if (kind.ValueEquals("tool_use") && part.TryGetProperty("name", out var name) && name.ValueEquals("Agent")
+                    && part.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String && id.GetString() is { Length: > 0 } called)
+                {
+                    any = true;
+                    open |= !results.Contains(called);
+                }
+                else if (kind.ValueEquals("tool_result") && part.TryGetProperty("tool_use_id", out var of) && of.ValueKind == JsonValueKind.String && of.GetString() is { } done)
+                    results.Add(done);
+            }
+            return any ? open : null;
+        }
+        catch (JsonException) { return null; }
+    }
+}
+
+// What a Codex session's transcript (its rollout file) says that its hooks do not: who answers its approvals. Each turn begins
+// with a record of the turn's settings, {"type":"turn_context","payload":{"approval_policy":"on-request","approvals_reviewer":
+// "user",...}}. approvals_reviewer is "auto_review" (formerly "guardian_subagent") in the Codex app's "Approve for me" (Auto),
+// where its automatic reviewer decides; a PermissionRequest hook's input says "default" for both (codex-rs/core/src/
+// hook_runtime.rs, hook_permission_mode).
+public static class CodexTranscripts
+{
+    private static readonly byte[] TurnMark = "\"type\":\"turn_context\""u8.ToArray();
+    // Read at once, from the end; a line longer than LongestLine is none of the turn's settings (they take about 1 KB). A turn
+    // of Codex wrote up to 16 MB (measured 2026-12-09); no record found within Furthest of the end says nothing.
+    private const int Block = 1 << 20, LongestLine = 1 << 20;
+    private const long Furthest = 64L << 20;
+
+    public static bool AutoReviewed(string? file) => Reviewer(file) is "auto_review" or "guardian_subagent";
+
+    // The reviewer of the latest turn's approvals, from the file's last turn_context record; null when there is none near its
+    // end, it names none, or the file cannot be read.
+    public static string? Reviewer(string? file)
+    {
+        if (string.IsNullOrEmpty(file)) return null;
+        try
+        {
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            long position = stream.Length, stop = Math.Max(0, position - Furthest);
+            var block = new byte[Block];
+            // The start of a line that went on past the block read last; skipping: a line too long was dropped, and the next
+            // block's bytes after its last line break belong to it.
+            byte[] rest = [];
+            bool skipping = false;
+            while (position > stop)
+            {
+                int size = (int)Math.Min(Block, position - stop);
+                position -= size;
+                stream.Seek(position, SeekOrigin.Begin);
+                stream.ReadExactly(block, 0, size);
+                ReadOnlySpan<byte> read = block.AsSpan(0, size);
+                byte[] text;
+                if (skipping)
+                {
+                    int end = read.LastIndexOf((byte)'\n');
+                    if (end < 0) continue;
+                    text = read[..(end + 1)].ToArray();
+                    skipping = false;
+                }
+                else text = [.. read, .. rest];
+                // Before the first line break: the end of a line that began further back.
+                int first = position > 0 ? Array.IndexOf(text, (byte)'\n') : -1;
+                if (first >= 0 || position == 0)
+                {
+                    ReadOnlySpan<byte> lines = text.AsSpan(first + 1);
+                    while (lines.LastIndexOf(TurnMark) is >= 0 and var at)
+                    {
+                        int start = lines[..at].LastIndexOf((byte)'\n') + 1, length = lines[at..].IndexOf((byte)'\n');
+                        var line = length < 0 ? lines[start..] : lines[start..(at + length)];
+                        if (TurnReviewer(line, out string? reviewer)) return reviewer;
+                        lines = lines[..start];
+                    }
+                }
+                rest = first >= 0 ? text[..first] : text;
+                if (rest.Length > LongestLine) { rest = []; skipping = true; }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.SecurityException) { }
+        return null;
+    }
+
+    // Whether the line is a turn_context record, and the reviewer it names.
+    private static bool TurnReviewer(ReadOnlySpan<byte> line, out string? reviewer)
+    {
+        reviewer = null;
+        try
+        {
+            using var record = JsonDocument.Parse(line.ToArray());
+            var root = record.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var type) || type.ValueKind != JsonValueKind.String || type.GetString() != "turn_context") return false;
+            if (root.TryGetProperty("payload", out var payload) && payload.ValueKind == JsonValueKind.Object
+                && payload.TryGetProperty("approvals_reviewer", out var value) && value.ValueKind == JsonValueKind.String)
+                reviewer = value.GetString();
+            return true;
+        }
+        catch (JsonException) { return false; }
+    }
+}
+
 // Reads what is added to a transcript, from a place in it: the whole lines added since the last read. The tool keeps the file
 // open and appends to it, so it is opened for a moment each time and shared with every other use.
 public sealed class TranscriptTail(string file, long from)

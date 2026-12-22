@@ -24,7 +24,7 @@ internal sealed partial class Renderer
 {
     private async Task MailScene()
     {
-        _settings.Animations = false; _settings.NoticeIsland = true; _settings.NoticesPage = true;
+        _settings.Animations = false; _settings.NoticesPage = true;
         var notices = Activator.CreateInstance(Type.GetType("BrimDeck.NoticeCenter, BrimDeck")!, Program.Any, null, [app], null)!;
         Program.SetProperty(app, "Notices", notices);
         var hub = (NoticeHub)notices.GetType().GetProperty("Hub", Program.Any)!.GetValue(notices)!;
@@ -70,9 +70,9 @@ internal sealed partial class Renderer
         void Open(SettingsWindow window) { var open = (HashSet<Guid>)Program.Field(window, "_mailOpen")!; open.Add(qq.Id); open.Add(company.Id); }
         foreach (var (theme, name) in themes) await SettingsPage("mail-settings-" + name, 22, height: 1180, theme: theme, prepare: Open);
         await SettingsPage("mail-settings-narrow-light", 22, height: 1180, width: 840, theme: SettingsTheme.Light, prepare: Open);
-        _settings.NoticeIsland = false; _settings.NoticesPage = false;
+        _settings.NoticesPage = false;
         await SettingsPage("mail-settings-notices-off-light", 22, height: 1180, theme: SettingsTheme.Light);
-        _settings.NoticeIsland = true; _settings.NoticesPage = true;
+        _settings.NoticesPage = true;
 
         var shellType = typeof(SettingsWindow).GetNestedType("MailDialogShell", Program.Any)!;
         foreach (var (theme, name) in themes)
@@ -128,6 +128,14 @@ internal sealed partial class Renderer
             {
                 Form(shell, MailProviders.Qq, address: "lin.chen@qq.com");
                 Status(body, Loc.T("登录被拒绝。请确认授权码正确，并且已开启 IMAP 服务。", "The mail server refused the sign-in. Check the authorization code and that IMAP is turned on."), true, false);
+            });
+            // The code typed and shown: the eye button turned to its crossed-out eye.
+            await Dialog("mail-form-qq-shown", (shell, body) =>
+            {
+                Form(shell, MailProviders.Qq, address: "lin.chen@qq.com");
+                Descendants<PasswordBox>(body).First().Password = "abcdefghijklmnop";
+                var eye = Descendants<Button>(body).First(b => AutomationProperties.GetName(b).StartsWith(Loc.T("显示", "Show"), StringComparison.Ordinal));
+                eye.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
             });
             await Dialog("mail-form-outlook-waiting", (shell, body) => { Form(shell, MailProviders.Outlook); Status(body, Loc.T("等待在浏览器中登录…", "Waiting for the sign-in in the browser…"), false, true); });
             await Dialog("mail-again-gmail", (shell, _) => Form(shell, MailProviders.Gmail, gmail));

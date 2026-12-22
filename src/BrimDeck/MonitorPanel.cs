@@ -38,23 +38,22 @@ public partial class MainWindow
     // Asked whenever the panel opens, closes, changes page or is hidden, and whenever the collapsed row is built.
     private void UpdateMonitorDemand()
     {
-        // Nothing is read for a display that is off (DisplayPower), nor for a row whose readings got no room (RenderCompactMusic).
-        // A page left open while the display is off stays as it was (its card, the list held under the pointer); it only stops
-        // being read, and takes the current readings when the display is back.
+        // Nothing is read while the screen is unseen (the display off or the session locked, DisplayPower.Unseen), nor for a row
+        // whose readings got no room (RenderCompactMusic). A page left open meanwhile stays as it was (its card, the list held under
+        // the pointer); it only stops being read, and takes the current readings when the screen is seen again.
         bool shown = _expanded && IsMonitorPage && IsVisible && !IsSuppressed;
-        bool page = shown && !DisplayPower.Off;
+        bool page = shown && !DisplayPower.Unseen;
         // A row whose chosen readings all wait for their first figures has no width, yet must be read for them (StripAwaits). A row
         // only hidden for now (the panel open) keeps its temperatures read while the sampler runs (App.UpdateMonitorExtras). A row
         // whose only chosen reading is the battery reads the devices (UpdateDevicesDemand), not the system.
-        bool heldStrip = StripNeedsSystem && (_compactStrip is not null || StripAwaits()) && IsVisible && !IsSuppressed && !DisplayPower.Off && EffectiveStyle != CompactStyle.Line;
-        // A notice covers the row for a few seconds only: the row keeps being read under it, so it shows current figures again as the
-        // notice goes instead of dashes while a paused sampler starts over. It takes no readings while covered (MonitorUpdated), only
-        // the newest one as it shows again.
-        bool strip = heldStrip && !_expanded, stripShown = strip && !_islandCovered;
-        // The line that opens into the capsule or the notch keeps the readings that style shows current, as that style does, so they
-        // show as soon as it opens (MainWindow.Peek.cs); the line that opens the panel reads none.
-        bool ahead = StripNeedsSystem && LineIsland is { } island && Settings.ShowsMonitor(island) && EffectiveStyle == CompactStyle.Line
-            && !_expanded && SurfaceOnScreen;
+        // A notice hides HoverZone, but the row must keep receiving samples, including when rebuilt
+        // under a long notice. Its return snapshot is drawn before HoverZone becomes visible again.
+        bool canRead = IsVisible && !IsSuppressed && !DisplayPower.Unseen;
+        bool heldStrip = canRead && StripNeedsSystem && EffectiveStyle != CompactStyle.Line && (_compactStrip is not null || StripAwaits());
+        bool strip = heldStrip && !_expanded;
+        // The line that opens into the capsule or the notch keeps that style's readings current too (MainWindow.Peek.cs).
+        bool ahead = canRead && !_expanded && EffectiveStyle == CompactStyle.Line && StripNeedsSystem
+            && LineIsland is { } island && Settings.ShowsMonitor(island);
         if (!shown)
         {
             // A list that is not on screen cannot be under the pointer, and a closed page keeps no card open.
@@ -72,8 +71,8 @@ public partial class MainWindow
         // Neither took readings while hidden: they show the current ones, or dashes once the sampler has paused, never the
         // figures they showed last time.
         if (page && !_monitorShowing) _monitorView?.Update(_app.Monitor?.Latest ?? WaitingSnapshot, motion: false);
-        if (stripShown && !_stripShowing) UpdateCompactStrips(_app.Monitor?.Latest, motion: false);
-        _monitorShowing = page; _stripShowing = stripShown;
+        if (strip && !_stripShowing) UpdateCompactStrips(_app.Monitor?.Latest, motion: false);
+        _monitorShowing = page; _stripShowing = strip;
         // The devices page and the collapsed battery reading ask on the same occasions.
         UpdateDevicesDemand();
     }
@@ -89,6 +88,10 @@ public partial class MainWindow
     } : SensorStates.Unknown;
     // Whether this panel's open page shows the frame rate's line (its layout had room for it): the frame rate is read for it then.
     internal bool PageShowsFrames => _monitorView?.ShowsFrames == true;
+    // What this panel's monitor page reads, for the smooth mode's readings kept before it is first opened (App.StartKeptReadings):
+    // null when the panel has no such page; its power line by the settings, as the page is not laid out yet.
+    internal ExpandedDemand? KeptMonitorDemand => DeckPages.Shown(Settings, DeckPage.Monitor) ? PageDemand() : null;
+    internal bool KeptMonitorPower => Settings.ShowsExpanded(ExpandedItem.Power);
     // Whether this surface shows the system readings and waits for the first figures of one it does not show yet.
     private bool StripAwaits()
     {
@@ -112,10 +115,10 @@ public partial class MainWindow
             // The drives or the battery got their first figure: the row is built again with them, and they come in with the row's own
             // entrance while the others slide aside. Until then the row did not show them, so nothing else changes. A temperature or
             // a letter that joins or leaves changes its reading's width, and the row is built again for it.
-            if (admitted || _islandCovered) return;
+            if (admitted) return;
             // A row still waiting for its first figures stops asking for readings once its sensors turn out to be missing.
             if (_compactStrip is null) { if (EffectiveStyle != CompactStyle.Line) UpdateMonitorDemand(); return; }
-            UpdateCompactStrips(snapshot, MonitorMotion && Settings.CompactSmoothing != CompactSmoothing.Off); return;
+            UpdateCompactStrips(snapshot, !_islandCovered && MonitorMotion && _app.MemoryPlan.Smoothing != CompactSmoothing.Off); return;
         }
         if (!IsMonitorPage || _monitorView is null) return;
         if (Settings.ExpandedCustomCards)
@@ -166,13 +169,42 @@ public partial class MainWindow
     private static double MonitorBottom(double height) => height < 170 ? 10 : 16;
     // The step the page is built for, kept while a resize stays within MonitorLayout.Hysteresis of it.
     private ExpandedPlan? _monitorPlan;
+    private sealed record PlanSize(double Width, double Height, int Drives, int Power, MonitorMain Main);
+    private PlanSize? _planSize;
+    private List<ExpandedItem>? _planItems;
+    private bool _preparingMonitor;
+
+    private PlanSize MonitorSize((int Drives, bool Small, int Power) sensors) =>
+        new(ContentCanvas.Width - 2 * _header.ContentSide, ContentCanvas.Height - _header.Row - MonitorBottom(ContentCanvas.Height),
+            sensors.Drives, sensors.Power, Settings.MonitorMain);
+
+    private static ExpandedPlan PlanFor(PlanSize size, List<ExpandedItem> items, ExpandedPlan? previous) =>
+        ExpandedLayout.For(items, size.Width, size.Height, new ExpandedContent(size.Drives, size.Power), null, size.Main, previous);
+
+    private async Task PrepareMonitorAsync()
+    {
+        _preparingMonitor = true;
+        try
+        {
+            var size = MonitorSize(MonitorSensors());
+            var items = ExpandedMonitor.Shown(Settings.ExpandedReadings);
+            var plan = await Task.Run(() => PlanFor(size, items, null));
+            if (!_expanded || !IsMonitorPage || _monitorView is not null || Settings.ExpandedCustomCards) return;
+            _planItems = items; _planSize = size; _monitorPlan = plan;
+            _monitorFade = true;
+            RenderMonitor();
+        }
+        finally { _preparingMonitor = false; }
+    }
+
     // The items the page shows, in the table's order (ExpandedMonitor): the layout places them, and only they are read.
     private ExpandedPlan CurrentMonitorPlan((int Drives, bool Small, int Power) sensors)
     {
-        double height = ContentCanvas.Height;
+        var size = MonitorSize(sensors);
         var shown = ExpandedMonitor.Shown(Settings.ExpandedReadings);
-        return ExpandedLayout.For(shown, ContentCanvas.Width - 2 * _header.ContentSide, height - _header.Row - MonitorBottom(height),
-            new ExpandedContent(sensors.Drives, sensors.Power), null, Settings.MonitorMain, _monitorView is not null ? _monitorPlan : null);
+        if (_monitorPlan is not null && _planSize == size && _planItems is not null && shown.SequenceEqual(_planItems))
+            return _monitorPlan;
+        return PlanFor(size, shown, _monitorView is not null ? _monitorPlan : null);
     }
     // What the open page reads: what its layout kept, before the first one is made what the table chooses.
     private ExpandedDemand PageDemand() => Settings.ExpandedCustomCards ? GridPageDemand()
@@ -226,8 +258,11 @@ public partial class MainWindow
         return panel;
     }
 
+    private bool _monitorStale;
     private void RenderMonitor()
     {
+        if (!_expanded && !_preview) { _monitorStale = true; ShowPageContent(DeckPage.Monitor); return; }
+        _monitorStale = false;
         // A page on screen that is built again (a resize across a step, a sensor found or missing, a new main gauge) gives way to
         // the new one with a crossfade; a page opened from another one appears as it always has.
         bool shown = MonitorContent.Visibility == Visibility.Visible && _monitorView is not null && MonitorContent.Children.Contains(_monitorView);
@@ -246,9 +281,16 @@ public partial class MainWindow
             RenderMonitorGrid(shown, fade);
             return;
         }
+        if (_monitorView is null && _monitorPlan is null && !_preview && MonitorMotion && !Resizing)
+        {
+            if (!_preparingMonitor) _ = PrepareMonitorAsync();
+            return;
+        }
         // Worked out once for each render: a drag renders the page many times a second.
         var sensors = MonitorSensors();
         var layout = CurrentMonitorPlan(sensors);
+        _planSize = MonitorSize(sensors);
+        _planItems = ExpandedMonitor.Shown(Settings.ExpandedReadings);
         var key = MonitorKey(layout, sensors.Small);
         _lastMonitorCheck = (sensors.Drives, sensors.Small, sensors.Power, ContentCanvas.Width, ContentCanvas.Height, Look.Generation, Loc.Language,
             Native.BatteryProvider.SystemHasBattery, Settings.MonitorPalette, Settings.MonitorMain, Settings.MonitorTemperatures,
@@ -267,7 +309,8 @@ public partial class MainWindow
         old?.CloseCard();
         _monitorView = new MonitorView(layout, MonitorThemeColors.For(Settings, Look), Settings.MonitorMain, Settings.MonitorSort,
             SwitchMonitorMain, SortProcesses, hold => { if (_app.Monitor is { } sampler) sampler.HoldProcesses = hold; }, SwitchMonitorGpu,
-            Settings.MonitorTemperatures, _monitorSensors.Small, PowerBlockFor(old is null && MonitorMotion && !Resizing), MonitorMessage(layout), Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns);
+            Settings.MonitorTemperatures, _monitorSensors.Small, PowerBlockFor(old is null && MonitorMotion && !Resizing), MonitorMessage(layout), Settings.CoreDisplay, Settings.MonitorShowFree, Settings.CoreMatrixColumns,
+            grantNetwork: () => _ = GrantNetworkAccessAsync());
         if (old is not null) _monitorView.KeepCardScrollFrom(old);
         _monitorView.Update(_app.Monitor?.Latest ?? WaitingSnapshot, motion: false);
         // The new page may show the power line where the old one did not, or the other way round: what is read follows
@@ -279,7 +322,25 @@ public partial class MainWindow
         {
             MonitorContent.Children.Clear(); MonitorContent.Children.Add(_monitorView);
             // A new main gauge, asked for on the page, arrives with a short fade instead of a cut.
-            if (fade && MonitorMotion) _monitorView.BeginAnimation(OpacityProperty, Soft.Fade(.15, 1, Soft.Short));
+            if (fade && MonitorMotion) PageFrame.Reveal(_monitorView);
+        }
+    }
+
+    private bool _grantingNetwork;
+    private async Task GrantNetworkAccessAsync()
+    {
+        if (_grantingNetwork) return;
+        _grantingNetwork = true;
+        foreach (var deck in _app.Decks) deck._monitorView?.SetNetworkGrantState(true, null);
+        string? error = null;
+        try { await Native.FramePermission.GrantAsync(); }
+        catch (OperationCanceledException) { error = Loc.T("管理员确认超时", "The administrator prompt timed out"); }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { error = ex.Message; }
+        finally
+        {
+            _grantingNetwork = false;
+            foreach (var deck in _app.Decks) deck._monitorView?.SetNetworkGrantState(false, error);
+            if (error is null) _app.Monitor?.RefreshProcessNetworkPermission();
         }
     }
 
@@ -291,6 +352,8 @@ public partial class MainWindow
         Settings.MonitorSort = sort; _app.PanelSettingsEdited(this);
         // Every panel's page, shown or not: a page kept for later is not built again, so it must not keep the old sort.
         foreach (var deck in _app.Decks) deck._monitorView?.SetSort(sort);
+        // Switching to or from Network starts or stops the TCPIP ETW session immediately.
+        _app.UpdateMonitorExtras();
     }
     private void SwitchMonitorMain(MonitorMain main)
     {

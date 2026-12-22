@@ -32,7 +32,8 @@ internal static class Program
             Unreachable: "BrimDeck could not be reached (is it running, with this distribution switched on under notices?).",
             NotReceiving: "BrimDeck is not receiving notices from this distribution.")
         {
-            Name = s_name, Usage = brim ? BrimCommandLine.Usage : NotifyCommandLine.Usage, SendWaiting = SendWaitingAsync
+            Name = s_name, Usage = brim ? BrimCommandLine.Usage : NotifyCommandLine.Usage, SendWaiting = SendWaitingAsync,
+            SendQuick = message => SendAsync(message, quick: true)
         });
     }
 
@@ -52,18 +53,25 @@ internal static class Program
     }
 
     // Through the running agent's socket; without it, through BrimDeck.Notify.exe on Windows (WSL interop), whose path BrimDeck
-    // wrote when it installed the agent.
-    private static async Task<NoticeMessage?> SendAsync(NoticeMessage message)
+    // wrote when it installed the agent. quick: a hook's message (NotifySender.SendQuick), which gives up sooner when BrimDeck
+    // is not there, as a hook on Windows does (T1-W7).
+    private static Task<NoticeMessage?> SendAsync(NoticeMessage message) => SendAsync(message, quick: false);
+
+    private static async Task<NoticeMessage?> SendAsync(NoticeMessage message, bool quick)
     {
         message.EventId ??= Guid.NewGuid().ToString("N");
         NoticeProtocol.Stamp(message, DateTimeOffset.UtcNow);
         message.Distro ??= Environment.GetEnvironmentVariable("WSL_DISTRO_NAME");
         // Through Windows only when the message never reached the agent: once it has, the agent passes it on even when BrimDeck
         // answers late, and sending it again would show it twice or start a second timer (W3).
-        var (reply, written) = await ViaSocketAsync(message);
+        var (reply, written) = await ViaSocketAsync(message, quick ? QuickConnect : Connect);
         if (written) return reply ?? NoticeProtocol.Reply(NoticeResults.Rejected, "no-reply", message.EventId);
-        return await ViaHelperAsync(message);
+        return (await ViaHelperAsync(message, null, quick)).Reply;
     }
+
+    // How long a connection to the agent's socket may take: one that does not come at once has an agent behind it too busy to
+    // take it; a hook does not hold its tool up for that.
+    private static readonly TimeSpan Connect = TimeSpan.FromSeconds(5), QuickConnect = TimeSpan.FromSeconds(1);
 
     // A notice that waits: its reply, and then on the same link how the notice ended. Through the agent's socket, or without
     // the agent through BrimDeck.Notify.exe, which keeps its connection to BrimDeck until the result is there.
@@ -80,7 +88,7 @@ internal static class Program
             bool written = false;
             try
             {
-                using (var connecting = new CancellationTokenSource(TimeSpan.FromSeconds(5))) await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), connecting.Token);
+                using (var connecting = new CancellationTokenSource(Connect)) await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), connecting.Token);
                 await using var stream = new NetworkStream(socket);
                 (var reply, written) = await NoticeFrames.ExchangeAsync(stream, message, WslLink.CliReplyWait);
                 if (written)
@@ -107,14 +115,14 @@ internal static class Program
         return null;
     }
 
-    private static async Task<(NoticeMessage? Reply, bool Written)> ViaSocketAsync(NoticeMessage message)
+    private static async Task<(NoticeMessage? Reply, bool Written)> ViaSocketAsync(NoticeMessage message, TimeSpan connect)
     {
         var path = AgentPaths.Socket();
         if (path is null || !File.Exists(path)) return (null, false);
         using var socket = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         try
         {
-            using (var connecting = new CancellationTokenSource(TimeSpan.FromSeconds(5))) await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), connecting.Token);
+            using (var connecting = new CancellationTokenSource(connect)) await socket.ConnectAsync(new UnixDomainSocketEndPoint(path), connecting.Token);
             await using var stream = new NetworkStream(socket);
             // Longer than the agent waits for BrimDeck, so that the agent's "no-reply" comes first (W3).
             return await NoticeFrames.ExchangeAsync(stream, message, WslLink.CliReplyWait);
@@ -122,10 +130,9 @@ internal static class Program
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException) { return (null, false); }
     }
 
-    private static async Task<NoticeMessage?> ViaHelperAsync(NoticeMessage message) => (await ViaHelperAsync(message, null)).Reply;
-
     // resultWait: for a notice that waits, how long the result may take after the reply; the helper writes it once it has it.
-    private static async Task<(NoticeMessage? Reply, NoticeMessage? Result)> ViaHelperAsync(NoticeMessage message, TimeSpan? resultWait)
+    // quick: the helper waits for BrimDeck's pipe only briefly (WslLink.MarkQuick).
+    private static async Task<(NoticeMessage? Reply, NoticeMessage? Result)> ViaHelperAsync(NoticeMessage message, TimeSpan? resultWait, bool quick = false)
     {
         string? helper = null;
         if (AgentPaths.BridgeConfig is not { } config) return default;
@@ -139,6 +146,7 @@ internal static class Program
         if (string.IsNullOrEmpty(helper) || !Path.IsPathRooted(helper) || !File.Exists(helper)) return default;
         var start = new ProcessStartInfo(helper) { UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true };
         start.ArgumentList.Add("--stdio");
+        if (quick) WslLink.MarkQuick(start.Environment);
         Process? process;
         try { process = Process.Start(start); }
         catch (Win32Exception) { return default; }
@@ -232,6 +240,52 @@ internal static class Native
     {
         if (path.Contains('\0')) return Unknown;
         return OwnerByStatx(path) ?? OwnerByStatCommand(path);
+    }
+
+    // Whether path is a regular file (following symlinks to their target, rejecting FIFOs, sockets, devices and directories
+    // so watching a transcript can never block the agent's polling thread on a special file).
+    public static bool IsRegularFile(string path)
+    {
+        if (string.IsNullOrEmpty(path) || !path.StartsWith('/') || path.Contains('\0')) return false;
+        return RegularByStatx(path) ?? RegularByStatCommand(path);
+    }
+
+    private static unsafe bool? RegularByStatx(string path)
+    {
+        const int AtFdCwd = -100;
+        const uint StatxType = 0x1;
+        const ushort FileTypeMask = 0xF000, RegularFile = 0x8000;
+        nint function = StatxFunction();
+        if (function == 0) return null;
+        byte[] name = System.Text.Encoding.UTF8.GetBytes(path + "\0");
+        // struct statx: stx_mask at 0 (u32), stx_mode at 28 (u16).
+        byte* result = stackalloc byte[256];
+        int code;
+        fixed (byte* file = name)
+            code = ((delegate* unmanaged<int, byte*, int, uint, byte*, int>)function)(AtFdCwd, file, 0, StatxType, result);
+        if (code != 0) return false;
+        if ((*(uint*)result & StatxType) == 0) return null;
+        return (*(ushort*)(result + 28) & FileTypeMask) == RegularFile;
+    }
+
+    private static bool RegularByStatCommand(string path)
+    {
+        if (new[] { "/usr/bin/stat", "/bin/stat" }.FirstOrDefault(File.Exists) is not { } stat) return false;
+        try
+        {
+            var start = new System.Diagnostics.ProcessStartInfo(stat) { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+            start.ArgumentList.Add("-L"); start.ArgumentList.Add("-c"); start.ArgumentList.Add("%F"); start.ArgumentList.Add("--"); start.ArgumentList.Add(path);
+            using var process = System.Diagnostics.Process.Start(start);
+            if (process is null) return false;
+            if (!process.WaitForExit(3000))
+            {
+                try { process.Kill(); } catch (InvalidOperationException) { }
+                return false;
+            }
+            var text = process.StandardOutput.ReadToEnd().Trim();
+            return process.ExitCode == 0 && (text == "regular file" || text == "regular empty file");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
     }
 
     private static unsafe uint? OwnerByStatx(string path)
