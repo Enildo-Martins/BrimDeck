@@ -147,6 +147,7 @@ internal sealed class QuestionForm : StackPanel
                 if (item.Typed is { } typed) typed.Text = "";
             }
             Update();
+            if (OneClick) Submit();
         };
         AutomationProperties.SetName(row, option.Label + (option.Description is { Length: > 0 } d ? "，" + d : ""));
         return row;
@@ -186,9 +187,13 @@ internal sealed class QuestionForm : StackPanel
         }
     }
 
+    // One question with one answer: picking the option answers it, and the button serves the words typed (this fork).
+    private bool OneClick => _items is [{ Question.MultiSelect: not true }];
+
     private void Update()
     {
         foreach (var item in _items) Paint(item);
+        _submit.Visibility = OneClick && _items[0] is { Question.Options.Count: > 0 } one && one.Typed is not { Text.Length: > 0 } ? Visibility.Collapsed : Visibility.Visible;
         bool ready = _items.All(i => i.Answered);
         _submit.IsEnabled = ready;
         _submitFace.Opacity = ready ? 1 : .4;

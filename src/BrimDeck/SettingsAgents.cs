@@ -157,6 +157,8 @@ public sealed partial class SettingsWindow
             $"Supported: {SupportedAgents()}.\nNot supported: {UnsupportedAgents()}.\nMost tools get hooks in their settings file when turned on, removed when turned off. Doubao gets a plugin in your account. Dola, Grok Bot and Xiaomi MiMo desktop are only read from their local records; nothing of theirs is changed."));
         WatchAgents(targets, [.. desktop.Select(tool => tool.Id)]);
         AgentToolsGroup(targets, states, brim, desktop);
+        Group(Toggle(Loc.T("需要你处理时自动展开", "Open the panel for requests"), S.AgentAskOpens, value => Change(s => s.AgentAskOpens = value),
+            help: Loc.T("工具请求审批或提问，且可在岛上回答时，面板自动展开，回答后收起。", "The panel opens by itself for an approval or a question that can be answered on it, and closes once it is answered.")));
 
         var active = new List<IAgentTool>();
         _refreshAgentStyles = () =>

@@ -1089,6 +1089,8 @@ public sealed class DeckSettings
     // asks in its own window as it always does, and the island only tells that it waits.
     public List<string> AgentApprovalsHeld { get; set; } = [];
     public List<string> AgentQuestionsHeld { get; set; } = [];
+    // Whether the panel opens by itself for an approval or a question that can be answered on it (this fork).
+    public bool AgentAskOpens { get; set; } = true;
     // The coding agents (AgentHarnesses ids) a session of which has reported since their hooks were last installed or
     // updated: the settings page says "connected" for these, and what is still to do in the tool for the others.
     public List<string> AgentHarnessesSeen { get; set; } = [];

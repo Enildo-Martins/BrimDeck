@@ -858,7 +858,7 @@ public sealed partial class SettingsWindow : Window, IKeepsAppFonts
                 case NoticeAppsSettingsPage:s.NoticeApps=[.. DeckSettings.DefaultNoticeApps()];s.NoticeAppsListed=true;break;
                 // The styles and where approvals and questions are answered; the tools stay on or off as they are, as turning one
                 // changes the tool's own settings file, and the tools found and seen are what BrimDeck learned, not settings.
-                case AgentsSettingsPage:s.AgentStyles=defaults.AgentStyles;s.AgentStyleOf=defaults.AgentStyleOf;s.AgentApprovalsHeld=defaults.AgentApprovalsHeld;s.AgentQuestionsHeld=defaults.AgentQuestionsHeld;
+                case AgentsSettingsPage:s.AgentStyles=defaults.AgentStyles;s.AgentStyleOf=defaults.AgentStyleOf;s.AgentApprovalsHeld=defaults.AgentApprovalsHeld;s.AgentQuestionsHeld=defaults.AgentQuestionsHeld;s.AgentAskOpens=defaults.AgentAskOpens;
                     _agentStyleShown=BrimDeck.Core.Agents.AgentStyle.DefaultId;_agentStyleRenaming=false;break;
                 // The planner's habits and what its collapsed part shows; the notch's and capsule's switches for the part are Collapsed
                 // view's (case 1), the page and its size Expanded view's (case 2). The events, to-dos and notes are data, not settings.

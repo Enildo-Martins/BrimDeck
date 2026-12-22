@@ -60,7 +60,8 @@ internal static class NoticeCardChecks
         [
             ("Bash", """{"command":"npm install && npm test -- --run src/pages","description":"Instala as dependências e roda os testes"}"""),
             ("mcp__gmail__send_message", """{"to":["cliente@exemplo.com"],"subject":"Orçamento","draft":true}"""),
-            ("mcp__computer-use__request_access", """{"_approval":"Calculadora: até 24 horas","apps":["Calculadora"],"reason":"Teste do pedido de permissão"}""")
+            ("mcp__computer-use__request_access", """{"_approval":"Calculadora: até 24 horas","apps":["Calculadora"],"reason":"Teste do pedido de permissão"}"""),
+            ("AskUserQuestion", """{"questions":[{"header":"Envio","question":"Posso mesclar na main e enviar para o GitHub?","multiSelect":false,"options":[{"label":"Pode enviar","description":"Mescla e faz o push"},{"label":"Agora não"}]}]}""")
         ];
         int failures = 0;
         var sheet = new StackPanel { Orientation = Orientation.Horizontal, Background = new SolidColorBrush(PanelTheme.ToColor(look.Current["surface"])) };
@@ -77,6 +78,14 @@ internal static class NoticeCardChecks
                     Origin = NoticeOrigin.Cli, Awaited = plan.Ask is not null, Capabilities = NoticeCapabilities.Actions,
                     Actions = [.. (message.Actions ?? []).Select(a => new NoticeAction(a.Key, a.Label!, Primary: a.Style == "primary"))]
                 };
+                // Uma pergunta é lida como a ilha a recebe e espera a resposta.
+                if (message.Questions is { Count: > 0 })
+                {
+                    var input = NoticeIntake.FromPipe(message);
+                    notice.Questions = [.. input.Questions]; notice.Id = "pergunta" + width;
+                    var waits = (IDictionary)typeof(NoticeCenter).GetField("_waits", Any)!.GetValue(center)!;
+                    waits[notice.Id] = null;
+                }
                 var session = new AgentSession("claude", "Claude Code", "s", AgentState.Approval, "Downloads", "", "", now, now) { Title = "Permissão para acessar arquivos", HostApp = "claude-desktop", HostPid = 1 };
                 var card = (FrameworkElement)typeof(MainWindow).GetMethod("FocusColumn", Any)!.Invoke(deck, [notice, center, now, false, session])!;
                 var frame = new Border { Width = width + 40, Height = 290, Padding = new Thickness(20, 12, 0, 12), Child = card };
@@ -107,6 +116,8 @@ internal static class NoticeCardChecks
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
         {
             var child = VisualTreeHelper.GetChild(parent, i);
+            // O que rola dentro do cartão pode passar do pé dele.
+            if (child is ScrollViewer) continue;
             if (child is Button button) yield return button;
             else foreach (var inner in Buttons(child)) yield return inner;
         }

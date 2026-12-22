@@ -222,6 +222,7 @@ public partial class MainWindow
                 // The peek can end inside BeginNoticePeek: ApplySettings reads the window again, and a rule that has just started
                 // (or a switch turned off meanwhile) leaves the notice nowhere to show. It stays in the notice history.
                 if (!CanPresentNotice(item.Level)) { _app.Notices.Skip(this); return false; }
+                OpenForAsk(item);
                 // ui-2: one that arrives while the panel boots (the summary of what came in while BrimDeck was quiet) waits for
                 // the boot to play; covering the island then would hide the boot, and the island would show in the wrong shape.
                 // Likewise while the panel is still closing: the notice would take the island's final shape in one frame and the
@@ -823,6 +824,7 @@ public partial class MainWindow
     // rebuild while idle.
     private void NoticesPanelClosed()
     {
+        ForgetAsk();
         EndNoticeOpening();
         _finishListMove?.Invoke();
         ResetNoticeSearch();
@@ -840,6 +842,7 @@ public partial class MainWindow
         UpdateNoticeBadge(unread);
         NoticeStripChanged(unread);
         if (!_expanded) { _noticesStale = true; return; }
+        SettleAsk();
         if (CurrentPage != DeckPage.Notices || _noticesRenderQueued) return;
         if (_noticeOpening)
         {
@@ -2333,6 +2336,7 @@ public partial class MainWindow
     private void PickNotice(Notice notice)
     {
         var center = _app.Notices;
+        _askCloses = false;
         _finishListMove?.Invoke();
         var before = FocusedNotice(center);
         _heldFocus = null;

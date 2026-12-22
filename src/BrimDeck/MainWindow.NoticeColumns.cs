@@ -25,7 +25,7 @@ public partial class MainWindow
 
     // The list folded into a strip of icons (DeckSettings.NoticeListCollapsed). A session's turns, shown in the list's place, unfold it
     // while they are shown.
-    private bool ListCompact => Settings.NoticeListCollapsed && _turnsOf is null;
+    private bool ListCompact => (Settings.NoticeListCollapsed || _askOpened is not null) && _turnsOf is null;
 
     // The strip's width: its hairline, the column's padding, and the rows' icons with as much room on their right as on their left
     // (the rows' fill reaches 8 out of the padding, and the icon sits 8 into the fill).
@@ -168,6 +168,8 @@ public partial class MainWindow
 
     private void ToggleNoticeList()
     {
+        // Recolhida só para um pedido (MainWindow.NoticeAsks.cs): volta a como o usuário a deixou.
+        if (_askOpened is not null && !Settings.NoticeListCollapsed && _turnsOf is null) { ForgetAsk(); RenderNotices(); return; }
         if (BeginListMove() is not { } move) return;
         var reveal = _listReveal;
         var column = NoticesContent.ColumnDefinitions[1];
