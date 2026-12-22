@@ -216,7 +216,7 @@ public static partial class AgentHook
 
     private static AgentHookPlan PlanEvent(string format, string id, string name, JsonElement input, bool chinese, string? eventOverride)
     {
-        string T(string zh, string en) => chinese ? zh : en;
+        string T(string zh, string en) => chinese ? zh : HookPt.On ? HookPt.Of(en) : en;
         if (input.ValueKind != JsonValueKind.Object) return new();
         if (format == AgentHookFormats.Acp) return Acp(id, name, input, T);
         string evt = Normalize(eventOverride ?? Text(input, "hook_event_name") ?? Text(input, "hookEventName") ?? Text(input, "agent_action_name") ?? Text(input, "event") ?? "");
@@ -517,7 +517,7 @@ public static partial class AgentHook
             case JsonValueKind.Undefined: json.WriteNullValue(); break;
             case JsonValueKind.Object:
                 json.WriteStartObject();
-                foreach (var member in value.EnumerateObject().OrderBy(m => m.Name, StringComparer.Ordinal)) { json.WritePropertyName(member.Name); Ordered(json, member.Value); }
+                foreach (var member in value.EnumerateObject().Where(m => m.Name != AppSummary).OrderBy(m => m.Name, StringComparer.Ordinal)) { json.WritePropertyName(member.Name); Ordered(json, member.Value); }
                 json.WriteEndObject();
                 break;
             case JsonValueKind.Array:
@@ -555,8 +555,49 @@ public static partial class AgentHook
             : command is not null ? T("请求运行命令", "Wants to run a command")
             : file is not null ? T("请求修改文件", "Wants to change a file")
             : url is not null ? T("请求访问网页", "Wants to open a web page")
-            : T($"请求使用 {tool}", $"Wants to use {tool}");
-        return (title, command ?? file ?? url ?? (args.ValueKind == JsonValueKind.Object ? args.GetRawText() : ""));
+            : T($"请求使用 {ToolName(tool)}", $"Wants to use {ToolName(tool)}");
+        return (title, command ?? file ?? url ?? Readable(args));
+    }
+
+    // What the desktop app adds to a tool's input for its own card: a line saying what is asked. The tool never sees it.
+    private const string AppSummary = "_approval";
+
+    // Tools of the desktop app that ask in a card of their own, which no hook's answer closes: the island only tells of them.
+    private static bool AsksInItsApp(string tool, JsonElement args)
+        => tool is "mcp__computer-use__request_access" or "mcp__computer-use__request_full_control" || Text(args, AppSummary) is { Length: > 0 };
+
+    // A connector's tool by its own name and its server's ("send message (gmail)") rather than "mcp__gmail__send_message"; a server
+    // known only by an identifier is left out.
+    internal static string ToolName(string tool)
+    {
+        if (!tool.StartsWith("mcp__", StringComparison.Ordinal)) return tool;
+        int split = tool.IndexOf("__", 5, StringComparison.Ordinal);
+        if (split <= 5 || split + 2 >= tool.Length) return tool;
+        string server = tool[5..split], name = tool[(split + 2)..].Replace('_', ' ');
+        return Guid.TryParse(server.Replace('_', '-'), out _) ? name : $"{name} ({server})";
+    }
+
+    // A tool's arguments as lines to read, "name: value", in place of their JSON; what nests deeper stays JSON, cut short.
+    internal static string Readable(JsonElement args)
+    {
+        if (args.ValueKind != JsonValueKind.Object) return "";
+        var lines = new List<string>();
+        if (Text(args, AppSummary) is { Length: > 0 } summary) lines.Add(summary);
+        foreach (var member in args.EnumerateObject())
+        {
+            if (member.Name == AppSummary) continue;
+            string value = member.Value.ValueKind switch
+            {
+                JsonValueKind.String => member.Value.GetString() ?? "",
+                JsonValueKind.Null or JsonValueKind.Undefined => "",
+                JsonValueKind.Array when member.Value.EnumerateArray().All(item => item.ValueKind is JsonValueKind.String or JsonValueKind.Number)
+                    => string.Join(", ", member.Value.EnumerateArray().Select(item => item.ToString())),
+                JsonValueKind.Object or JsonValueKind.Array => Cut(member.Value.GetRawText(), 160),
+                _ => member.Value.ToString()
+            };
+            if (value.Trim().Length > 0) lines.Add(member.Name.Replace('_', ' ') + ": " + value);
+        }
+        return string.Join('\n', lines);
     }
 
     private static AgentHookPlan Approval(Scope scope, JsonElement input, string tool, JsonElement args)
@@ -566,6 +607,12 @@ public static partial class AgentHook
         var (title, code) = Wanted(tool, args, T);
         if (format == AgentHookFormats.CodeBuddy && scope.Id == "codebuddy" && tool == "Read")
             title = T("请求读取文件", "Wants to read a file");
+        if (format == AgentHookFormats.Claude && scope.Id == "claude" && AsksInItsApp(tool, args))
+        {
+            if (tool.StartsWith("mcp__computer-use__", StringComparison.Ordinal)) title = T("请求控制此电脑上的应用", "Wants to control apps on this PC");
+            return scope.Told(AgentSessionStates.Approval, title, T("请在 Claude 窗口中处理", "Answer it in the Claude window"), code,
+                CallStamp(scope, input, tool, args), activeTool: tool, requestId: RequestIdOf(input));
+        }
         var actions = new List<NoticeActionInfo>
         {
             new() { Key = Allow, Label = T("允许", "Allow"), Style = NoticeActionTypes.Primary },

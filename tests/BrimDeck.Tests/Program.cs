@@ -9,7 +9,9 @@ Directory.CreateDirectory(root);
 try
 {
     EnergyLedgerTests.Run(Check);
+    BrimDeck.Protocol.HookPt.On = false;
     LocPtDatesTests.Run(Check);
+    HookPtTests.Run(Check);
     ForkMigrationTests.Run(Check);
     ClipboardSyncTests.Run(Check);
     LocalCopiesTests.Run(Check);

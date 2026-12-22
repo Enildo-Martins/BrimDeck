@@ -24,7 +24,7 @@ public static class NoticePageFocus
     public static bool Listed(Notice notice, NoticeListFilter filter, IReadOnlySet<string> fresh, IReadOnlyList<string>? terms = null)
     {
         terms ??= filter.Terms;
-        return (!filter.UnreadOnly || fresh.Contains(notice.Id)) && NoticeFamilies.In(notice, filter.Family)
+        return (!filter.UnreadOnly || fresh.Contains(notice.Id)) && (NoticeFamilies.In(notice, filter.Family) || filter.Family == NoticeFamily.All && terms.Count > 0)
             && (terms.Count == 0 || NoticeSearch.Matches(notice, terms, filter.CodesHidden));
     }
 
@@ -39,7 +39,7 @@ public static class NoticePageFocus
             return (picked, filter with
             {
                 UnreadOnly = filter.UnreadOnly && fresh.Contains(picked),
-                Family = NoticeFamilies.In(notice, filter.Family) ? filter.Family : NoticeFamily.All,
+                Family = NoticeFamilies.In(notice, filter.Family) ? filter.Family : NoticeFamilies.In(notice, NoticeFamily.All) ? NoticeFamily.All : NoticeFamily.Agents,
                 Query = NoticeSearch.Matches(notice, filter.Terms, filter.CodesHidden) ? filter.Query : ""
             });
         return Listed(notice, filter, fresh) && row(notice) is >= 0 and < PageRows ? (picked, filter) : (null, filter);

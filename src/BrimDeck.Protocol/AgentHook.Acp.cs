@@ -27,7 +27,7 @@ public static partial class AgentHook
     {
         private sealed record Request(string? Session, string? Workspace);
         private readonly Dictionary<string, Request> _pending = new(StringComparer.Ordinal);
-        private string T(string zh, string en) => chinese ? zh : en;
+        private string T(string zh, string en) => chinese ? zh : HookPt.On ? HookPt.Of(en) : en;
 
         public async IAsyncEnumerable<AgentHookPlan> ReadAsync(Stream stream, int limit)
         {

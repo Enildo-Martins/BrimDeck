@@ -43,7 +43,7 @@ public partial class MainWindow
         if (filter.Family is NoticeFamily.All or NoticeFamily.Agents)
             foreach (var (key, session) in sessions)
             {
-                if (filter.Family == NoticeFamily.Agents && !ShownRank(session)) continue;
+                if (!SessionListed(session, filter.Family, terms.Count > 0)) continue;
                 if (terms.Count > 0 && !NoticeSearch.Matches(SessionNotice(key, session), terms, filter.CodesHidden)) continue;
                 count++;
             }
@@ -65,7 +65,7 @@ public partial class MainWindow
             if (notice.Viewed && !Fresh(notice)) continue;
             if (SessionOfHook(notice, sessions) is { } owner)
             {
-                if (filter.Family is not (NoticeFamily.All or NoticeFamily.Agents) || !ShownRank(owner)
+                if (!SessionListed(owner, filter.Family, terms.Count > 0)
                     || !(counted ??= new(ReferenceEqualityComparer.Instance)).Add(owner)) continue;
                 if (terms.Count != 0 && !NoticeSearch.Matches(SessionNotice(owner), terms, filter.CodesHidden)) continue;
             }
@@ -100,7 +100,7 @@ public partial class MainWindow
         var chosen = new List<AgentSession>();
         if (filter.Family is NoticeFamily.All or NoticeFamily.Agents)
             foreach (var session in sessions.Values)
-                if (ShownRank(session) && (terms.Count == 0 || NoticeSearch.Matches(SessionNotice(session), terms, filter.CodesHidden))) chosen.Add(session);
+                if (SessionListed(session, filter.Family, terms.Count > 0) && (terms.Count == 0 || NoticeSearch.Matches(SessionNotice(session), terms, filter.CodesHidden))) chosen.Add(session);
         var chosenKeys = chosen.Select(SessionNoticeKey).ToHashSet(StringComparer.Ordinal);
         var notices = new List<Notice>();
         var own = new List<Notice>();

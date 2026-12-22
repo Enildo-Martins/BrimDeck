@@ -21,9 +21,17 @@ public static class NoticeFamilies
         return NoticeFamily.Apps;
     }
 
-    public static bool In(Notice notice, NoticeFamily family) => family == NoticeFamily.All || Of(notice) == family;
+    // The general list leaves the coding tools to their own tab (this fork): what they report as they work would bury the other
+    // notices. Only what still waits for the user's answer shows in it too.
+    public static bool In(Notice notice, NoticeFamily family)
+        => family == NoticeFamily.All ? Of(notice) != NoticeFamily.Agents || notice.Awaited : Of(notice) == family;
 
-    // The choices the filter offers, in order; empty when it would offer only "全部" and "应用", and then shows no filter. A family
+    // The same for a session's row: all of them under Agents, those waiting for the user in the general list.
+    public static bool In(AgentSession session, NoticeFamily family)
+        => family == NoticeFamily.Agents || family == NoticeFamily.All && AgentStacks.Waits(session) && !session.HandedBack;
+
+    // The choices the filter offers, in order; empty when it would offer only the general list, and then shows no filter.
+    // Applications have a choice of their own only beside mail: without it they are all the general list holds. A family
     // shows while it is in use: Agents while a tool's hooks are installed or a kept notice is an agent's, Mail while a mailbox is
     // connected or a kept notice is mail.
     public static IReadOnlyList<NoticeFamily> Shown(IEnumerable<Notice> notices, bool agentHooks, bool mailboxes)
@@ -39,7 +47,8 @@ public static class NoticeFamilies
             }
         }
         if (!agents && !mail) return [];
-        var shown = new List<NoticeFamily> { NoticeFamily.All, NoticeFamily.Apps };
+        var shown = new List<NoticeFamily> { NoticeFamily.All };
+        if (mail) shown.Add(NoticeFamily.Apps);
         if (agents) shown.Add(NoticeFamily.Agents);
         if (mail) shown.Add(NoticeFamily.Mail);
         return shown;
@@ -54,6 +63,6 @@ public static class NoticeFamilies
         NoticeFamily.Apps => Loc.T("应用", "Apps"),
         NoticeFamily.Agents => Loc.T("Agent", "Agents"),
         NoticeFamily.Mail => Loc.T("邮箱", "Mail"),
-        _ => Loc.T("全部", "All")
+        _ => Loc.T("综合", "General")
     };
 }

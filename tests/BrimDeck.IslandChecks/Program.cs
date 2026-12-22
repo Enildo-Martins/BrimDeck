@@ -49,6 +49,8 @@ internal static class Checks
         if (args is ["settings-switches"]) return SettingsSwitchChecks.Run();
         // "agent-icons": the copies of the icons coding agents' reports name (AgentIconChecks).
         if (args is ["agent-icons"]) return AgentIconChecks.Run();
+        // "notice-card": the card of a coding agent's request, drawn offscreen (NoticeCardChecks).
+        if (args is ["notice-card", ..]) return NoticeCardChecks.Run(args.Length > 1 ? args[1] : null);
         if (args is ["music-launchers"]) return MusicLauncherChecks.Run();
         // "wheel": a list that glides with the wheel and follows a touchpad (WheelGlideChecks).
         if (args is ["wheel"]) return WheelGlideChecks.Run();

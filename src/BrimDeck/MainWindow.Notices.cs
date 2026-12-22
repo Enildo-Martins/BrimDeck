@@ -1256,7 +1256,6 @@ public partial class MainWindow
         _searchTerms = terms;
         sessions = PageSessions();
         _conversations.Clear(); _sessionsUnread.Clear();
-        bool filtered = filter.UnreadOnly || filter.Family != NoticeFamily.All || terms.Count > 0;
         var heads = new List<Notice>();
         foreach (var notice in center.Hub.Notices)
         {
@@ -1269,7 +1268,7 @@ public partial class MainWindow
                 _sessionsUnread[sessionKey] = (was.Listed || _freshNotices.Contains(notice.Id), was.Fresh || Fresh(notice));
                 continue;
             }
-            if (filtered && !NoticePageFocus.Listed(notice, filter, _freshNotices, terms)) continue;
+            if (!NoticePageFocus.Listed(notice, filter, _freshNotices, terms)) continue;
             string key = Conversation(notice);
             bool fresh = Fresh(notice);
             if (_conversations.TryGetValue(key, out var seen)) { _conversations[key] = (seen.Count + 1, seen.Fresh || fresh); continue; }
@@ -1314,10 +1313,10 @@ public partial class MainWindow
         // A sender that waits for an answer (an approval, a question) comes before the newest notice, the newest of them first.
         if (notices.FirstOrDefault(n => n.Awaited && center.Awaits(n)) is { } waiting) return Shown(waiting);
         // Then the newest: under "Agent" the most urgent session, else the newest notice or session.
-        var newestSession = sessions.Values.Where(s => _noticeFamily != NoticeFamily.Agents || ShownRank(s)).OrderBy(s => _noticeFamily == NoticeFamily.Agents ? SessionRank(s) : 0).ThenByDescending(s => s.UpdatedAt).FirstOrDefault();
-        var newest = notices.FirstOrDefault(n => SessionOfHook(n, sessions) is null);
+        var newestSession = sessions.Values.Where(s => SessionListed(s, _noticeFamily, NoticeQuery.Length > 0)).OrderBy(s => _noticeFamily == NoticeFamily.Agents ? SessionRank(s) : 0).ThenByDescending(s => s.UpdatedAt).FirstOrDefault();
+        var newest = notices.FirstOrDefault(n => SessionOfHook(n, sessions) is null && NoticeFamilies.In(n, _noticeFamily));
         if (newestSession is not null && (newest is null || _noticeFamily == NoticeFamily.Agents || newestSession.UpdatedAt > newest.ReceivedAt)) return SessionNotice(newestSession);
-        return newest ?? (notices.Count > 0 ? notices[0] : null);
+        return newest ?? (NoticeQuery.Length > 0 ? notices.FirstOrDefault(n => SessionOfHook(n, sessions) is null) : null);
     }
 
     // fresh: the page comes into view (the panel opens on it, or another page gives way to it).
@@ -1884,6 +1883,10 @@ public partial class MainWindow
         // The notice's own buttons that can still do something (NoticeCenter.Buttons): one that answers its sender while the sender
         // waits, one that copies or opens always. When no application can be opened, the page's main one is the sender's main button,
         // else its first that opens something ("打开邮箱" of a mail), which then turns into the open icon as "打开应用" does.
+        // A session's approval has its answers on a line of their own, the main one first, over the row of icons (this fork): among
+        // the icons they wrapped onto uneven lines.
+        bool ask = asSession is not null && BrimDeck.Core.Agents.AgentKeys.Ask(notice.ReplaceKey) is not null;
+        var answers = new NoticeButtons { Margin = new Thickness(0, 12, 0, 0) };
         var own = center.Buttons(notice).Take(NoticeIntake.ButtonLimit(notice.ReplaceKey)).ToList();
         var mainAction = PageMainAction(notice, center);
         // A coding agent's approval keeps its main answer and the first other one ("允许", "拒绝") in the row; what else the tool
@@ -1892,9 +1895,14 @@ public partial class MainWindow
         // foot and the command out of sight.
         var choices = BrimDeck.Core.Agents.AgentKeys.Ask(notice.ReplaceKey) is not null && !AgendaReminders.Owns(notice)
             ? own.Where(action => !ReferenceEquals(action, mainAction)).Skip(1).ToList() : [];
-        foreach (var action in own.Where(action => !choices.Contains(action)).OrderBy(action => ReferenceEquals(action, mainAction)))
+        foreach (var action in own.Where(action => !choices.Contains(action)).OrderBy(action => ReferenceEquals(action, mainAction) != ask))
         {
             bool main = ReferenceEquals(action, mainAction);
+            if (ask)
+            {
+                answers.Children.Add(PillButton(action.Label, action.Label, async () => { await center.RunAsync(notice, action); RenderNotices(); }, primary: main));
+                continue;
+            }
             if (main && choices.Count > 0) flow.Add(MoreChoices(notice, center, choices));
             if (AgendaReminders.Owns(notice)) { flow.Add(ReminderButton(notice, action, main)); if (main) row.MainLast = true; continue; }
             // Keep the main answer beside More, but reserve the primary style and right edge for the session's app.
@@ -1908,7 +1916,7 @@ public partial class MainWindow
         foreach (var action in center.TimeActions(notice).Take(2))
             flow.Add(PillButton(action.Label, action.Label, () => { center.TimeAction(notice, action.Key); RenderNotices(); }));
         if (asSession is not null && sessionHost is not null)
-            AddSessionWindowButton(row, asSession, sessionHost);
+            AddSessionWindowButton(row, asSession, sessionHost, primary: answers.Children.Count == 0);
         // A call that still rings is answered or declined here, with its window's own buttons, in place of opening the application.
         else if (center.CanAnswer(notice))
         {
@@ -1927,7 +1935,13 @@ public partial class MainWindow
         }
         // The row sets the space between its buttons itself (NoticeButtons.Gap).
         foreach (var button in flow.OfType<FrameworkElement>()) button.Margin = new Thickness(0);
-        return row;
+        if (answers.Children.Count == 0) return row;
+        if (choices.Count > 0) answers.Children.Add(MoreChoices(notice, center, choices));
+        foreach (var button in answers.Children.OfType<FrameworkElement>()) button.Margin = new Thickness(0);
+        row.Margin = new Thickness(0, 8, 0, 0);
+        var lines = new StackPanel();
+        lines.Children.Add(answers); lines.Children.Add(row);
+        return lines;
     }
 
     // "更多 ▾": the further answers of an agent's approval, in a menu under it.
@@ -1954,11 +1968,11 @@ public partial class MainWindow
     }
 
     // Lets the row turn its main button, one that opens something, into a round open icon where its words do not fit.
-    private static void CompactToOpenIcon(NoticeButtons row, Button main, string name)
+    private static void CompactToOpenIcon(NoticeButtons row, Button main, string name, bool primary = true)
     {
         var face = (Border)main.Content;
         var words = face.Child;
-        var icon = AgendaDraw.Icon(OpenIcon, 14, PanelTheme.Hex("surface"));
+        var icon = AgendaDraw.Icon(OpenIcon, 14, primary ? PanelTheme.Hex("surface") : UI.Primary);
         icon.HorizontalAlignment = HorizontalAlignment.Center; icon.VerticalAlignment = VerticalAlignment.Center;
         row.CompactMain = compact =>
         {

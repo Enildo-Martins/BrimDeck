@@ -139,7 +139,7 @@ public partial class MainWindow
         foreach (var (key, session) in sessions)
         {
             if (filter.UnreadOnly && !_sessionsUnread.GetValueOrDefault(key).Listed) continue;
-            if (filter.Family == NoticeFamily.Agents && !ShownRank(session)) continue;
+            if (!SessionListed(session, filter.Family, terms.Count > 0)) continue;
             var notice = SessionNotice(key, session);
             if (terms.Count > 0 && !NoticeSearch.Matches(notice, terms, filter.CodesHidden)) continue;
             if (!_sessionPlaces.TryGetValue(key, out var place)) _sessionPlaces[key] = place = session.UpdatedAt.UtcTicks;
@@ -203,7 +203,7 @@ public partial class MainWindow
     // What the focus's status line says on the right: how long it has waited, worked, or took.
     private string SessionMeta(AgentSession session, DateTimeOffset now) => session.State switch
     {
-        AgentState.Approval or AgentState.Question => Loc.T("已等待 ", "Waiting for ") + Minutes(now - session.UpdatedAt),
+        AgentState.Approval or AgentState.Question => Loc.IsPortuguese ? "há " + Minutes(now - session.UpdatedAt) : Loc.T("已等待 ", "Waiting for ") + Minutes(now - session.UpdatedAt),
         AgentState.Working => Loc.T("已运行 ", "Running for ") + Minutes(now - session.Since),
         AgentState.Done or AgentState.Idle or AgentState.Ended when session.Turns.Count > 0 && session.Turns[^1] is { End: AgentTurnEnd.Done, EndedAt: { } ended } => Loc.T("用时 ", "Took ") + Minutes(ended - session.Turns[^1].StartedAt),
         _ => ""
@@ -442,6 +442,7 @@ public partial class MainWindow
         left.Children.Add(state);
         left.Children.Add(updated);
         meta.Children.Add(left);
+        right.Margin = new Thickness(12, 0, 0, 0);
         meta.Children.Add(right);
         return meta;
     }
@@ -483,7 +484,7 @@ public partial class MainWindow
         return row;
     }
 
-    private static void AddSessionWindowButton(NoticeButtons row, AgentSession session, string host)
+    private static void AddSessionWindowButton(NoticeButtons row, AgentSession session, string host, bool primary = true)
     {
         string app = ProcessAncestry.DisplayName(host);
         string name = Loc.T($"打开 {app}", $"Open {app}");
@@ -509,9 +510,9 @@ public partial class MainWindow
             if (tip is not null) tip.IsOpen = false;
             if (label is not null) label.Text.Text = name;
             AutomationProperties.SetName(button, name);
-        }, primary: true);
+        }, primary: primary);
         row.MainLast = true;
-        CompactToOpenIcon(row, button, name);
+        CompactToOpenIcon(row, button, name, primary);
         row.Children.Add(button);
     }
 
@@ -586,6 +587,11 @@ public partial class MainWindow
     private int? _sessionRank;
 
     private bool StatesChosen => _noticeFamily == NoticeFamily.Agents && _sessionRank is not null;
+
+    // Whether a family's list holds the session (NoticeFamilies.In), of the state chosen under "Agent". A search of the general
+    // list looks through every session.
+    private bool SessionListed(AgentSession session, NoticeFamily family, bool searching)
+        => family == NoticeFamily.Agents ? ShownRank(session) : NoticeFamilies.In(session, family) || searching && family == NoticeFamily.All;
 
     private bool ShownRank(AgentSession session) => _sessionRank is not { } rank || SessionRank(session) == rank;
 
