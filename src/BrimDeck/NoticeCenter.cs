@@ -347,6 +347,7 @@ internal sealed partial class NoticeCenter : IDisposable
         // A panel on any screen is open and staying open: the notice shows on no island, only on the notices page, and its sound
         // plays once, a loop too (nothing ends it on the page).
         if (!refresh && lanes.Count > 0 && Attention.AnyOpen) PlayOnce(Item(lanes[0], notice, show, now));
+        _app.DeckForAsk().OpenForAsk(notice);
     }
 
     // The panels that show an arriving notice: each one whose profile shows notices (NoticesOn) and that can show one now. A

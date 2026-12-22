@@ -1775,7 +1775,7 @@ public partial class MainWindow : Window
             // A pinned panel stays open: leaving it starts no closing (MainWindow.Hotkeys.cs).
             if (_expanded && _expandPinned) return;
             if (_expanded && !_preview) WatchOutsidePress(true);
-            if (!_expanded || _preview || _pageSwitchHold.IsEnabled || _detailPopup is not null || ToolbarMenuOpen || ShelfHolds) return;
+            if (!_expanded || _preview || _pageSwitchHold.IsEnabled || _detailPopup is not null || ToolbarMenuOpen || ShelfHolds || AskHolds && !_pressedOutside) return;
             // A press outside closes the panel at once (MainWindow.OutsidePress.cs).
             int delay = _pressedOutside ? 1 : Math.Max(_popupReturnArea is null ? 1 : 50, Settings.CloseDelay);
             _leftAt = Environment.TickCount64;
@@ -1786,7 +1786,7 @@ public partial class MainWindow : Window
     }
     internal void CheckPointerExit(Point screenPoint)
     {
-        if (IsHotkeyPinned || IsExpandPinned || Resizing) { _leave.Stop(); return; }
+        if (IsHotkeyPinned || IsExpandPinned || Resizing || AskHolds && !_pressedOutside) { _leave.Stop(); return; }
         if (_pointerInside || _preview || _pageSwitchHold.IsEnabled || _detailPopup is not null || MediaSourceButton.ContextMenu?.IsOpen == true || ToolbarMenuOpen || ShelfHolds) { _leave.Stop(); return; }
         // The pointer has been away from the capsule of the line: it turns back into the line.
         if (IslandFromLine && !_expanded) { _leave.Stop(); EndPeek(); return; }

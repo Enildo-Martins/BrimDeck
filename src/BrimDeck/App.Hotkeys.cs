@@ -128,9 +128,10 @@ public partial class App
     }
 
     // The panel the hotkeys act on when none is open: the one on the monitor under the pointer, or the main panel.
-    // O painel que se abre para o pedido de um agente: o da tela do ponteiro, se mostra notificações, ou o primeiro que mostra.
+    // O painel que se abre para o pedido de um agente: o que já está aberto, o da tela do ponteiro, se mostra notificações, ou o primeiro que mostra.
     internal MainWindow DeckForAsk()
-        => DeckUnderPointer() is { ShowsNewNotices: true } deck ? deck : Decks.FirstOrDefault(d => d.ShowsNewNotices) ?? Deck;
+        => Decks.FirstOrDefault(d => d.IsOpenForHotkey) is { } open ? open
+            : DeckUnderPointer() is { ShowsNewNotices: true } deck ? deck : Decks.FirstOrDefault(d => d.ShowsNewNotices) ?? Deck;
 
     private MainWindow DeckUnderPointer()
     {

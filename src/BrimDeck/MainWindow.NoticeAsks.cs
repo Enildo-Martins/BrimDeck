@@ -20,29 +20,38 @@ public partial class MainWindow
     private static bool WaitsHere(NoticeCenter center, string id)
         => center.Hub.Find(id) is { Awaited: true } notice && center.Awaits(notice) && AgentKeys.Ask(notice.ReplaceKey) is not null;
 
-    // O aviso começou a aparecer nesta ilha, com o que o silencia (pausa, foco do Windows, regra do app) já decidido.
-    private void OpenForAsk(AttentionItem item)
+    // Um pedido chegou (NoticeCenter.Present), com o que o silencia (pausa, foco do Windows) já decidido. Não depende do aviso
+    // da ilha, que não aparece com um painel aberto ou se fechando.
+    internal void OpenForAsk(Notice notice)
     {
-        if (!Settings.AgentAskOpens || item.Payload is not Notice { Awaited: true } notice || AgentKeys.Ask(notice.ReplaceKey) is null) return;
+        if (!Settings.AgentAskOpens || !ShowsNewNotices || !notice.Awaited || AgentKeys.Ask(notice.ReplaceKey) is null) return;
         string id = notice.Id;
-        // Depois que o aviso se mostrou e a espera da ferramenta foi registrada (NoticeCenter registra depois de mostrar).
+        // Depois que a espera da ferramenta foi registrada (NoticeCenter registra depois de mostrar).
         Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
         {
-            if (_app.Exiting || _preview || !DeckPages.Shown(Settings, DeckPage.Notices) || !WaitsHere(_app.Notices, id)) return;
-            // Um painel já aberto fica como o usuário o deixou; com várias telas, abre só na do ponteiro.
-            if (_app.Decks.Any(deck => deck._expanded) || _app.DeckForAsk() != this) return;
+            // Escondida pelo usuário ou por uma regra (tela cheia), continua escondida.
+            if (_app.Exiting || _preview || HiddenByRules || !DeckPages.Shown(Settings, DeckPage.Notices) || !WaitsHere(_app.Notices, id)) return;
+            PlannerTrace.Note($"ask arrives: open {_expanded}, active {IsActive}, asking {AskHolds}");
+            // Quem digita no painel ou já responde a outro pedido termina antes; o próximo vem em seguida (SettleAsk).
+            if (_expanded && (IsActive || AskHolds)) return;
+            bool opened = !_expanded;
             _askClose?.Stop();
-            _askOpened = id; _askCloses = true;
+            _askOpened = id; _askCloses = opened;
             OpenNoticesPage(byKey: false, focus: id);
-            if (!_expanded) _askOpened = null;
+            if (!_expanded) ForgetAsk();
         });
     }
+
+    // O pedido segura o painel aberto quando o ponteiro só passa por ele; um clique fora ainda o fecha.
+    private bool AskHolds => _expanded && _askOpened is { } id && CurrentPage == DeckPage.Notices && WaitsHere(_app.Notices, id);
 
     // Os avisos mudaram: respondido o pedido, vem o próximo que espera; sem outro, o painel se fecha.
     private void SettleAsk()
     {
         if (_askOpened is not { } id || !_expanded || WaitsHere(_app.Notices, id) || _askClose is { IsEnabled: true }) return;
-        if (!_askCloses || CurrentPage != DeckPage.Notices) return;
+        if (CurrentPage != DeckPage.Notices) return;
+        // O usuário já usava o painel: fica com ele, e se fecha como sempre se o ponteiro já saiu.
+        if (!_askCloses) { ForgetAsk(); if (!_pointerInside) PointerChanged(false); return; }
         if (_app.Notices.Hub.Notices.FirstOrDefault(n => WaitsHere(_app.Notices, n.Id)) is { } next)
         {
             _askOpened = _noticeFocus = next.Id;
