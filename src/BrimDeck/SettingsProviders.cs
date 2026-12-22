@@ -17,7 +17,7 @@ public sealed partial class SettingsWindow
 {
     private Guid? _expandedSource;
     private CancellationTokenSource? _sourceTestCancellation;
-    private readonly Dictionary<Guid, (Border Row, FrameworkElement Detail, Button Arrow)> _sourceRows = [];
+    private readonly Dictionary<Guid, (Border Row, StackPanel Detail, Button Arrow)> _sourceRows = [];
 
     // The quotas each application row's ring lines were built with (RingDetails), so a reading that brings other quotas (a row just
     // added, a source that answered late) builds the row again (QuotasChanged).
@@ -26,7 +26,10 @@ public sealed partial class SettingsWindow
     private string RingChoices(AppEntry entry)
     {
         var snapshot = DashboardUsage.Quota(entry, _app.Deck.Snapshots);
-        return (snapshot.Metrics.Count > 0 ? "read\n" : "") + string.Join("\n", QuotaRing.Choices(snapshot).Select(metric => metric.Id));
+        return (snapshot.Metrics.Count > 0 ? "read\n" : "")
+            + string.Join("\n", QuotaRing.Choices(snapshot).Select(metric => metric.Id))
+            + "\n--\n"
+            + string.Join("\n", QuotaRing.DetailChoices(snapshot).Select(metric => metric.Id));
     }
     internal void QuotasChanged()
     {
@@ -102,14 +105,11 @@ public sealed partial class SettingsWindow
         row.Children.Insert(handle + 1, arrow);
         var detail = new StackPanel { Margin = new Thickness(0, 0, 0, 12) }; Grid.SetIsSharedSizeScope(detail, true);
         Grid.SetRow(detail, 1); Grid.SetColumnSpan(detail, 9);
-        if (SourceDetails(entry) is { } source) { source.Margin = new Thickness(0); detail.Children.Add(source); }
-        if (entry.UsageSource is ProviderId.Qoder or ProviderId.QoderCn) detail.Children.Add(QoderTokenDetails(entry.UsageSource));
-        detail.Children.Add(RingDetails(entry));
-        detail.Children.Add(OffPeakDetails(entry));
         bool open = _expandedSource == entry.InstanceId;
         detail.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         row.Children.Add(detail);
-        if (open) border.Height = double.NaN;
+        _ringChoices.Remove(entry.InstanceId);
+        if (open) { FillSourceDetails(detail, entry); border.Height = double.NaN; }
         PointArrow(arrow, open);
         _sourceRows[entry.InstanceId] = (border, detail, arrow);
         row.MouseLeftButtonDown += (_, e) =>
@@ -119,12 +119,28 @@ public sealed partial class SettingsWindow
             if (ReferenceEquals(e.OriginalSource, row)) { ToggleSourceRow(entry.InstanceId); e.Handled = true; }
         };
     }
+    // Collapsed rows need neither account lookups nor editors. Read the latest quotas on first expansion.
+    private void FillSourceDetails(StackPanel detail, AppEntry entry)
+    {
+        if (SourceDetails(entry) is { } source) { source.Margin = new Thickness(0); detail.Children.Add(source); }
+        if (entry.UsageSource is ProviderId.Qoder or ProviderId.QoderCn) detail.Children.Add(QoderTokenDetails(entry.UsageSource));
+        detail.Children.Add(RingDetails(entry));
+        detail.Children.Add(OffPeakDetails(entry));
+    }
+
     internal void ToggleSourceRow(Guid id)
     {
         bool open = _expandedSource != id;
         CollapseSourceRows();
         if (open && _sourceRows.TryGetValue(id, out var view))
-        { _expandedSource = id; view.Detail.Visibility = Visibility.Visible; view.Row.Height = double.NaN; PointArrow(view.Arrow, true); }
+        {
+            if (view.Detail.Children.Count == 0 && S.Entry(id) is { } entry)
+                using (OwnFonts()) FillSourceDetails(view.Detail, entry);
+            _expandedSource = id;
+            view.Detail.Visibility = Visibility.Visible;
+            view.Row.Height = double.NaN;
+            PointArrow(view.Arrow, true);
+        }
     }
 
     // The same help mark as the column headings of the application list, for a label inside an expanded row.
@@ -190,10 +206,72 @@ public sealed partial class SettingsWindow
         return grid;
     }
 
+    private FrameworkElement CopilotAccountDetails(AppEntry entry)
+    {
+        var grid = AppColumns();
+        var panel = new WrapPanel { Margin = new Thickness(16, 6, 0, 12) };
+        var state = TextLine("", 12, TextSecondary);
+        state.VerticalAlignment = VerticalAlignment.Center;
+        state.TextWrapping = TextWrapping.Wrap;
+        var login = new Button
+        {
+            Style = (Style)FindResource("SettingsOutlineButton"),
+            Height = 30, Margin = new Thickness(0, 0, 12, 0)
+        };
+        panel.Children.Add(login);
+        void Show(string? message = null)
+        {
+            bool waiting = _browserLogins.ContainsKey(entry.InstanceId), selected = !string.IsNullOrEmpty(CurrentLogin(entry).CopilotAccountId);
+            login.Content = waiting ? Loc.T("取消", "Cancel")
+                : selected ? Loc.T("退出登录", "Sign out") : Loc.T("登录 Copilot", "Sign in to Copilot");
+            AutomationProperties.SetAutomationId(login, waiting ? "copilot-cancel" : selected ? "copilot-sign-out" : "copilot-sign-in");
+            login.ToolTip = selected && !waiting
+                ? Loc.T("退出后恢复自动读取，不会退出其他客户端的账户。", "Resume automatic detection without signing out of other clients.") : null;
+            state.Text = message ?? (waiting ? Loc.T("请在浏览器中登录", "Sign in in the browser")
+                : selected ? Loc.T("使用已选择的 Copilot 账户", "Using the selected Copilot account")
+                : Loc.T("自动读取顺序为桌面版、Copilot CLI、VS Code 快照", "Automatic order is desktop app, Copilot CLI, then VS Code snapshot"));
+        }
+        login.Click += async (_, _) =>
+        {
+            if (_browserLogins.TryGetValue(entry.InstanceId, out var pending)) { pending.Cancel(); return; }
+            if (!string.IsNullOrEmpty(CurrentLogin(entry).CopilotAccountId))
+            {
+                SelectLogin(entry);
+                return;
+            }
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
+            var revision = CurrentLogin(entry).LoginRevision;
+            _browserLogins[entry.InstanceId] = cancel;
+            LoginChanged?.Invoke(entry.InstanceId, null);
+            string? message = null;
+            try
+            {
+                var id = await Task.Run(() => CopilotRuntime.SignInAsync(url =>
+                    System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }), cancel.Token));
+                if (!string.IsNullOrEmpty(id) && !cancel.IsCancellationRequested && S.Entry(entry.InstanceId)?.LoginRevision == revision)
+                {
+                    SelectLogin(entry, id);
+                }
+                else message = Loc.T("未完成登录。也可在 VS Code 中登录并使用 Copilot。", "Sign-in incomplete. You can also sign in and use Copilot in VS Code.");
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) when (ex is IOException or System.ComponentModel.Win32Exception or InvalidOperationException
+                or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+            { message = Loc.T("请更新 Copilot 后重试，或在客户端登录。", "Update Copilot and retry, or sign in in the client."); }
+            finally { _browserLogins.Remove(entry.InstanceId); LoginChanged?.Invoke(entry.InstanceId, message); }
+        };
+        WatchLogin(panel, entry.InstanceId, Show);
+        Show();
+        panel.Children.Add(state);
+        Grid.SetColumn(panel, 1);
+        Grid.SetColumnSpan(panel, 6);
+        grid.Children.Add(panel);
+        return grid;
+    }
+
     // Xiaomi MiMo reads its membership with a Xiaomi account signed in to here (MiMoAccount): the line says whether one is, and
     // signs in on Xiaomi's own page in a browser window of its own, or signs out.
-    private CancellationTokenSource? _mimoSignIn;
-    private FrameworkElement MiMoAccountDetails()
+    private FrameworkElement MiMoAccountDetails(AppEntry entry)
     {
         var grid = AppColumns(); grid.Margin = new Thickness(0, 0, 0, 12);
         var line = new Grid();
@@ -216,29 +294,33 @@ public sealed partial class SettingsWindow
         controls.Children.Add(state); controls.Children.Add(signIn); controls.Children.Add(signOut);
         void Show()
         {
-            bool waiting = _mimoSignIn is not null, signedIn = _app.MiMo.SignedIn;
+            bool waiting = _browserLogins.ContainsKey(entry.InstanceId), signedIn = _app.MiMo.SignedIn(CurrentLogin(entry).LoginKey);
             state.Text = waiting ? Loc.T("请在浏览器窗口中登录", "Sign in in the browser window") : signedIn ? Loc.T("已登录", "Signed in") : Loc.T("未登录", "Not signed in");
             signIn.Content = waiting ? Loc.T("取消", "Cancel") : signedIn ? Loc.T("重新登录", "Sign in again") : Loc.T("登录", "Sign in");
             signOut.Visibility = signedIn && !waiting ? Visibility.Visible : Visibility.Collapsed;
         }
         signIn.Click += async (_, _) =>
         {
-            if (_mimoSignIn is { } running) { running.Cancel(); return; }
-            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token); _mimoSignIn = cancellation;
+            if (_browserLogins.TryGetValue(entry.InstanceId, out var running)) { running.Cancel(); return; }
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token); _browserLogins[entry.InstanceId] = cancellation;
             Show();
             try
             {
-                await Task.Run(() => _app.MiMo.SignInAsync(cancellation.Token));
+                if (!await SignInRowAsync(entry, async (key, ct) =>
+                {
+                    await Task.Run(() => _app.MiMo.SignInAsync(key, ct));
+                    return true;
+                }, cancellation.Token)) return;
                 SaveStatus(Loc.T("已登录小米账号", "Signed in to the Xiaomi account"));
-                _ = _app.Deck.RefreshAsync();
             }
             catch (OperationCanceledException) { }
             catch (Native.MiMoAccount.SignInException ex) { SaveStatus(ex.Message, true); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Net.WebSockets.WebSocketException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException)
             { SaveStatus(Loc.T("登录失败，请重试", "Signing in failed. Try again."), true); }
-            finally { if (_mimoSignIn == cancellation) _mimoSignIn = null; cancellation.Dispose(); Show(); }
+            finally { _browserLogins.Remove(entry.InstanceId); cancellation.Dispose(); Show(); LoginChanged?.Invoke(entry.InstanceId, null); }
         };
-        signOut.Click += (_, _) => { _app.MiMo.SignOut(); Show(); _ = _app.Deck.RefreshAsync(); };
+        signOut.Click += (_, _) => { SelectLogin(entry); Show(); };
+        WatchLogin(controls, entry.InstanceId, _ => Show());
         Show();
         Grid.SetColumn(controls, 1); line.Children.Add(controls);
         line.Margin = new Thickness(0, 5, 0, 5);
@@ -248,7 +330,6 @@ public sealed partial class SettingsWindow
     }
 
     // Doubao (including DoubaoWork) and Dola read subscription quotas with a browser sign-in captured in an isolated profile (DoubaoQuotaAccount).
-    private static readonly Dictionary<ProviderId, CancellationTokenSource> _doubaoSignIns = [];
     private FrameworkElement DoubaoQuotaDetails(AppEntry entry)
     {
         var id = entry.QuotaSource;
@@ -283,7 +364,7 @@ public sealed partial class SettingsWindow
         void Failed(string message) { failure.Text = message; failure.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed; }
         void Show()
         {
-            bool waiting = _doubaoSignIns.ContainsKey(id), signedIn = _app.DoubaoQuota.SignedIn(id);
+            bool waiting = _browserLogins.ContainsKey(entry.InstanceId), signedIn = _app.DoubaoQuota.SignedIn(id, CurrentLogin(entry).LoginKey);
             // The Dola session is read once its window is closed (DoubaoQuotaAccount.ReadClosedAsync).
             string waitingText = edition.China ? Loc.T("请在浏览器窗口中登录", "Sign in in the browser window") : Loc.T("登录后关闭浏览器窗口", "Sign in, then close the browser window");
             state.Text = waiting ? waitingText : signedIn ? Loc.T("已登录", "Signed in") : Loc.T("未登录", "Not signed in");
@@ -292,24 +373,28 @@ public sealed partial class SettingsWindow
         }
         signIn.Click += async (_, _) =>
         {
-            if (_doubaoSignIns.TryGetValue(id, out var running)) { running.Cancel(); return; }
+            if (_browserLogins.TryGetValue(entry.InstanceId, out var running)) { running.Cancel(); return; }
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_app.Lifetime.Token);
-            _doubaoSignIns[id] = cancellation;
+            _browserLogins[entry.InstanceId] = cancellation;
             Failed("");
             Show();
             try
             {
-                await Task.Run(() => _app.DoubaoQuota.SignInAsync(id, cancellation.Token));
+                if (!await SignInRowAsync(entry, async (key, ct) =>
+                {
+                    await Task.Run(() => _app.DoubaoQuota.SignInAsync(id, key, ct));
+                    return true;
+                }, cancellation.Token)) return;
                 SaveStatus(Loc.T($"已登录 {name} 账号", $"Signed in to {name}"));
-                _ = _app.Deck.RefreshAsync();
             }
             catch (OperationCanceledException) { }
             catch (Native.DoubaoQuotaAccount.SignInException ex) { Failed(ex.Message); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or System.Net.WebSockets.WebSocketException or System.Net.Http.HttpRequestException or System.Text.Json.JsonException)
             { Failed(Loc.T("登录失败，请重试", "Signing in failed. Try again.")); }
-            finally { if (_doubaoSignIns.TryGetValue(id, out var current) && current == cancellation) _doubaoSignIns.Remove(id); cancellation.Dispose(); Show(); }
+            finally { _browserLogins.Remove(entry.InstanceId); cancellation.Dispose(); Show(); LoginChanged?.Invoke(entry.InstanceId, null); }
         };
-        signOut.Click += (_, _) => { _app.DoubaoQuota.SignOut(id); Failed(""); Show(); _ = _app.Deck.RefreshAsync(); };
+        signOut.Click += (_, _) => { SelectLogin(entry); Failed(""); Show(); };
+        WatchLogin(controls, entry.InstanceId, _ => Show());
         Show();
         Grid.SetColumn(controls, 1); line.Children.Add(controls);
         line.Margin = new Thickness(0, 5, 0, 5);
@@ -332,8 +417,9 @@ public sealed partial class SettingsWindow
     {
         if (ProviderCatalog.HasOnlineSwitch(entry.QuotaSource)) return OnlineQuotaDetails(entry);
         if (entry.QuotaSource == ProviderId.Antigravity) return AntigravityCliDetails(entry);
-        if (entry.QuotaSource == ProviderId.MiMo) return MiMoAccountDetails();
-        if (entry.QuotaSource is ProviderId.WorkBuddy or ProviderId.WorkBuddyAi) return WorkBuddyDetails(entry);
+        if (entry.QuotaSource == ProviderId.Copilot) return CopilotAccountDetails(entry);
+        if (entry.QuotaSource == ProviderId.MiMo) return MiMoAccountDetails(entry);
+        if (entry.QuotaSource is ProviderId.WorkBuddy or ProviderId.WorkBuddyAi or ProviderId.CodeBuddy or ProviderId.CodeBuddyCn) return WorkBuddyDetails(entry);
         if (entry.QuotaSource is ProviderId.Qianwen or ProviderId.QwenCloud) return QianwenDetails(entry);
         if (entry.QuotaSource is ProviderId.Doubao or ProviderId.Dola) return DoubaoQuotaDetails(entry);
         if (ProviderCatalog.IsBuiltIn(entry.QuotaSource)) return null;
@@ -736,7 +822,14 @@ public sealed partial class SettingsWindow
             line.ColumnDefinitions.Add(new ColumnDefinition());
             var caption = TextLine(label, 12, TextSecondary);
             FrameworkElement heading = help is null ? caption : new HelpHeading(caption, SmallHelp(label, help));
-            heading.Margin = new Thickness(16, 0, 16, 0); heading.MinWidth = 52; heading.VerticalAlignment = VerticalAlignment.Center;
+            if (control is InkCentredText { Band: > 0 } words)
+            {
+                // Words in a band beside the heading (a note): the heading in a band as tall, its letters followed by the words'.
+                var text = new InkCentredText(caption) { Band = words.Band };
+                heading = text;
+                words.Partner = text;
+            }
+            heading.Margin = new Thickness(16, 0, 16, 0); heading.MinWidth = 52; heading.VerticalAlignment = heading is InkCentredText ? VerticalAlignment.Top : VerticalAlignment.Center;
             line.Children.Add(top ? new Grid { Height = 38, VerticalAlignment = VerticalAlignment.Top, Children = { heading } } : heading);
             Grid.SetColumn(control, 1); line.Children.Add(control);
             line.Margin = new Thickness(0, 5, 0, 5);
@@ -840,6 +933,137 @@ public sealed partial class SettingsWindow
         }
         Targets();
 
+        // The quotas written beside this application's collapsed ring, as chips; none writes the ones its ring shows
+        // (QuotaRing.DetailMetrics). Shown only while something is written beside the rings and there is more than one to choose.
+        // A chosen quota the source does not report now stays as a chip, so it can be taken off.
+        void BesideRing()
+        {
+            if (!S.ShowsQuotaDetails) return;
+            List<(string Id, string Label)> options = [.. QuotaRing.DetailChoices(snapshot).Select(metric => (metric.Id, Name(metric)))];
+            foreach (var saved in entry.CompactQuotas)
+                if (options.All(option => !string.Equals(option.Id, saved, StringComparison.Ordinal))) options.Add((saved, Label(saved)));
+            if (options.Count <= 1 && entry.CompactQuotas.Count == 0) return;
+            var chips = new WrapPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var selected = entry.CompactQuotas.ToHashSet(StringComparer.Ordinal);
+            foreach (var (metricId, metricLabel) in options)
+            {
+                var chip = new ToggleButton { Style = (Style)FindResource("SettingsPickChip"), Content = new BrowserLabel { Text = metricLabel, VerticalAlignment = VerticalAlignment.Center },
+                    IsChecked = selected.Contains(metricId), Margin = new Thickness(0, 3, 8, 3) };
+                AutomationProperties.SetName(chip, entry.Name + Loc.T(" 环旁额度 ", " beside the ring: ") + metricLabel);
+                void Choose(bool on) => Change(s =>
+                {
+                    if (s.Entry(id) is not { } target) return;
+                    var next = target.CompactQuotas.Where(quota => !string.Equals(quota, metricId, StringComparison.Ordinal)).ToList();
+                    if (on) next.Add(metricId);
+                    target.CompactQuotas = next;
+                });
+                chip.Checked += (_, _) => Choose(true); chip.Unchecked += (_, _) => Choose(false);
+                chips.Children.Add(chip);
+            }
+            if (S.ShowsQuotaRings)
+                Line(Loc.T("环旁额度", "Beside the ring"), () => Loc.T("选择在收起形态的配额环旁写出哪几项额度。都不选时，写配额环上显示的额度；全部选中即写出全部额度。写哪些内容，在上方“环旁文字”中选择。",
+                    "Chooses which quotas are written beside the collapsed ring. With none chosen, those the ring shows are written; choose all to write every quota. What is written is chosen under Beside the rings above."), chips, top: true);
+            else
+                Line(Loc.T("显示的额度", "Quotas shown"), () => Loc.T("选择在收起形态中写出哪几项额度。都不选时，写账户余额，没有余额时写已用比例最高的一项；全部选中即写出全部额度。写哪些内容，在上方“显示文字”中选择。",
+                    "Chooses which quotas are written in the collapsed row. With none chosen, the account balance is written, else the most used quota; choose all to write every quota. What is written is chosen under Words shown above."), chips, top: true);
+        }
+
+        // The order of the quota groups in the expanded panel (Claude's organizations, Antigravity's models), as chips dragged
+        // sideways into place, or moved with Alt+Left/Right.
+        void GroupOrder()
+        {
+            if (entry.QuotaSource is not (ProviderId.Claude or ProviderId.Antigravity)) return;
+            var groups = QuotaRing.OrderGroups(choices, m => m.Label, entry.QuotaGroupOrder, entry.QuotaSource, m => m.Window)
+                .Select(g => QuotaRing.GroupName(g[0].Label)).Where(name => name.Length > 0).ToList();
+            if (groups.Count <= 1) return;
+            const double gap = 8;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            void Save(int from, int to)
+            {
+                if (from == to) return;
+                var shown = groups.ToList();
+                Change(s => { if (s.Entry(id) is { } target) target.QuotaGroupOrder = QuotaRing.MoveGroupOrder(target.QuotaGroupOrder, shown, from, to); });
+                var moved = groups[from]; groups.RemoveAt(from); groups.Insert(to, moved);
+            }
+            foreach (var group in groups)
+            {
+                var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                content.Children.Add(Grip(TextTertiary));
+                content.Children.Add(new BrowserLabel { Text = group, FontSize = 12.5, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
+                var chip = new GripHandle { Height = 32, CornerRadius = new CornerRadius(7), BorderThickness = new Thickness(1), Padding = new Thickness(8, 0, 10, 0),
+                    Margin = new Thickness(0, 0, gap, 0), Child = content, Background = Brushes.Transparent, Cursor = Cursors.SizeWE, Focusable = true,
+                    FocusVisualStyle = (Style)FindResource("SettingsFocus"), RenderTransform = new TranslateTransform() };
+                chip.SetResourceReference(Border.BorderBrushProperty, "SettingsInputBorder");
+                AutomationProperties.SetName(chip, Loc.T($"{group}：拖动，或按 Alt+←/→ 调整顺序", $"{group}: drag, or press Alt+Left/Right, to move it"));
+                Border[] chips = []; double[] lefts = [], widths = [];
+                int from = -1, target = -1; double grab = 0;
+                void Begin(MouseButtonEventArgs e)
+                {
+                    chips = [.. row.Children.OfType<Border>()];
+                    widths = [.. chips.Select(c => c.ActualWidth)];
+                    lefts = new double[chips.Length];
+                    for (int i = 1; i < chips.Length; i++) lefts[i] = lefts[i - 1] + widths[i - 1] + gap;
+                    from = target = Array.IndexOf(chips, chip);
+                    grab = e.GetPosition(row).X - lefts[from];
+                    chip.Focus(); Panel.SetZIndex(chip, 2);
+                    if (!chip.CaptureMouse()) { from = -1; Panel.SetZIndex(chip, 0); }
+                }
+                void Place(int to)
+                {
+                    var others = chips.Where((_, i) => i != from).ToList();
+                    others.Insert(to, chips[from]);
+                    double x = 0;
+                    foreach (var other in others)
+                    {
+                        int i = Array.IndexOf(chips, other);
+                        if (i != from) ((TranslateTransform)other.RenderTransform).X = x - lefts[i];
+                        x += widths[i] + gap;
+                    }
+                }
+                void End(bool commit)
+                {
+                    if (from < 0) return;
+                    int start = from, end = target; from = -1;
+                    if (chip.IsMouseCaptured) chip.ReleaseMouseCapture();
+                    foreach (var other in chips) ((TranslateTransform)other.RenderTransform).X = 0;
+                    Panel.SetZIndex(chip, 0);
+                    if (!commit || end == start) return;
+                    row.Children.Remove(chip); row.Children.Insert(end, chip);
+                    Save(start, end);
+                }
+                chip.MouseLeftButtonDown += (_, e) => { Begin(e); e.Handled = true; };
+                chip.MouseMove += (_, e) =>
+                {
+                    if (from < 0 || !chip.IsMouseCaptured) return;
+                    double left = Math.Clamp(e.GetPosition(row).X - grab, 0, lefts[^1] + widths[^1] - widths[from]);
+                    ((TranslateTransform)chip.RenderTransform).X = left - lefts[from];
+                    // A chip passes a neighbour once its edge passes the neighbour's middle.
+                    int to = Enumerable.Range(0, chips.Length).Count(i => i < from ? left >= lefts[i] + widths[i] / 2 : i > from && left + widths[from] > lefts[i] + widths[i] / 2);
+                    if (to != target) { target = to; Place(to); }
+                };
+                chip.MouseLeftButtonUp += (_, e) => { if (from >= 0) { End(true); e.Handled = true; } };
+                chip.LostMouseCapture += (_, e) => { if (e.OriginalSource == chip) End(false); };
+                chip.PreviewKeyDown += (_, e) =>
+                {
+                    if (Keyboard.Modifiers != ModifierKeys.Alt || e.Key != Key.System || e.SystemKey is not (Key.Left or Key.Right)) return;
+                    int at = row.Children.IndexOf(chip), to = at + (e.SystemKey == Key.Right ? 1 : -1);
+                    e.Handled = true;
+                    if (to < 0 || to >= row.Children.Count) return;
+                    row.Children.Remove(chip); row.Children.Insert(to, chip); chip.Focus();
+                    Save(at, to);
+                };
+                row.Children.Add(chip);
+            }
+            Line(Loc.T("展开顺序", "Group order"), () => Loc.T("拖动分组，调整展开面板中各分组的先后顺序。", "Drag the groups to set their order in the expanded panel."), row);
+        }
+
+        // Without rings there is no ring quota to choose, only the quotas written in the row.
+        if (!S.ShowsQuotaRings)
+        {
+            BesideRing();
+            GroupOrder();
+            return grid;
+        }
         if (S.QuotaRingStyle == QuotaRingStyle.Single)
         {
             // By default the single ring shows the account balance where the source has one, else the most used quota (QuotaRing.For).
@@ -850,6 +1074,8 @@ public sealed partial class SettingsWindow
             string title = Loc.T("配额环额度", "Ring quota");
             Line(title, null, Combo(title, options, account is not null && entry.SingleRingQuota == account.Id ? "" : entry.SingleRingQuota,
                 quota => { Change(s => s.Entry(id)!.SingleRingQuota = quota); RefreshAppRow(id); }));
+            BesideRing();
+            GroupOrder();
             return grid;
         }
 
@@ -860,8 +1086,13 @@ public sealed partial class SettingsWindow
         if (quotas.Count == 0)
         {
             // Nothing read yet, or a source whose figures have nothing to draw (text only).
-            Line(Loc.T("外环额度", "Outer ring"), null, Note(snapshot.Metrics.Count == 0 ? Loc.T("读取到额度后可以选择。", "Can be chosen once quotas are read.")
-                : Loc.T("这个来源没有可按比例显示的额度，配额环显示为满环。", "This source has no quota with a share to show; its ring is drawn full.")));
+            // The note is centred by its letters in a band as tall as a list, on its heading's letters (11.5 and 12 centred by
+            // their line boxes sat at different heights); a note that wraps goes on below.
+            var note = Note(snapshot.Metrics.Count == 0 ? Loc.T("读取到额度后可以选择。", "Can be chosen once quotas are read.")
+                : Loc.T("这个来源没有可按比例显示的额度，配额环显示为满环。", "This source has no quota with a share to show; its ring is drawn full."));
+            note.VerticalAlignment = VerticalAlignment.Top;
+            Line(Loc.T("外环额度", "Outer ring"), null, new InkCentredText(note) { Band = 28, VerticalAlignment = VerticalAlignment.Top });
+            BesideRing();
             return grid;
         }
         while (slots.Count < QuotaRing.MaximumRings) slots.Add("");
@@ -899,86 +1130,111 @@ public sealed partial class SettingsWindow
             }
             Line(names[slot], null, line);
         }
+        BesideRing();
+        GroupOrder();
         return grid;
     }
 
-    // Every row's expanded area ends with its off-peak time: daily periods, each dragged out on a bar from noon to noon,
-    // and, once there is a period, the color the panel draws this row's quotas in during them. The labels share the
-    // source configuration's label width, so every control in the expanded area starts at the same place.
+    // Every row's expanded area ends with its off-peak time: a week of half hours painted off-peak or left peak (OffPeakGrid),
+    // with its time in words below and, once there is any, the colors the panel draws this row's quotas in during it. Without
+    // any the line only offers to add it. The labels share the source configuration's label width, so every control in the
+    // expanded area starts at the same place.
     private FrameworkElement OffPeakDetails(AppEntry entry)
     {
         var grid = AppColumns();
         string id = entry.InstanceId.ToString("N");
-        void Line(string label, FrameworkElement control)
+        void Line(string label, FrameworkElement control, FrameworkElement? help = null, InkCentredText? caption = null)
         {
             var line = new Grid();
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto, SharedSizeGroup = "SourceLabel" });
             line.ColumnDefinitions.Add(new ColumnDefinition());
             // The heading stands level with the first control, which is 34 high under a margin of 5.
+            // The label is centred by its letters as drawn (InkCentredText), as the button's words beside it are: a TextBlock
+            // centres its line box, in which the panel font's Chinese sits low.
             var heading = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(16, 5, 16, 0), Height = 34, MinWidth = 52, VerticalAlignment = VerticalAlignment.Top };
-            var caption = TextLine(label, 12, TextSecondary); caption.VerticalAlignment = VerticalAlignment.Center; heading.Children.Add(caption);
+            heading.Children.Add(caption ?? Caption(label));
+            if (help is not null) heading.Children.Add(help);
             line.Children.Add(heading);
             Grid.SetColumn(control, 1); line.Children.Add(control);
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Grid.SetRow(line, grid.RowDefinitions.Count - 1); Grid.SetColumn(line, 1); Grid.SetColumnSpan(line, 5); grid.Children.Add(line);
         }
-        string Span(int start, int end) => OffPeakPeriod.Format(start) + " – " + (end <= start ? Loc.T("次日 ", "next day ") : "") + OffPeakPeriod.Format(end);
-
-        var periods = new StackPanel();
-        for (int i = 0; i < entry.OffPeak.Count; i++)
-        {
-            int index = i;
-            var saved = entry.OffPeak[index];
-            var period = new Grid { Margin = new Thickness(0, 5, 0, 5), Height = 34 };
-            period.ColumnDefinitions.Add(new ColumnDefinition { MaxWidth = 380 });
-            period.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            period.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var bar = new OffPeakBar(saved.Start, saved.End)
-            {
-                Track = UI.Brush(_palette.Border), Range = UI.Brush(entry.OffPeakColor.Length > 0 ? PanelTheme.Readable(entry.OffPeakColor) : PanelTheme.AppTheme(entry)), Knobs = Brushes.White,
-                Outline = UI.Brush(_palette.Border), FocusRing = UI.Brush(_palette.Accent), Scale = UI.Brush(TextTertiary),
-                VerticalAlignment = VerticalAlignment.Bottom
-            };
-            AutomationProperties.SetAutomationId(bar, "offpeak-bar-" + index + "-" + id);
-            var times = TextLine(Span(saved.Start, saved.End), 12.5, TextPrimary); times.VerticalAlignment = VerticalAlignment.Center;
-            times.Margin = new Thickness(16, 0, 0, 0);
-            void Describe() => AutomationProperties.SetName(bar, Loc.T($"低峰时段 {index + 1}：", $"Off-peak period {index + 1}: ") + Span(bar.Start, bar.End));
-            Describe();
-            bar.Moved += () => { times.Text = Span(bar.Start, bar.End); Describe(); };
-            bar.Committed += () =>
-            {
-                if (S.Entry(entry.InstanceId)?.OffPeak.ElementAtOrDefault(index) is not { } current || current.Start == bar.Start && current.End == bar.End) return;
-                Change(s => { var changed = s.Entry(entry.InstanceId)!.OffPeak[index]; changed.Start = bar.Start; changed.End = bar.End; });
-            };
-            Grid.SetColumn(times, 1);
-            var cross = Stroke("M 0,0 L 8,8 M 8,0 L 0,8", 8, 8, TextSecondary);
-            cross.SetBinding(Shape.StrokeProperty, new Binding("Foreground") { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
-            var remove = new Button { Style = (Style)FindResource("SettingsGlyphButton"), Content = cross, Width = 24, Height = 26, Padding = new Thickness(0),
-                Margin = new Thickness(4, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(remove, Loc.T($"删除低峰时段 {index + 1}", $"Remove off-peak period {index + 1}"));
-            AutomationProperties.SetAutomationId(remove, "offpeak-remove-" + index + "-" + id);
-            remove.Click += (_, _) => { Change(s => s.Entry(entry.InstanceId)!.OffPeak.RemoveAt(index)); RefreshAppRow(entry.InstanceId); };
-            Grid.SetColumn(remove, 2);
-            period.Children.Add(bar); period.Children.Add(times); period.Children.Add(remove);
-            periods.Children.Add(period);
-        }
+        InkCentredText Caption(string label) => new(TextLine(label, 12, TextSecondary)) { Band = 34, VerticalAlignment = VerticalAlignment.Top };
         // Drawn like "Add app" under the application list: the plus and label only, filled on hover. The negative margin
-        // puts the plus where the controls above start.
-        bool full = entry.OffPeak.Count >= AppPresets.MaximumOffPeakPeriods;
-        var add = ActionButton("", () =>
+        // puts the plus where the controls above start. caption: the heading whose letters the words line up with.
+        Button Plain(string label, string? plus, Action action, InkCentredText? caption = null)
         {
-            Change(s => s.Entry(entry.InstanceId)!.OffPeak.Add(new OffPeakPeriod()));
-            RefreshAppRow(entry.InstanceId);
-        });
-        add.HorizontalAlignment = HorizontalAlignment.Left; add.Height = 34; add.Margin = new Thickness(-10, 5, 0, 5); add.Padding = new Thickness(10, 0, 12, 0); add.IsEnabled = !full;
-        var addContent = new StackPanel { Orientation = Orientation.Horizontal };
-        addContent.Children.Add(Stroke("M 5,0 L 5,10 M 0,5 L 10,5", 10, 10, TextSecondary));
-        var addLabel = TextLine(Loc.T("添加时段", "Add period"), 12.5, TextSecondary); addLabel.Margin = new Thickness(8, 0, 0, 0); addLabel.VerticalAlignment = VerticalAlignment.Center;
-        addContent.Children.Add(addLabel); add.Content = addContent;
-        if (full) { add.ToolTip = Loc.T($"最多 {AppPresets.MaximumOffPeakPeriods} 个时段", $"Up to {AppPresets.MaximumOffPeakPeriods} periods"); ToolTipService.SetShowOnDisabled(add, true); }
-        AutomationProperties.SetName(add, Loc.T("添加低峰时段", "Add off-peak period")); AutomationProperties.SetAutomationId(add, "offpeak-add-" + id);
-        periods.Children.Add(add);
-        Line(Loc.T("低峰时间", "Off-peak time"), periods);
+            var button = ActionButton("", action);
+            button.HorizontalAlignment = HorizontalAlignment.Left; button.Height = 34; button.Margin = new Thickness(-10, 5, 0, 5); button.Padding = new Thickness(10, 0, 12, 0);
+            if (plus is null) { button.Content = label; button.FontSize = 12.5; }
+            else
+            {
+                // The words are centred by their letters in the button's height inside its border, on the heading's letters
+                // beside them (InkCentredText.Partner), and the plus on the words' middle exactly, not moved to a whole pixel.
+                var content = new StackPanel { Orientation = Orientation.Horizontal, Height = button.Height - 2 };
+                var mark = Stroke(plus, 10, 10, TextSecondary); mark.VerticalAlignment = VerticalAlignment.Center; mark.UseLayoutRounding = false;
+                var lift = new TranslateTransform(); mark.RenderTransform = lift;
+                var words = new InkCentredText(TextLine(label, 12.5, TextSecondary)) { Band = content.Height, Partner = caption, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Top };
+                content.Children.Add(mark); content.Children.Add(words);
+                content.LayoutUpdated += (_, _) =>
+                {
+                    if (!content.IsVisible) return;
+                    double off = words.LetterMiddleIn(mark) - mark.Height / 2;
+                    if (Math.Abs(off) > .01) lift.Y += off;
+                };
+                button.Content = content;
+            }
+            AutomationProperties.SetName(button, label);
+            return button;
+        }
+
+        var week = OffPeakWeek.From(entry.OffPeak);
+        if (!week.Any)
+        {
+            // A new row starts with every night from midnight to 8:00, as a new period did before.
+            var caption = Caption(Loc.T("低峰时间", "Off-peak time"));
+            var add = Plain(Loc.T("添加低峰时间", "Add off-peak time"), "M 5,0 L 5,10 M 0,5 L 10,5", () =>
+            {
+                Change(s => s.Entry(entry.InstanceId)!.OffPeak = [new OffPeakPeriod { Start = 0, End = 8 * 60 }]);
+                RefreshAppRow(entry.InstanceId);
+            }, caption);
+            AutomationProperties.SetAutomationId(add, "offpeak-add-" + id);
+            Line(Loc.T("低峰时间", "Off-peak time"), add, caption: caption);
+            return grid;
+        }
+
+        string Summary(OffPeakWeek painted) => Loc.T("低峰：", "Off-peak: ") + painted.Describe() + Loc.T("。其余时间为高峰。", ". Other times are peak.");
+        var painting = new OffPeakGrid(week)
+        {
+            Off = UI.Brush(entry.OffPeakColor.Length > 0 ? PanelTheme.Readable(entry.OffPeakColor) : PanelTheme.AppTheme(entry)), Peak = UI.Brush(_palette.Divider),
+            Outline = UI.Brush(_palette.Primary), FocusRing = UI.Brush(_palette.Accent), Ink = UI.Brush(TextTertiary),
+            MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(0, 12, 16, 0)
+        };
+        AutomationProperties.SetAutomationId(painting, "offpeak-week-" + id);
+        var words = TextLine(Summary(week), 12, TextSecondary); words.TextWrapping = TextWrapping.Wrap;
+        words.HorizontalAlignment = HorizontalAlignment.Left; words.Margin = new Thickness(18, 8, 0, 6);
+        void Describe() => AutomationProperties.SetName(painting, Loc.T("低峰时间：", "Off-peak time: ") + painting.Week.Describe());
+        Describe();
+        painting.Changing += pending => { words.Text = pending ?? Summary(painting.Week); words.SetResourceReference(TextBlock.ForegroundProperty, pending is null ? "SettingsTextSecondary" : "SettingsTextPrimary"); };
+        painting.Committed += () =>
+        {
+            var periods = painting.Week.ToPeriods();
+            Change(s => s.Entry(entry.InstanceId)!.OffPeak = periods);
+            // Erasing the last off-peak minute leaves nothing to paint on: the line goes back to offering to add it.
+            if (periods.Count == 0) RefreshAppRow(entry.InstanceId);
+            else { words.Text = Summary(painting.Week); Describe(); }
+        };
+        var clear = Plain(Loc.T("清除", "Clear"), null, () => { Change(s => s.Entry(entry.InstanceId)!.OffPeak = []); RefreshAppRow(entry.InstanceId); });
+        // The words take the width the grid leaves beside "Clear", which ends the line under it.
+        clear.VerticalAlignment = VerticalAlignment.Top; clear.Margin = new Thickness(8, 2, 16, 0); clear.Height = 28;
+        AutomationProperties.SetName(clear, Loc.T("清除低峰时间", "Clear off-peak time")); AutomationProperties.SetAutomationId(clear, "offpeak-clear-" + id);
+        var under = new DockPanel { MaxWidth = 380 + 16, HorizontalAlignment = HorizontalAlignment.Stretch };
+        DockPanel.SetDock(clear, Dock.Right); under.Children.Add(clear); under.Children.Add(words);
+        var block = new StackPanel();
+        block.Children.Add(painting); block.Children.Add(under);
+        Line(Loc.T("低峰时间", "Off-peak time"), block, SmallHelp(Loc.T("低峰时间", "Off-peak time"), () => Loc.T(
+            "每格半小时，紫色为低峰，灰色为高峰。在格子上按住拖动，松开后涂成低峰；从低峰的格子开始拖动则改回高峰。上下拖动可同时修改几天。时间按本机时间计算。也可以用方向键移动、Shift 加方向键框选、空格键修改。",
+            "Each cell is half an hour: off-peak in the theme color, peak in grey. Press and drag across cells to make them off-peak; start on an off-peak cell to make them peak again. Drag up or down to change several days. Times are this computer's local time. The arrow keys move, Shift and the arrows mark, Space paints.")));
 
         if (entry.OffPeak.Count > 0)
         {

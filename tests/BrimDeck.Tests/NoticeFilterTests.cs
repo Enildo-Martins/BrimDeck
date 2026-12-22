@@ -23,22 +23,23 @@ internal static class NoticeFilterTests
     {
         var done = new Notice { Origin = NoticeOrigin.Cli, AppKey = "cli:Claude Code", AppName = "Claude Code", ReplaceKey = "agent-done:claude:s1", Title = "Done" };
         var ask = new Notice { Origin = NoticeOrigin.Cli, AppKey = "cli:Codex", AppName = "Codex", ReplaceKey = "agent:codex:s2", Title = "Run" };
+        var waits = new Notice { Origin = NoticeOrigin.Cli, AppName = "Codex", ReplaceKey = "agent:codex:s4", Title = "Run", Awaited = true };
         var wsl = new Notice { Origin = NoticeOrigin.Wsl, AppKey = "wsl:Ubuntu:Claude Code", AppName = "Claude Code", ReplaceKey = "agent:claude:s3" };
         var mailbox = new Notice { Origin = NoticeOrigin.Internal, AppKey = new BrimDeck.Core.Mail.MailAccount().AppKey, AppName = "QQ 邮箱" };
         var webMail = Windows("Chrome", "Gmail · Chrome"); webMail.Timing = new NoticeTiming { Kind = NoticeTimeKind.Mail };
         var reminder = Windows("Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows", "Outlook"); reminder.Timing = new NoticeTiming { Kind = NoticeTimeKind.Event };
-        check("Filter: classifies Agents (hooks + desktop app ids), Mail (mailbox + webmail, not calendar reminders), and Apps",
+        check("Filter: classifies Agents (hooks only; a tool's own Windows notification is an app's), Mail (mailbox + webmail, not calendar reminders), and Apps",
             NoticeFamilies.Of(done) == NoticeFamily.Agents && NoticeFamilies.Of(ask) == NoticeFamily.Agents && NoticeFamilies.Of(wsl) == NoticeFamily.Agents
-            && NoticeFamilies.Of(Windows("ByteDance.Trae", "TRAE")) == NoticeFamily.Agents && NoticeFamilies.Of(Windows("anysphere.cursor", "Cursor")) == NoticeFamily.Agents
+            && NoticeFamilies.Of(Windows("ByteDance.Trae", "TRAE")) == NoticeFamily.Apps && NoticeFamilies.Of(Windows("AlibabaCloud.Qoder", "Qoder IDE")) == NoticeFamily.Apps
             && NoticeFamilies.Of(Windows("Some.Other.App", "Claude Code")) == NoticeFamily.Apps
             && NoticeFamilies.Of(new Notice { Origin = NoticeOrigin.Cli, AppId = "ByteDance.Trae", AppName = "x" }) == NoticeFamily.Apps
             && NoticeFamilies.Of(mailbox) == NoticeFamily.Mail && NoticeFamilies.Of(webMail) == NoticeFamily.Mail
-            && NoticeFamilies.Of(reminder) == NoticeFamily.Apps && NoticeFamilies.In(done, NoticeFamily.All) && !NoticeFamilies.In(mailbox, NoticeFamily.Apps));
+            && NoticeFamilies.Of(reminder) == NoticeFamily.Apps && !NoticeFamilies.In(done, NoticeFamily.All) && NoticeFamilies.In(done, NoticeFamily.Agents) && NoticeFamilies.In(waits, NoticeFamily.All) && !NoticeFamilies.In(mailbox, NoticeFamily.Apps));
 
         var app = Windows("QQ", "QQ", "群", "消息");
         check("Filter: Shown offers only relevant families in order and Settle falls back to All when removed",
             NoticeFamilies.Shown([app], false, false).Count == 0
-            && NoticeFamilies.Shown([app], true, false).SequenceEqual([NoticeFamily.All, NoticeFamily.Apps, NoticeFamily.Agents])
+            && NoticeFamilies.Shown([app], true, false).SequenceEqual([NoticeFamily.All, NoticeFamily.Agents])
             && NoticeFamilies.Shown([app, done], false, false).Contains(NoticeFamily.Agents)
             && NoticeFamilies.Shown([app], false, true).SequenceEqual([NoticeFamily.All, NoticeFamily.Apps, NoticeFamily.Mail])
             && NoticeFamilies.Shown([app, mailbox, ask], false, false).SequenceEqual([NoticeFamily.All, NoticeFamily.Apps, NoticeFamily.Agents, NoticeFamily.Mail])
@@ -101,23 +102,26 @@ internal static class NoticeFilterTests
             && Ids(new(false, NoticeFamily.Apps, "release")).Count == 0
             && Ids(new(true, Query: "已完成"), none).Count == 0
             && Ids(new(true, Query: "已完成"), unreadIds).SequenceEqual(["agent"])
-            && Ids(new(true), unreadIds).SequenceEqual(["agent", "agent-old"])
+            && Ids(new(false)).SequenceEqual(["app"]) && Ids(new(true), unreadIds).Count == 0
+            && Ids(new(true, NoticeFamily.Agents), unreadIds).SequenceEqual(["agent", "agent-old"])
             && Ids(new(true, NoticeFamily.Apps), unreadIds).Count == 0);
 
         int Row(Notice notice) => Array.IndexOf(notices, notice);
         int Deep(Notice notice) => notice.Id == "agent" ? NoticePageFocus.PageRows : Row(notice);
         var all = new NoticeListFilter(false);
+        var agents = new NoticeListFilter(false, NoticeFamily.Agents);
         var unreadOnly = new NoticeListFilter(true);
         check("PageFocus: keeps first-page selection, clears deep/hidden/deleted selection, lets opened-for override filters, and computes scroll offset",
-            NoticePageFocus.Settle(notices, "agent", null, all, none, Row).Picked == "agent"
-            && NoticePageFocus.Settle(notices, "agent", null, all, none, Deep).Picked is null
+            NoticePageFocus.Settle(notices, "agent", null, agents, none, Row).Picked == "agent"
+            && NoticePageFocus.Settle(notices, "agent", null, all, none, Row).Picked is null
+            && NoticePageFocus.Settle(notices, "agent", null, agents, none, Deep).Picked is null
             && NoticePageFocus.Settle(notices, "app", null, new(false, NoticeFamily.Agents), none, Row) is { Picked: null, Filter.Family: NoticeFamily.Agents }
             && NoticePageFocus.Settle(notices, "app", null, unreadOnly, unreadIds, Row) is { Picked: null, Filter.UnreadOnly: true }
             && NoticePageFocus.Settle(notices, "deleted", null, all, none, Row).Picked is null
             && NoticePageFocus.Settle(notices, "app", "app", new(false, NoticeFamily.Agents, "release"), none, Row) is { Picked: "app", Filter: { Family: NoticeFamily.All, Query: "" } }
             && NoticePageFocus.Settle(notices, "app", "app", unreadOnly, none, Row) is { Picked: "app", Filter.UnreadOnly: false }
             && NoticePageFocus.Settle(notices, "agent", "agent", new(false, NoticeFamily.Agents, "已完成"), none, Row).Filter is { Family: NoticeFamily.Agents, Query: "已完成" }
-            && NoticePageFocus.Settle(notices, "agent", "agent", all, none, Deep).Picked == "agent"
+            && NoticePageFocus.Settle(notices, "agent", "agent", all, none, Deep) is { Picked: "agent", Filter.Family: NoticeFamily.Agents }
             && NoticePageFocus.Offset(100, 50, 200, 24) == 0 && NoticePageFocus.Offset(600, 50, 200, 24) > 0);
     }
 

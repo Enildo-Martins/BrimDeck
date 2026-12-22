@@ -256,9 +256,9 @@ public partial class MainWindow
         var motion = _usageHandover; _usageHandover = Handover.None;
         string form = _usageForm;
         _handover.Hold(UsageContent);
-        RenderUsagePage(fit);
+        RenderUsagePage(fit, stagger: !shown && _expanded && !_preview && Animates && !Resizing);
         _usageBuilt = build; _usageHeaderBuilt = _header;
-        if (motion == Handover.None && form.Length > 0 && form != _usageForm) motion = Handover.Morph;
+        if (!ResizingPage && motion == Handover.None && form.Length > 0 && form != _usageForm) motion = Handover.Morph;
         if (!shown) motion = Handover.None;
         _handover.Release(UsageContent, motion);
         if (_flippedColumn is { } flipped && shown && motion == Handover.None)
@@ -269,7 +269,7 @@ public partial class MainWindow
         foreach (var part in new UIElement[] { ModelToolbar, PageSwitch, ClockLabel }) PageHandover.Arrive(part, motion);
     }
 
-    private void RenderUsagePage(ColumnFit? fit)
+    private void RenderUsagePage(ColumnFit? fit, bool stagger)
     {
         if (_modelScroll is { IsLoaded: true }) _modelScrollOffset = _modelScroll.VerticalOffset;
         _modelScroll = null;
@@ -298,7 +298,7 @@ public partial class MainWindow
         // Totals of the previous run (UsageLastSeen) are dimmed row by row in the details (RenderModels), never the page itself, whose
         // opacity the page hand-over animates.
         if (_details) { _usageForm = "details"; RenderModels(DashboardUsage.Statistics(Settings, Snapshots)); }
-        else RenderColumns(fit!);
+        else RenderColumns(fit!, stagger);
     }
 
     // A joined switch: one rounded strip, the selected segment filled. Buttons carry accessible names. With a glide key the fill
@@ -312,7 +312,7 @@ public partial class MainWindow
             var text = centerText ? UI.Centered(item.Text, fontSize, Look.Secondary) : UI.Fixed(item.Text, fontSize, lineHeight, Look.Secondary);
             text.ClearValue(TextBlock.ForegroundProperty); text.ClearValue(TextBlock.FontWeightProperty);
             var button = new Button { Style = (Style)Application.Current.FindResource("SegmentButton"), Content = text, Height = lineHeight, FontSize = fontSize,
-                Padding = new Thickness(padX, 0, padX, 0), Tag = item.Active ? glide is null ? "Selected" : "Chosen" : null, ToolTip = item.Tip };
+                Padding = new Thickness(padX, 0, padX, 0), Tag = item.Active ? "Selected" : null, ToolTip = item.Tip };
             button.Click += (_, _) =>
             {
                 // The strip that replaces this one glides from here (see below).
@@ -334,13 +334,22 @@ public partial class MainWindow
         {
             if (chosen < 0 || chosen >= strip.Children.Count || strip.Children[chosen] is not FrameworkElement button || button.ActualWidth <= 0) return;
             double x = button.TranslatePoint(new Point(), host).X, width = button.ActualWidth;
-            fill.Height = button.ActualHeight; fill.Visibility = Visibility.Visible;
             // Only a strip that replaces one just chosen in glides; one shown afresh (model details opened again) starts in place.
             bool slide = SegmentFills.TryGetValue(glide, out var was) && Environment.TickCount64 - was.At < 1500 && Animates && strip.IsVisible && Math.Abs(was.X - x) > .5;
             SegmentFills[glide] = (x, width, 0);
-            shift.X = x; fill.Width = width;
             if (!slide) return;
-            shift.BeginAnimation(TranslateTransform.XProperty, Soft.Fade(was.X, x, Soft.Choose, Soft.Follow));
+            // Only the moving fill needs to be a sibling. At rest the button owns
+            // its background, so the label can composite against the theme color.
+            button.Tag = "Chosen";
+            shift.X = x; fill.Width = width; fill.Height = button.ActualHeight; fill.Visibility = Visibility.Visible;
+            var move = Soft.Fade(was.X, x, Soft.Choose, Soft.Follow);
+            move.Completed += (_, _) =>
+            {
+                fill.Visibility = Visibility.Hidden;
+                button.Tag = "Selected";
+                BrowserLabel.RefreshBackground(strip);
+            };
+            shift.BeginAnimation(TranslateTransform.XProperty, move);
             if (StretchGlide.From(was.Width, width) is { } stretchFrom)
             {
                 var widen = Soft.Fade(stretchFrom, 1, Soft.Choose, Soft.Follow); widen.FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop;
@@ -355,7 +364,6 @@ public partial class MainWindow
     private QuotaView Quotas(AppEntry entry, ProviderSnapshot snapshot)
     {
         const int capacity = 2;
-        var quotas = snapshot.Metrics.OrderBy(x => x.Window is > 0 ? x.Window.Value : int.MaxValue).ToList();
         // Antigravity labels its quotas "Gemini · 5 小时", "Claude · 每周" and so on. Each group starts its own page, Gemini first,
         // so the first page shows rows 1 and 2 (Gemini) and a click on the column shows rows 3 and 4 (Claude), the same rows and
         // click-to-page as any other app with more than two quotas. Google AI Pro's weekly Argon quota follows Gemini; labels
@@ -363,15 +371,17 @@ public partial class MainWindow
         // Claude groups by organization when an account reads several ("Pro · 5 小时额度", "Team · 每周额度"): each organization
         // starts its own page, in the order the service gave them, so Pro's 5-hour and weekly quotas come first, then its Fable
         // quota, then Team's.
-        string Group(UsageMetric metric) => UI.QuotaGroup(new Quota(metric.Label, 0, null));
-        var order = snapshot.Metrics.Select(Group).Distinct().ToList();
         var sets = snapshot.Id switch
         {
-            // This edition: the most used group comes first (Claude when it is the one being spent), ties in the usual order.
-            ProviderId.Antigravity => quotas.GroupBy(Group).OrderBy(x => x.Key.Length == 0 ? 1 : 0).ThenByDescending(x => x.Max(m => m.UsedPercent ?? 0))
-                .ThenBy(x => x.Key switch { "Gemini" => 0, "Argon" => 1, { Length: > 0 } => 2, _ => 3 }).Select(x => x.ToList()).ToList(),
-            ProviderId.Claude => quotas.GroupBy(Group).OrderBy(x => order.IndexOf(x.Key)).Select(x => x.ToList()).ToList(),
-            _ => [quotas]
+            // This edition: until an order is chosen in the settings, Antigravity's most used group comes first (Claude when it is the one being spent).
+            ProviderId.Antigravity when entry.QuotaGroupOrder is not { Count: > 0 } => QuotaRing.OrderGroups(snapshot.Metrics, m => m.Label, null, snapshot.Id, m => m.Window)
+                .OrderBy(group => QuotaRing.GroupName(group[0].Label).Length == 0 ? 1 : 0).ThenByDescending(group => group.Max(m => m.UsedPercent ?? 0))
+                .Select(group => group.OrderBy(x => x.Window is > 0 ? x.Window.Value : int.MaxValue).ToList())
+                .ToList(),
+            ProviderId.Antigravity or ProviderId.Claude => QuotaRing.OrderGroups(snapshot.Metrics, m => m.Label, entry.QuotaGroupOrder, snapshot.Id, m => m.Window)
+                .Select(group => group.OrderBy(x => x.Window is > 0 ? x.Window.Value : int.MaxValue).ToList())
+                .ToList(),
+            _ => [snapshot.Metrics.OrderBy(x => x.Window is > 0 ? x.Window.Value : int.MaxValue).ToList()]
         };
         var pages = sets.SelectMany(set => set.Chunk(capacity)).Select(x => x.ToList()).ToList();
         if (pages.Count == 0) pages.Add([]);
@@ -381,7 +391,7 @@ public partial class MainWindow
         return new QuotaView(pages[page], pages.Count, page, slots);
     }
 
-    private void RenderColumns(ColumnFit fit)
+    private void RenderColumns(ColumnFit fit, bool stagger)
     {
         var (columns, layout, inline, wide, count, pageSize, columnWidth, views, top) = fit;
         int pages = Math.Max(1, (columns.Count + pageSize - 1) / pageSize);
@@ -410,9 +420,33 @@ public partial class MainWindow
         // instead of pinning them under the title until a threshold is crossed.
         const bool center = true;
         var grid = new UniformGrid { Columns = count, Rows = 1 };
-        for (int i = first; i < Math.Min(first + pageSize, columns.Count); i++)
-            grid.Children.Add(Column(columns[i].Entry, columns[i].Quota, columns[i].Usage, views[i], layout, inline, wide, center, i > first, columnWidth - layout.ColumnPad * 2 - (i > first ? 1 : 0)));
         UsageContent.Children.Add(grid);
+        int end = Math.Min(first + pageSize, columns.Count);
+        void Add(int i)
+        {
+            var column = Column(columns[i].Entry, columns[i].Quota, columns[i].Usage, views[i],
+                columns[i].ShowUsage ? layout : layout with { Footer = false }, inline, wide, center,
+                i > first, columnWidth - layout.ColumnPad * 2 - (i > first ? 1 : 0));
+            if (stagger) PageFrame.Reveal(column);
+            grid.Children.Add(column);
+        }
+        // UniformGrid reserves the final slots even before the last column arrives. A new
+        // build detaches this grid. A hidden partial page must miss the next cache lookup.
+        int next = first;
+        void Continue()
+        {
+            if (grid.Parent != UsageContent) return;
+            if (!_expanded || CurrentPage != DeckPage.Usage)
+            {
+                _usageBuilt = null;
+                _usageDirty = true;
+                return;
+            }
+            Add(next++);
+            if (next < end) PageFrame.Next(Continue);
+        }
+        if (stagger && next < end) PageFrame.Next(Continue);
+        else while (next < end) Add(next++);
     }
 
     // Before its first reading a quota has its defaults: nothing read, no time, and the label and the detail alike.
@@ -446,7 +480,8 @@ public partial class MainWindow
         var name = UI.Centered(entry.Name, layout.Name, off ? Look.Secondary : Look.Primary, FontWeights.SemiBold);
         name.HorizontalAlignment = HorizontalAlignment.Left;
         name.VerticalAlignment = VerticalAlignment.Top; name.Margin = new Thickness(0, nameTop, 0, 0);
-        name.ToolTip = QuotaTooltip(snapshot);
+        var tip = QuotaTooltip(snapshot);
+        name.ToolTip = snapshot.AccountTitle.Length > 0 ? (entry.Name + "\n" + tip).TrimEnd() : tip;
         AutomationProperties.SetAutomationId(name, "quota-title-" + entry.InstanceId.ToString("N"));
         head.Children.Add(name);
         double occupied = 0;
@@ -738,9 +773,40 @@ public partial class MainWindow
             right.Margin = new Thickness(6, 0, 0, 1); Grid.SetColumn(right, 1); numbers.Children.Add(right);
         }
         block.Children.Add(numbers);
-        var track = new QuotaBar($"{entry.InstanceId:N}:{slot}", (left ? 100 - used : used) / 100, color, Animates); Grid.SetRow(track, 4);
+        var now = DateTimeOffset.Now;
+        double? pace = quota.Pace(now);
+        double reach = Math.Min(layout.Track / 2, layout.RowGap - 1);
+        var track = new QuotaBar($"{entry.InstanceId:N}:{slot}", (left ? 100 - used : used) / 100, color, Animates, pace is { } p ? left ? 1 - p : p : null, reach); Grid.SetRow(track, 4);
         block.Children.Add(track);
+        if (pace is { } even)
+        {
+            // The track is only a few DIPs tall, so the hover target covers the row gap above it, the track itself, and up to
+            // 4 DIP below (capped at half the quota gap so adjacent blocks stay separate).
+            var hit = new Border { Background = Brushes.Transparent, ToolTip = PaceTooltip(quota.ResetAt!.Value, used, even, now, resetText, left), Tag = "PaceHit" };
+            ToolTipService.SetInitialShowDelay(hit, 200);
+            Grid.SetRow(hit, 3); Grid.SetRowSpan(hit, 2); hit.Margin = new Thickness(0, 0, 0, -Math.Min(4, layout.QuotaGap / 2));
+            block.Children.Add(hit);
+        }
         return block;
+    }
+
+    // Two-column tooltip over a quota bar with an even-pace line: muted labels on the left, values on the right.
+    internal static FrameworkElement PaceTooltip(DateTimeOffset reset, double used, double pace, DateTimeOffset now, string countdown, bool left)
+    {
+        var rows = UsageMetric.PaceRows(used, pace, reset.LocalDateTime, now.LocalDateTime, countdown.Length > 0 ? countdown : UI.ShortReset(reset), left);
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (int i = 0; i < rows.Length; i++)
+        {
+            grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new BrowserLabel { Text = rows[i].Label, Margin = new Thickness(0, 0, 16, 0), TextWrapping = TextWrapping.NoWrap };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "PanelTertiary");
+            var value = new BrowserLabel { Text = rows[i].Value, TextWrapping = TextWrapping.NoWrap };
+            Grid.SetRow(label, i); Grid.SetRow(value, i); Grid.SetColumn(value, 1);
+            grid.Children.Add(label); grid.Children.Add(value);
+        }
+        return grid;
     }
 
     // The busy and idle hours of CodeAgent credits and when this quota's hours next start or end, for example
@@ -765,9 +831,8 @@ public partial class MainWindow
         return string.Join("\n", busy, idle, next);
     }
 
-    // The row's off-peak periods, written as the settings write them.
-    private static string OffPeakTooltip(AppEntry entry) => Loc.T("低峰时间：", "Off-peak time: ") + string.Join(Loc.T("、", ", "), entry.OffPeak.Select(period =>
-        OffPeakPeriod.Format(period.Start) + " – " + (period.End <= period.Start ? Loc.T("次日 ", "next day ") : "") + OffPeakPeriod.Format(period.End)));
+    // The row's off-peak time in the words the settings write under its week.
+    private static string OffPeakTooltip(AppEntry entry) => Loc.T("低峰时间：", "Off-peak time: ") + OffPeakWeek.From(entry.OffPeak).Describe();
 
     // A rounded share hides small usage of a large grant, so counts show the exact amounts. With what is left chosen the figure
     // that comes first is what is left, as the number and the bar show it.
@@ -775,7 +840,7 @@ public partial class MainWindow
     {
         if (metric is not { Used: { } used, Total: { } total }) return MetricPercentTooltip(metric, left);
         var unit = metric.Unit.Length > 0 ? " " + Loc.Label(metric.Unit) : "";
-        string usedText = $"{used:N0}{unit}", leftText = $"{Math.Max(0, total - used):N0}{unit}", totalText = $"{total:N0}{unit}";
+        string usedText = metric.CountAmount(used) + unit, leftText = metric.CountAmount(metric.CountLeft) + unit, totalText = metric.CountAmount(total) + unit;
         return left
             ? Loc.T($"剩余 {leftText} · 已用 {usedText}\n总额 {totalText}", $"{leftText} left · {usedText} used\n{totalText} total")
             : Loc.T($"已用 {usedText} · 剩余 {leftText}\n总额 {totalText}", $"{usedText} used · {leftText} left\n{totalText} total");
@@ -798,6 +863,7 @@ public partial class MainWindow
     {
         var lines = new List<string>();
         // Quota values, windows and the plan already appear in the column.
+        if (snapshot.Id == ProviderId.Copilot && snapshot.Source.Length > 0) lines.Add(snapshot.Source);
         if (snapshot.QuotaTime is { } time) lines.Add(Loc.T($"更新时间：{time.LocalDateTime:MM-dd HH:mm:ss}", $"Updated: {time.LocalDateTime:MM-dd HH:mm:ss}"));
         if ((!snapshot.LiveQuota || snapshot.IsStale) && snapshot.Status.Length > 0 && snapshot.Status != Loc.T("已连接", "Connected")) lines.Add(snapshot.Status);
         return lines.Count > 0 ? string.Join("\n", lines) : snapshot.LiveQuota || snapshot.Metrics.Count > 0 ? null : Loc.T("尚未获取配额", "Quota not read yet");

@@ -1,7 +1,6 @@
 namespace BrimDeck.Core;
 
-// Dispatch only confirms that a command was sent. Keep its visual target separate
-// from native progress until the player reports the new position.
+// Keep the seek target on screen until a fresh sample confirms it.
 public sealed class MediaSeekPreview
 {
     public sealed record Request(MediaTrack Track, TimeSpan Target, DateTimeOffset StartedAt);
@@ -39,8 +38,13 @@ public sealed class MediaSeekPreview
     public TimeSpan Position(MediaTrack track, DateTimeOffset now)
     {
         Observe(track, now);
-        return Pending is { } request
-            ? TimeSpan.FromSeconds(Math.Clamp((request.Target - track.Start).TotalSeconds, 0, track.Duration.TotalSeconds))
-            : track.Position(now);
+        if (Pending is not { } request) return track.Position(now);
+        // NetEase full control reports a completed seek separately from the first advancing sample.
+        // The player can still be buffering at the target during both the request and its confirmation.
+        if (track is { Source: "网易云音乐", IsNeteaseLog: false } && track.SongId.StartsWith("netease:", StringComparison.Ordinal))
+            return request.Target - track.Start;
+        double rate = double.IsFinite(track.Rate) ? Math.Max(0, track.Rate) : 1;
+        double lead = track.State == MediaState.Playing ? Math.Max(0, (now - request.StartedAt).TotalSeconds) * rate : 0;
+        return TimeSpan.FromSeconds(Math.Clamp((request.Target - track.Start).TotalSeconds + lead, 0, track.Duration.TotalSeconds));
     }
 }

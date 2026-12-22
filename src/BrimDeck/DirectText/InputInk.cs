@@ -14,6 +14,8 @@ internal sealed class InputInk : Adorner
     private static readonly ConditionalWeakTable<Control, InputInk> Active = new();
     private readonly Control _box;
     private readonly AdornerLayer _layer;
+    private readonly TextPlacement _placement;
+    private PixelGrid _grid;
     private Brush _foreground;
     private bool _pending, _retried, _hasSelection;
     private bool _wrapsDirty = true;
@@ -70,6 +72,10 @@ internal sealed class InputInk : Adorner
         if (box.Foreground == null) return null;
         if (box.Template?.FindName("PART_ContentHost", box) is not ScrollViewer { Content: UIElement view }) return null;
         if (AdornerLayer.GetAdornerLayer(view) is not { } layer) return null;
+        // The ink keeps DirectWrite's unrounded advances; WPF places the caret and the selection by its own layout. In a window
+        // laid out for Display, each advance is rounded to a whole pixel, so the caret drifted right of the text, by about two
+        // spaces at the end of a long path. Ideal layout keeps them in step.
+        TextOptions.SetTextFormattingMode(box, TextFormattingMode.Ideal);
         var ink = new InputInk(box, view, layer);
         Active.Add(box, ink);
         layer.Add(ink);
@@ -80,6 +86,7 @@ internal sealed class InputInk : Adorner
     private InputInk(Control box, UIElement view, AdornerLayer layer) : base(view)
     {
         _box = box; _layer = layer; _foreground = box.Foreground;
+        _placement = new TextPlacement(this);
         IsHitTestVisible = false; Focusable = false;
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
         if (box is TextBox text)
@@ -134,6 +141,7 @@ internal sealed class InputInk : Adorner
         _shown?.Children.Clear();
         _shown = null;
         _multiline.Children.Clear();
+        _grid = default;
         _wrapsDirty = true;
     }
 
@@ -186,6 +194,11 @@ internal sealed class InputInk : Adorner
     {
         if (Wraps)
         {
+            if (!_wrapsDirty && _grid.X > 0 && AdornedElement.IsArrangeValid)
+            {
+                var now = _placement.At(VisualTreeHelper.GetDpi(this).PixelsPerDip);
+                if (now != _grid) _wrapsDirty = true;
+            }
             // Populate the retained drawing immediately when arrange has already settled
             // so visibility toggles and first frames never show a blank frame.
             if (_wrapsDirty)
@@ -233,7 +246,8 @@ internal sealed class InputInk : Adorner
         }
         _wrapsDirty = false;
         long started = MeasuredFrame == null ? 0 : System.Diagnostics.Stopwatch.GetTimestamp();
-        var grid = PixelGrid.Of(this, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var grid = _placement.At(VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        _grid = grid;
         var ground = box.SelectionLength == 0 ? TextSurface.Behind(AdornedElement) : null;
         // TextBox's line-index helpers estimate positions with the font's default line
         // height. The planner sets an explicit line height. WPF's retained line visuals
@@ -257,7 +271,8 @@ internal sealed class InputInk : Adorner
     private void Paint(DrawingContext dc)
     {
         if (!ReferenceEquals(_box.Foreground, Brushes.Transparent)) return;
-        var grid = PixelGrid.Of(this, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        var grid = _placement.At(VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        _grid = grid;
         if (_foreground is not SolidColorBrush brush || _box.FontStretch != FontStretches.Normal || _box is PasswordBox || _box is TextBox field && (field.FlowDirection == FlowDirection.RightToLeft ||
             field.Text.Length > 2048 || field.Text.Contains('\t') || field.Text.Any(c => c is >= '\u0590' and <= '\u08ff')))
         {
@@ -325,7 +340,7 @@ internal sealed class InputInk : Adorner
     private void PaintNativeRuns(DrawingContext dc, Visual visual, PixelGrid grid, Brush brush, Color? ground)
     {
         if (VisualTreeHelper.GetDrawing(visual) is { } drawing)
-            GlyphPaint.Copy(dc, drawing, grid, visual.TransformToAncestor(AdornedElement).Transform(new Point()), ground, true, brush);
+            GlyphPaint.Copy(dc, drawing, grid, PixelClip.ToAncestor(visual, AdornedElement).Transform(new Point()), ground, true, brush);
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)
             PaintNativeRuns(dc, (Visual)VisualTreeHelper.GetChild(visual, i), grid, brush, ground);
     }

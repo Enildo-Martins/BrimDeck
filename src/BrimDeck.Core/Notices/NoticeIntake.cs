@@ -23,6 +23,11 @@ public static class NoticeIntake
 
     private const string PipePrefix = "pipe:";
 
+    // The environment of a message from a distribution's agent: what runs there may say SSH or a container it reaches, never
+    // Windows, whose sessions it could then change (or close their asks).
+    public static string FromDistro(string? env, string distro)
+        => AgentEnvironments.Normalize(env, distro) == AgentEnvironments.Windows ? AgentEnvironments.Wsl : env!;
+
     // Whether a command-line notice naming a distribution came over the pipe rather than from that distribution's agent.
     public static bool ViaPipe(string instanceKey) => instanceKey.StartsWith(PipePrefix, StringComparison.Ordinal);
 
@@ -30,6 +35,7 @@ public static class NoticeIntake
     // the application only while the agent is the session's notification service.
     public static NoticeInput FromAgent(NoticeMessage message, string distro, bool agentIsServer, DateTimeOffset? now = null, TimeZoneInfo? zone = null)
     {
+        message.Env = FromDistro(message.Env, distro);
         if (message.Origin == "dbus")
         {
             string name = Name(message.AppName, Loc.T("Linux 应用", "Linux app"));
@@ -41,14 +47,78 @@ public static class NoticeIntake
         return Build(message, NoticeOrigin.Cli, NoticeKeys.Cli(distro, cliName), cliName, distro, CliInstance(distro, cliName, message), NoticeCapabilities.None, now, zone);
     }
 
+    // Why a message from a distribution's agent is refused, or null when it is taken: notices switched off, the distribution
+    // not switched on under notices, or a message that is not valid (NoticeProtocol.Validate). A coding agent's report of its
+    // session shows on the collapsed row whether or not notices are on, as one from the pipe does.
+    public static string? RefusalFromAgent(NoticeMessage message, bool noticesOn, bool distroOn)
+        => !noticesOn && message.Type != NoticeTypes.Agent ? "notices-off" : !distroOn ? "distro-off" : NoticeProtocol.Validate(message);
+
+    // Whether a refused message from a distribution's agent is answered: brim inside the distribution waits for the reply
+    // through the agent, and hears why at once (core-M2).
+    public static bool AnswersFromAgent(NoticeMessage message)
+        => message.Type is NoticeTypes.Notify or NoticeTypes.List or NoticeTypes.Remove or NoticeTypes.Agent && message.Origin == "cli" && message.EventId is not null;
+
+    // Stamps the link's distribution onto a forwarded coding-agent report and dispatches it through AgentReport:
+    // the Linux agent clears message.Distro so senders cannot spoof another distribution, and Windows restores
+    // the authoritative connection distro here before AgentCenter records the connection.
+    public static Task<NoticeMessage> DispatchAgentReport(NoticeMessage message, string distro, bool admitted, Func<NoticeMessage, Task<NoticeMessage>>? report)
+    {
+        if (report is null) return Task.FromResult(NoticeProtocol.Reply(NoticeResults.Rejected, "unknown-type", message.EventId));
+        if (!admitted) return Task.FromResult(NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", message.EventId));
+        message.Distro = distro;
+        message.Env = FromDistro(message.Env, distro);
+        return report(message);
+    }
+
+    // Bridge-layer validation for every frame read from a distribution's agent: drops invalid frames and
+    // immediately builds a rejection reply for any CLI sender waiting on a reply (including agent reports).
+    public static bool ValidateFromAgent(NoticeMessage message, out NoticeMessage? refusal)
+    {
+        if (NoticeProtocol.Validate(message) is not { } problem) { refusal = null; return true; }
+        refusal = AnswersFromAgent(message) ? NoticeProtocol.Reply(NoticeResults.Rejected, problem, message.EventId) : null;
+        return false;
+    }
+
+    // Reads framed messages from a WSL agent stream at the bridge boundary: validates every frame first,
+    // answers invalid CLI frames (including malformed agent messages with bad-agent) immediately instead of
+    // timing out, handles status frames, enforces the per-link intake gate, and forwards valid frames.
+    public static Task ReadAgentFramesAsync(
+        Stream stream,
+        IntakeGate intake,
+        Action<NoticeMessage> send,
+        Action<NoticeMessage> onStatus,
+        Action<NoticeMessage> onReceived,
+        Action<Exception> log,
+        Func<long>? clock = null)
+        => NoticeFrames.ReadEachAsync(stream, message =>
+        {
+            if (!ValidateFromAgent(message, out var validationRefusal))
+            {
+                if (validationRefusal is not null) send(validationRefusal);
+                return;
+            }
+            if (message.Type == NoticeTypes.Status)
+            {
+                onStatus(message);
+                return;
+            }
+            if (!AdmitFromAgent(intake, message, (clock ?? (() => Environment.TickCount64))(), out var refusal))
+            {
+                if (refusal is not null) send(refusal);
+                return;
+            }
+            onReceived(message);
+        }, log);
+
     // The WSL link's own count of notices, on the bridge's reading thread before anything reaches the UI thread, as the pipe
     // counts its messages (W5): a program in the distribution calling Notify in a loop must not fill the UI thread's queue.
     // Whether the message goes on; refusal is the reply for a brim-notify waiting through the agent, null when nobody waits.
-    // Only what a sender asks counts (a notice, a list, a removal): status reports and closes are few and bounded by the agent.
+    // Only what a sender asks counts (a notice, a list, a removal, a coding agent's report): status reports and closes are few
+    // and bounded by the agent.
     public static bool AdmitFromAgent(IntakeGate gate, NoticeMessage message, long nowMilliseconds, out NoticeMessage? refusal)
     {
         refusal = null;
-        if (message.Type is not (NoticeTypes.Notify or NoticeTypes.List or NoticeTypes.Remove) || gate.Admit(nowMilliseconds)) return true;
+        if (message.Type is not (NoticeTypes.Notify or NoticeTypes.List or NoticeTypes.Remove or NoticeTypes.Agent) || gate.Admit(nowMilliseconds)) return true;
         if (message.Origin == "cli" && message.EventId is { } id) refusal = NoticeProtocol.Reply(NoticeResults.Rejected, "rate-limited", id);
         return false;
     }
@@ -83,8 +153,26 @@ public static class NoticeIntake
         // Questions can only be answered while their sender waits.
         Questions = Waits(message) && origin == NoticeOrigin.Cli ? Questions(message) : [],
         Code = message.Code is { Length: > 0 } code ? NoticeText.Clean(code).Trim() : "",
-        Timeout = message.TimeoutMs is { } limit ? TimeSpan.FromMilliseconds(Math.Clamp(limit, NoticeProtocol.MinTimeoutMs, NoticeProtocol.MaxTimeoutMs)) : null
+        Timeout = message.TimeoutMs is { } limit ? TimeSpan.FromMilliseconds(Math.Clamp(limit, NoticeProtocol.MinTimeoutMs, NoticeProtocol.MaxTimeoutMs)) : null,
+        AgentSessionKey = ResolveAgentSessionKey(message, distro)
     };
+
+    private static string? ResolveAgentSessionKey(NoticeMessage message, string? distro)
+    {
+        string? replace = Blank(message.ReplaceId);
+        var parsed = AgentKeys.Ask(replace) ?? AgentKeys.Done(replace) ?? AgentKeys.Started(replace);
+        if (parsed is null) return null;
+        string harness = Blank(message.AppId) ?? parsed.Value.Harness;
+        string session = Blank(message.Session) ?? parsed.Value.Session;
+        // A notice that names a distribution is that distribution's, whatever environment it says (FromDistro).
+        string env = AgentEnvironments.Normalize(string.IsNullOrWhiteSpace(distro) ? message.Env : FromDistro(message.Env, distro), distro);
+        string ns = env == AgentEnvironments.Wsl
+            ? (distro ?? "").Trim()
+            : env is AgentEnvironments.Ssh or AgentEnvironments.Container
+                ? (message.RemoteHost ?? distro ?? "").Trim()
+                : "";
+        return AgentIdentity.FormatKey(harness, env, ns, session);
+    }
 
     // Whether the sender waits for how its notice ends. Only a plain notice can be waited for: a timer, a stopwatch, an event
     // or a stop are answered at once.

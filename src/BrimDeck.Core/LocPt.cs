@@ -14,6 +14,9 @@ internal static partial class LocPt
     // Texts added in this fork.
     private static readonly Dictionary<string, string> Added = new(StringComparer.Ordinal)
     {
+        ["Open the panel for requests"] = "Abrir a ilha nos pedidos",
+        ["The panel opens by itself for an approval or a question that can be answered on it, and closes once it is answered."]
+            = "A ilha se abre sozinha quando o agente pede uma permissão ou faz uma pergunta que dá para responder nela, e se fecha depois da resposta.",
         ["Set each app's volume separately"] = "Ajustar o volume de cada app separadamente", ["Shortcuts"] = "Atalhos", ["Per app"] = "Por app",
         ["Move to the start"] = "Mover para o início", ["Move to the end"] = "Mover para o fim", ["System sounds"] = "Sons do sistema",
         ["No app has sound open"] = "Nenhum app está com som aberto", ["Add apps"] = "Adicionar apps", ["Search apps"] = "Pesquisar apps",

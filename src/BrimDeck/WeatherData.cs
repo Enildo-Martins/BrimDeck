@@ -36,7 +36,7 @@ internal static class WeatherData
     private static string _autoKey = "";
     private static int _started;
     // 进程内只做一次：清理过期缓存条目、恢复当日请求计数。
-    private static void Start()
+    internal static void Start()
     {
         if(Interlocked.Exchange(ref _started,1)==1)return;
         WeatherFiles.Ensure(WeatherFiles.Snapshots);
@@ -98,11 +98,20 @@ internal static class WeatherData
 
     internal static string ActiveCityKey(DeckSettings settings)
     {
+        Start();
         var city = settings.WeatherCities.ElementAtOrDefault(settings.WeatherSelected);
         if (city is not null) return CacheKey(city, settings.Weather.SourceFor(city));
         if (!settings.Weather.UseLocation) return "";
         string suffix = "|" + settings.Weather.SourceFor(null);
         return _autoKey.EndsWith(suffix, StringComparison.Ordinal) ? _autoKey : "";
+    }
+
+    internal static bool TryReadActiveSnapshot(DeckSettings settings, out WeatherSnapshot snapshot)
+    {
+        string key = ActiveCityKey(settings);
+        if (key.Length > 0 && TryReadSnapshot(key, out snapshot)) return true;
+        snapshot = null!;
+        return false;
     }
 
     internal static void PrewarmSnapshotAsync(string key)

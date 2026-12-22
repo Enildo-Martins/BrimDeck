@@ -142,7 +142,7 @@ public static class NoticeClock
         if (local.Date == today) return clock;
         if (local.Date == today.AddDays(1)) return Loc.T("明天 ", "tomorrow ") + clock;
         if (local.Date == today.AddDays(-1)) return Loc.T("昨天 ", "yesterday ") + clock;
-        return local.ToString("MM-dd ", CultureInfo.InvariantCulture) + clock;
+        return local.ToString(Loc.MonthDay + " ", CultureInfo.InvariantCulture) + clock;
     }
 
     // The name a time-kind notice without its own title gets.

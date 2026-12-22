@@ -41,7 +41,7 @@ internal static class QuotaNotices
     {
         if (at is not { } time) return "";
         var local = time.ToLocalTime();
-        string when = local.Date == DateTime.Today ? local.ToString("HH:mm", Loc.Culture) : local.ToString("MM-dd HH:mm", Loc.Culture);
+        string when = local.Date == DateTime.Today ? local.ToString("HH:mm", Loc.Culture) : local.ToString(Loc.MonthDay + " HH:mm", Loc.Culture);
         return Loc.T(when + " 重置", "resets " + when);
     }
 

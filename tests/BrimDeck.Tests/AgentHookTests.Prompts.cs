@@ -168,6 +168,87 @@ internal static partial class AgentHookTests
                 first.SequenceEqual([use]) && second.SequenceEqual(["{\"type\":\"x\"}", stop]) && rangeOk
                 && tail.Read().Count == 0 && tail.Position == 6 && new TranscriptTail(missing, 0).Read().Count == 0 && AgentTranscripts.Length(missing) == -1);
 
+            // Codex: the last turn's reviewer, read from the end past long lines and across blocks; an approval of an
+            // automatically reviewed turn is left to Codex at once.
+            static string Turn(string reviewer) => """{"timestamp":"t","type":"turn_context","payload":{"approval_policy":"on-request","approvals_reviewer":"R","sandbox_policy":{"type":"workspace-write"}}}""".Replace("R", reviewer);
+            string rollout = Path.Combine(folder, "rollout.jsonl"), quoted = """{"type":"response_item","payload":{"output":"\"type\":\"turn_context\" \"approvals_reviewer\":\"user\""}}""";
+            string longLine = """{"type":"response_item","payload":{"output":"X"}}""".Replace("X", new string('x', 3 << 20));
+            File.WriteAllText(rollout, Turn("user") + "\n" + longLine + "\n" + Turn("auto_review") + "\n" + longLine + "\n" + quoted + "\n" + longLine + "\n");
+            string? auto = CodexTranscripts.Reviewer(rollout);
+            string codexAsk = "{\"hook_event_name\":\"PermissionRequest\",\"session_id\":\"t\",\"permission_mode\":\"default\",\"transcript_path\":" + JsonSerializer.Serialize(rollout)
+                + ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"git push\"}}";
+            var reviewed = AgentHook.Plan(AgentHookFormats.Codex, "codex", "Codex", Input(codexAsk), true);
+            File.AppendAllText(rollout, Turn("user") + "\n" + "{\"type\":\"event_msg\"}\n");
+            string? user = CodexTranscripts.Reviewer(rollout);
+            var asked = AgentHook.Plan(AgentHookFormats.Codex, "codex", "Codex", Input(codexAsk), true);
+            File.WriteAllText(rollout, Turn("guardian_subagent") + "\n" + longLine);
+            check("Codex transcript: reads the last turn's approvals reviewer, and leaves automatically reviewed approvals to Codex",
+                auto == "auto_review" && reviewed is { Ask: null, Report: null, Notice: null } && user == "user" && asked.Ask is { Wait: true, Holds: true }
+                && CodexTranscripts.AutoReviewed(rollout) && CodexTranscripts.Reviewer(missing) is null && CodexTranscripts.Reviewer(null) is null
+                && AgentHook.Plan(AgentHookFormats.Claude, "claude", "Claude Code", Input(codexAsk), true).Ask is { Wait: true });
+
+            // The Qoder IDE: a subagent's calls and approvals are its parent's while the parent's Agent call has no result; a
+            // session's own transcript, or a parent whose call ended, leaves the event to its own session.
+            string qoder = Path.Combine(folder, "qoder"); Directory.CreateDirectory(qoder);
+            string parentFile = Path.Combine(qoder, "p1.jsonl"), childFile = Path.Combine(qoder, "c1.jsonl"), otherFile = Path.Combine(qoder, "o1.jsonl");
+            const string meta = """{"type":"session_meta","sessionId":"p1","data":{}}""";
+            const string agentCall = """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_a","name":"Agent","input":{"description":"Write","prompt":"echo ok"}}]}}""";
+            const string agentDone = """{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"call_a","content":"done"}]}}""";
+            File.WriteAllText(otherFile, """{"type":"progress","data":{"hookEvent":"SessionStart"}}""" + "\n" + use + "\n");
+            File.WriteAllText(parentFile, meta + "\n" + agentCall + "\n" + """{"type":"progress","data":{"hookEvent":"SubagentStart"}}""" + "\n");
+            File.WriteAllText(childFile, """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_b","name":"Bash","input":{"command":"echo ok"}}]}}""" + "\n");
+            File.SetLastWriteTimeUtc(otherFile, DateTime.UtcNow.AddMinutes(-1));
+            string QoderEvent(string evt, string sid, string file) => "{\"hook_event_name\":\"" + evt + "\",\"session_id\":\"" + sid + "\",\"cwd\":\"d:\\\\x\\\\app\",\"transcript_path\":"
+                + JsonSerializer.Serialize(file) + ",\"tool_name\":\"Bash\",\"tool_input\":{\"command\":\"echo ok\"},\"tool_use_id\":\"call_b\",\"extra\":{\"user\":{}}}";
+            AgentHookPlan Qoder(string evt, string sid, string file, string id = "qoder-cn") => AgentHook.Plan(AgentHookFormats.Claude, id, "Qoder CN", Input(QoderEvent(evt, sid, file)), true);
+            var childPost = Qoder("PostToolUse", "c1", childFile);
+            var childAsk = Qoder("PermissionRequest", "c1", childFile);
+            var childEnd = Qoder("SessionEnd", "c1", childFile);
+            var parentPost = Qoder("PostToolUse", "p1", parentFile);
+            var appPost = AgentHook.Plan(AgentHookFormats.Claude, "qoder-cn", "Qoder CN", Input(QoderEvent("PostToolUse", "c1", childFile).Replace(",\"extra\":{\"user\":{}}", "")), true);
+            var found = QoderTranscripts.Parent(childFile);
+            File.AppendAllText(parentFile, agentDone + "\n");
+            var afterDone = Qoder("PostToolUse", "c1", childFile);
+            check("Qoder IDE transcript: a subagent's calls and approvals are told as the parent's while its Agent call is open, nothing else, and only in the IDE",
+                found is { Session: "p1" } && childPost.Report is { Session: "p1", State: "working" } && childAsk.Report?.Session == "p1" && childAsk.Ask is not null
+                && childEnd is { Report: null, Notice: null } && parentPost.Report?.Session == "p1" && appPost.Report?.Session == "c1"
+                && afterDone.Report?.Session == "c1" && QoderTranscripts.Parent(parentFile) is null && QoderTranscripts.Parent(otherFile) is null
+                && QoderTranscripts.Parent(missing) is null && QoderTranscripts.Parent(null) is null);
+
+            // A parent that wrote more than a block after its Agent call (here 2 MB of progress records), behind more subagent
+            // transcripts written since than sessions are looked at, is still found; once the call has its result it is not.
+            string busy = Path.Combine(folder, "qoder-busy"); Directory.CreateDirectory(busy);
+            string bigParent = Path.Combine(busy, "p2.jsonl");
+            var filler = new System.Text.StringBuilder();
+            string progress = "{\"type\":\"progress\",\"data\":{\"hookEvent\":\"PostToolUse\",\"note\":\"" + new string('x', 1000) + "\"}}";
+            while (filler.Length < 2 << 20) filler.Append(progress).Append('\n');
+            File.WriteAllText(bigParent, meta + "\n" + agentCall + "\n" + filler);
+            File.SetLastWriteTimeUtc(bigParent, DateTime.UtcNow.AddMinutes(-5));
+            string bigChild = "";
+            for (int i = 0; i < 12; i++)
+            {
+                bigChild = Path.Combine(busy, "c" + i + ".jsonl");
+                File.WriteAllText(bigChild, """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_b","name":"Bash","input":{}}]}}""" + "\n");
+            }
+            var farFound = QoderTranscripts.Parent(bigChild);
+            File.AppendAllText(bigParent, agentDone + "\n");
+            check("Qoder IDE transcript: the parent is found far behind its Agent call and behind many subagents, and not once the call ended",
+                farFound is { Session: "p2" } && QoderTranscripts.Parent(bigChild) is null);
+
+            // A later Agent call that ended does not hide an earlier one of the same turn still at work; a call of a turn the next
+            // prompt followed (stopped before its result) is no longer at work.
+            string overlap = Path.Combine(folder, "qoder-overlap"); Directory.CreateDirectory(overlap);
+            string twoCalls = Path.Combine(overlap, "p3.jsonl"), oneChild = Path.Combine(overlap, "c3.jsonl");
+            string callB = agentCall.Replace("call_a", "call_b2"), doneB = agentDone.Replace("call_a", "call_b2");
+            const string prompt = """{"type":"user","message":{"role":"user","content":"next"}}""";
+            File.WriteAllText(twoCalls, meta + "\n" + agentCall + "\n" + callB + "\n" + doneB + "\n");
+            File.SetLastWriteTimeUtc(twoCalls, DateTime.UtcNow.AddMinutes(-2));
+            File.WriteAllText(oneChild, """{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"call_x","name":"Bash","input":{}}]}}""" + "\n");
+            var overlapFound = QoderTranscripts.Parent(oneChild);
+            File.AppendAllText(twoCalls, prompt + "\n");
+            check("Qoder IDE transcript: an earlier Agent call still at work is found past a later one that ended, and not once a new prompt began",
+                overlapFound is { Session: "p3" } && QoderTranscripts.Parent(oneChild) is null);
+
             (int Code, List<NoticeMessage> Sent, string Printed) Wait(string added)
             {
                 string transcript = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".jsonl");

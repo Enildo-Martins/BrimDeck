@@ -18,8 +18,9 @@ internal interface IDeviceSource : IDisposable
     void Stop();
     // Read again now (the page opened), as far as the source's own interval allows.
     void Refresh();
-    // Read every device at once, whatever the intervals: the computer woke, or the user came back after a while.
-    void ReadNow();
+    // Read every device at once, whatever the intervals: the computer woke (woke), or the user came back after a while. The user
+    // coming back reads a keyboard or mouse only if it is the one used (DeviceUse); the computer waking reads every device.
+    void ReadNow(bool woke);
     // Whether it has listed what is connected since it started (an empty list then means none).
     bool Listed { get; }
 }
@@ -33,6 +34,8 @@ internal sealed class DeviceBatteries : IDisposable
     private readonly List<IDeviceSource> _sources = [];
     private readonly DispatcherTimer _linger;
     private readonly AppleBatteries _apple;
+    private readonly BudsAdvertBatteries _buds;
+    private readonly BudsLinkBatteries _link;
     private readonly EncoDeckBatteries _encoDeck;
     private DeviceDemand _demand = DeviceDemand.None, _running = DeviceDemand.None;
     private bool _disposed;
@@ -47,6 +50,8 @@ internal sealed class DeviceBatteries : IDisposable
         _linger.Tick += (_, _) => { _linger.Stop(); Run(_demand); };
         _apple = new AppleBatteries(dispatcher, Report);
         _roster.Told = _apple.Kinds;
+        _buds = new BudsAdvertBatteries(dispatcher, Report);
+        _link = new BudsLinkBatteries(dispatcher, Report);
         _encoDeck = new EncoDeckBatteries(dispatcher, Report);
         // Phone Link first: it is the primary reading for a phone, and the Bluetooth source stands in only without it.
         _sources.Add(new PhoneLinkBatteries(dispatcher, Report));
@@ -54,17 +59,20 @@ internal sealed class DeviceBatteries : IDisposable
         _sources.Add(new HidBatteries(dispatcher, Report));
         _sources.Add(new GamingBatteries(dispatcher, Report));
         _sources.Add(_apple);
+        _sources.Add(_buds);
+        _sources.Add(_link);
         _sources.Add(_encoDeck);
     }
 
-    // A source's whole list, on the UI thread. The AirPods scan follows what is connected (AppleBatteries.Consider), on every
+    // A source's whole list, on the UI thread. The AirPods scan follows what is connected (AppleBatteries.Consider), and so does
+    // the scan of the other makers' earbuds (BudsAdvertBatteries.Consider) and their control channels (BudsLinkBatteries.Consider), on every
     // Bluetooth list whether or not the merged one changed: AirPods that disconnect leave it unchanged while the Apple source
     // still holds their entry. A device that connects is also when EncoDeck is looked for (EncoDeckBatteries.Consider).
     private void Report(DeviceSource source, IReadOnlyList<DeviceBattery> devices)
     {
         if (_disposed || _running == DeviceDemand.None) return;
         bool changed = _roster.Set(source, devices);
-        if (source == DeviceSource.Bluetooth) { _apple.Consider(_roster.Of(DeviceSource.Bluetooth)); _encoDeck.Consider(_roster.Of(DeviceSource.Bluetooth)); }
+        if (source == DeviceSource.Bluetooth) { _apple.Consider(_roster.Of(DeviceSource.Bluetooth)); _buds.Consider(_roster.Of(DeviceSource.Bluetooth)); _link.Consider(_roster.Of(DeviceSource.Bluetooth)); _encoDeck.Consider(_roster.Of(DeviceSource.Bluetooth)); }
         if (changed) { Show(); Changed?.Invoke(); }
     }
 
@@ -114,7 +122,7 @@ internal sealed class DeviceBatteries : IDisposable
         if (_running != DeviceDemand.Watch || Environment.TickCount64 - _readNowAt < (long)Again.TotalMilliseconds) return;
         _readNowAt = Environment.TickCount64;
         if (input) DeviceReadStore.Book.Again(_readNowAt, woke: false);
-        foreach (var source in _sources) source.ReadNow();
+        foreach (var source in _sources) source.ReadNow(woke: !input);
     }
 
     private void Idle()
@@ -122,7 +130,8 @@ internal sealed class DeviceBatteries : IDisposable
         var info = new LASTINPUTINFO { cbSize = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
         if (!GetLastInputInfo(ref info)) return;
         uint idle = unchecked((uint)Environment.TickCount - info.dwTime);
-        if (idle >= Away.TotalMilliseconds) { _away = true; DevicePolling.Away = true; return; }
+        // A game controller in play counts as the user being there (DeviceUse heard it): Windows does not count it as input.
+        if (idle >= Away.TotalMilliseconds && !DeviceUse.PadUsedWithin((long)Away.TotalMilliseconds)) { _away = true; DevicePolling.Away = true; return; }
         if (_away) { _away = false; DevicePolling.Away = false; ReadNow(input: true); }
     }
 
@@ -147,7 +156,7 @@ internal sealed class DeviceBatteries : IDisposable
         var was = _running;
         _running = demand;
         _away = false; DevicePolling.Away = false;
-        if (demand == DeviceDemand.Watch) _idle.Start(); else _idle.Stop();
+        if (demand == DeviceDemand.Watch) { _idle.Start(); DeviceUse.Start(); } else { _idle.Stop(); DeviceUse.Stop(); }
         if (demand == DeviceDemand.None)
         {
             foreach (var source in _sources) source.Stop();
@@ -186,7 +195,7 @@ internal sealed class DeviceBatteries : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true; _linger.Stop(); _settle?.Stop(); _idle.Stop();
+        _disposed = true; _linger.Stop(); _settle?.Stop(); _idle.Stop(); DeviceUse.Stop();
         SystemEvents.PowerModeChanged -= PowerModeChanged;
         foreach (var source in _sources) { try { source.Dispose(); } catch { } }
     }
@@ -198,7 +207,9 @@ internal sealed class DeviceBatteries : IDisposable
 // levels, read from its cache without reaching the device (BlueGauge). Listen: the PlayStation controllers, which send their
 // state all the time and are only listened to. Gatt: a Bluetooth LE level whose device sends no notices (the Battery Service
 // specification asks not to poll it often). Slow: the receivers whose answer takes seconds (Corsair's, read on a thread of their
-// own). Local: a file on this computer (Phone Link's card). The receivers that send their battery unasked have no interval:
+// own). Link: the earbuds' own control channel (BudsLinkBatteries), opened only now and then: it is the channel their phone
+// app uses, which many earbuds give one program at a time, and a Windows tool (BatteryHub) that read it more often had reports
+// of video pausing. Local: a file on this computer (Phone Link's card). The receivers that send their battery unasked have no interval:
 // they are listened to all the time (PushEvents).
 //
 // THE RULE FOR EVERY READ THAT REACHES A DEVICE ON A TIMER: its interval is a DeviceAsk, and it is timed only through the
@@ -206,13 +217,20 @@ internal sealed class DeviceBatteries : IDisposable
 // from its receiver as use and never reach its own sleep (a LEOBOG Hi98C did). A plain TimeSpan here is for what reaches no
 // device. A brand added to the brand readers (BrandFamilies, Dongles) is asked in HidBatteries' pass and keeps the rule with
 // nothing more; a new source (IDeviceSource) has to be entered in DevicePollingTests, which checks it.
+//
+// EACH DEVICE IS TOLD APART FROM THE OTHERS: due on its timer, a mouse, keyboard, game controller or headset is asked only if it
+// has itself been used since it was last asked (DeviceUse.Due): moved, typed on, played, or sounding. Typing on one keyboard keeps
+// the computer from counting as away, and would otherwise keep an unused wireless mouse from its sleep (#470: a DELUX M800 Pro
+// lost 10 % an hour, 2 % with its reading off). A read made at once (a device that came, the computer woken) still reads it, and
+// tells DeviceUse so (DeviceUse.Asked).
 internal static class DevicePolling
 {
     public static readonly DeviceAsk Ask = new(TimeSpan.FromSeconds(15)), Logitech = new(TimeSpan.FromSeconds(30)),
-        Gatt = new(TimeSpan.FromSeconds(60)), Slow = new(TimeSpan.FromSeconds(60));
+        Gatt = new(TimeSpan.FromSeconds(60)), Slow = new(TimeSpan.FromSeconds(60)), Link = new(TimeSpan.FromMinutes(5));
     public static readonly TimeSpan Cached = TimeSpan.FromSeconds(5), Listen = TimeSpan.FromSeconds(5), Local = TimeSpan.FromSeconds(15);
 
-    // Set while no keyboard or mouse input has come for DeviceBatteries.Away (20 seconds). What reaches no device goes on
+    // Set while no keyboard or mouse input has come, and no game controller has been played, for DeviceBatteries.Away (20
+    // seconds). What reaches no device goes on
     // meanwhile (Windows' cached Bluetooth levels, the PlayStation controllers listened to, the receivers that push their
     // battery), and so do the reads made at once (a device plugged in or linked again, the computer woken). Input again reads
     // every device at once (DeviceBatteries.ReadNow).

@@ -10,7 +10,7 @@ internal static class SurfaceGlassChecks
     {
         var resources = new ResourceDictionary();
         var look = new PanelLook(resources);
-        var settings = new DeckSettings { PanelTheme = PanelThemes.Dark, SurfaceTransparency = 40 };
+        var settings = new DeckSettings { PanelTheme = PanelThemes.Dark, ExpandedSurfaceTransparency = 40, CompactSurfaceTransparency = 80 };
         look.Use(settings);
         byte popup = look.ColorOf("popup").A, tooltip = look.ColorOf("tooltip").A;
         Color Published(string key) => ((SolidColorBrush)resources[key]).Color;
@@ -18,11 +18,13 @@ internal static class SurfaceGlassChecks
             && Published("PanelToolTip").A == (byte)Math.Round(tooltip * (1 - 40 / 100d))
             && Published("PanelPopup").R == look.ColorOf("popup").R && Published("PanelPopup").B == look.ColorOf("popup").B
             && look.Glass("popup") == Hex(Published("PanelPopup"));
-        settings.SurfaceTransparency = 70; look.Use(settings);
+        settings.ExpandedSurfaceTransparency = 70; look.Use(settings);
         bool at70 = Published("PanelPopup").A == (byte)Math.Round(popup * (1 - 70 / 100d));
-        settings.SurfaceTransparency = 0; look.Use(settings);
-        check("surface glass: popup/tooltip brushes and Glass follow transparency changes and return to opaque at 0%",
-            at40 && at70 && Published("PanelPopup").A == popup && Published("PanelToolTip").A == tooltip && look.Glass("popup") == look.Hex("popup"));
+        settings.ExpandedSurfaceTransparency = 100; look.Use(settings);
+        bool capped = Published("PanelPopup").A == (byte)Math.Round(popup * (1 - DeckSettings.MaxGlassTransparency / 100d));
+        settings.ExpandedSurfaceTransparency = 0; settings.CompactSurfaceTransparency = 0; look.Use(settings);
+        check("surface glass: popup/tooltip brushes and Glass follow the expanded transparency, stop at the glass limit and return to opaque at 0%",
+            at40 && at70 && capped && Published("PanelPopup").A == popup && Published("PanelToolTip").A == tooltip && look.Glass("popup") == look.Hex("popup"));
 
         static string Signature(string json)
         {
@@ -35,6 +37,9 @@ internal static class SurfaceGlassChecks
         [
             Start.Replace("\"underline\"", "\"lift\""),
             Start.Replace("0.2", "0.25"),
+            Start.Replace("\"pace\"", "\"press\": \"sink\", \"pace\""),
+            Start.Replace("\"pace\"", "\"pressStrength\": 0.3, \"pace\""),
+            Start.Replace("\"pace\"", "\"focus\": \"ring\", \"pace\""),
             Start.Replace("\"pace\": 1", "\"pace\": 1.4"),
             Start.Replace("\"accent\"", "\"#336699\""),
             Start.Replace("\"rim\"", "\"#996633\"")

@@ -19,7 +19,7 @@ namespace BrimDeck;
 //
 // It shows what the source gave and leaves out what it did not, without empty places. It fetches the chosen place while it shows,
 // every 15 minutes; WeatherLive keeps the collapsed part and the alerts up to date while it does not. Colors are the theme's keys.
-internal sealed partial class WeatherView : Grid
+internal sealed partial class WeatherView : ClipGrid
 {
     // The left column, its gap to the line included, and the right column's gap after the line.
     // The left column 272 wide: its content 258 and 14 to the line; 14 from the line to the right column.
@@ -46,9 +46,12 @@ internal sealed partial class WeatherView : Grid
     private int? _warning;
     private double _width, _height, _panelWidth, _panelHeight;
     private string _drawnKey = "";
+    // The switch updates this part of the page in place, independently of the weather and layout.
+    private WeatherPane _selectedPane;
 
     private CancellationTokenSource? _token;
     private int _generation;
+    private int _showVersion;
     private readonly DispatcherTimer _timer = new() { Interval = AutoInterval };
     private readonly DispatcherTimer _minute = new() { Interval = TimeSpan.FromMinutes(1) };
     private DateTimeOffset _due;
@@ -70,32 +73,63 @@ internal sealed partial class WeatherView : Grid
         _timer.Tick += async (_, _) => { _timer.Stop(); if (IsVisible && !_fetching) await Refresh(); };
         // The time moves the "now" of the hours and the summary's minutes; the page is drawn again only when what it shows changed.
         _minute.Tick += (_, _) => { if (!IsVisible) return; Show(); MoveNow?.Invoke(); };
-        IsVisibleChanged += async (_, _) =>
+        IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible) { Pause(); return; }
             // Opened again: the hours start where they do by default.
             _hourShift = HourDefault; DropMove();
             if (!IsLoaded) return;
             state = WeatherData.Load(() => _app.Settings);
-            await ResumeAsync();
+            if (Frozen) { Show(force: true); return; }
+            int gen = _generation;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
+            {
+                if (IsVisible && IsLoaded && gen == _generation) await ResumeAsync();
+            });
         };
-        Loaded += async (_, _) =>
+        Loaded += (_, _) =>
         {
-            NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
-            if (IsVisible) await ResumeAsync();
+            WatchNetwork(true);
+            if (!IsVisible) return;
+            if (Frozen) { _ = ResumeAsync(); return; }
+            int gen = _generation;
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, async () =>
+            {
+                if (IsVisible && IsLoaded && gen == _generation) await ResumeAsync();
+            });
         };
         Unloaded += (_, _) =>
         {
-            NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
+            WatchNetwork(false);
             Pause();
         };
+    }
+
+    // The first NetworkAvailabilityChanged subscription enumerates the adapters.
+    // Serialize registration and removal off the dispatcher so an unload that races
+    // registration cannot leave a released view attached to the static event.
+    private Task _networkWork = Task.CompletedTask;
+    private bool _networkWanted;
+    private void WatchNetwork(bool watch)
+    {
+        if (_networkWanted == watch) return;
+        _networkWanted = watch;
+        _networkWork = _networkWork.ContinueWith(_ =>
+        {
+            try
+            {
+                if (watch) NetworkChange.NetworkAvailabilityChanged += NetworkChanged;
+                else NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
+            }
+            catch (Exception ex) { System.Diagnostics.Debug.WriteLine(ex); }
+        }, TaskScheduler.Default);
     }
 
     // "连接恢复后会自动重试": a failed page fetches again once a network is back.
     private void NetworkChanged(object? sender, NetworkAvailabilityEventArgs e)
     {
         if (!e.IsAvailable) return;
-        Dispatcher.BeginInvoke(async () => { if (IsVisible && _failed && !_fetching) await Refresh(); });
+        Dispatcher.BeginInvoke(async () => { if (_networkWanted && IsVisible && _failed && !_fetching) await Refresh(); });
     }
 
     private async Task ResumeAsync()
@@ -135,13 +169,14 @@ internal sealed partial class WeatherView : Grid
 
     internal void Release()
     {
-        NetworkChange.NetworkAvailabilityChanged -= NetworkChanged;
+        _showVersion++;
+        WatchNetwork(false);
         Pause();
         ReleaseDotMatrix();
         _summaryCache = default;
         _snapshot = null;
-        _hover = null; MoveNow = null; _hoursHead = null; _hoursStep = null; _moveHours = null;
-        _hoursTools = null; _place = null; _note = null; _refreshButton = null;
+        ClearPaneActions();
+        _place = null; _refreshButton = null;
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
     }
 
@@ -162,6 +197,36 @@ internal sealed partial class WeatherView : Grid
     private City? ChosenCity => AutoSelected ? null : state.Cities[state.Selected];
     private string CurrentKey() => ChosenCity is { } city ? state.KeyFor(city) : state.AutoKey;
 
+    internal WeatherSnapshot? CurrentSnapshot => _snapshot;
+
+    internal static int FindActiveWarningIndex(WeatherSnapshot? snapshot, string? title, DateTimeOffset? nowOverride = null)
+    {
+        if (snapshot is null) return -1;
+        var active = WeatherText.Active(snapshot.Warnings, nowOverride ?? WeatherClock.Now(snapshot), snapshot.FetchedAt);
+        if (active.Length == 0) return -1;
+        if (string.IsNullOrWhiteSpace(title)) return 0;
+        return Array.FindIndex(active, w =>
+            string.Equals(WeatherText.WarningName(w), title, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(w.Title, title, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Opens the warning reader on the warning matching `title` (or the highest-severity active warning).
+    // Returns false when no active warnings exist.
+    internal bool OpenWarningFor(string? title = null)
+    {
+        if (_snapshot is null)
+        {
+            var key = CurrentKey();
+            if (key.Length > 0 && _shownKey != key) ShowKey(key);
+        }
+        int idx = FindActiveWarningIndex(_snapshot, title, Clock?.Invoke());
+        if (idx < 0) return false;
+        _warning = idx;
+        _dotMode = DotRightMode.Warning;
+        Show(force: true);
+        return true;
+    }
+
     // The settings changed (a city added or removed, the source): fetch again for what they say now.
     internal void ReloadSettings()
     {
@@ -175,7 +240,7 @@ internal sealed partial class WeatherView : Grid
         CloseMenu();
         if (state.Selected == index) return;
         state.Selected = index; _app.QueueSave();
-        _warning = null; _hourShift = HourDefault; DropMove();
+        _warning = null; _dotMode = DotRightMode.Forecast; _hourShift = HourDefault; DropMove();
         foreach (var deck in _app.Decks) deck.WeatherSelectionChanged(this);
         await Refresh();
     }
@@ -185,7 +250,7 @@ internal sealed partial class WeatherView : Grid
     {
         if (key.Length > 0 && state.TrySnapshot(key, out var cached)) { _snapshot = cached; _shownKey = key; }
         else { _snapshot = null; _shownKey = key; }
-        _warning = null; _hourShift = HourDefault; DropMove();
+        _warning = null; _dotMode = DotRightMode.Forecast; _hourShift = HourDefault; DropMove();
     }
 
     // ---- Fetching ----
@@ -243,14 +308,14 @@ internal sealed partial class WeatherView : Grid
                 if (isFresh) WeatherData.SaveSnapshot(key, snapshot, AutoSelected ? key : null);
             }
             ok = isFresh;
-            if (!ok) _reason = Offline() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
+            if (!ok) _reason = await OfflineAsync() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
                 : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck will try again shortly.");
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine("[WeatherView] " + ex);
-            _reason = Offline() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
+            _reason = await OfflineAsync() ? Loc.T("没有网络连接。连接恢复后会自动重试。", "No network connection. BrimDeck tries again once it is back.")
                 : Loc.T("天气服务没有响应。稍后会自动重试。", "The weather service did not respond. BrimDeck will try again shortly.");
         }
         finally
@@ -274,6 +339,7 @@ internal sealed partial class WeatherView : Grid
         }
     }
 
+    private static Task<bool> OfflineAsync() => Task.Run(Offline);
     private static bool Offline()
     {
         try { return !System.Net.NetworkInformation.NetworkInterface.GetIsNetworkAvailable(); } catch { return false; }
@@ -300,6 +366,27 @@ internal sealed partial class WeatherView : Grid
         // A page built again (let go while hidden) draws the last data at once, in its first frame; the update follows once loaded.
         if (_snapshot is null && !_fetching) { var key = CurrentKey(); if (key.Length > 0 && _shownKey != key) ShowKey(key); }
         Show();
+    }
+
+    // The view is still detached. Capture the settings on the dispatcher, then read the
+    // cache and compute the text without touching any WPF objects on the worker.
+    internal async Task ReadInitialAsync()
+    {
+        string key = CurrentKey();
+        if (key.Length == 0) return;
+        var unit = Unit;
+        string language = Loc.Language;
+        var data = await Task.Run(() =>
+        {
+            if (!WeatherData.TryReadSnapshot(key, out var snapshot)) return default;
+            var now = WeatherClock.Now(snapshot);
+            return (Snapshot: snapshot, Minute: now.UtcTicks / TimeSpan.TicksPerMinute,
+                Outlook: WeatherSummary.Outlook(snapshot, now), Sentences: WeatherSummary.Sentences(snapshot, now, unit));
+        });
+        if (key != CurrentKey()) return;
+        _shownKey = key;
+        _snapshot = data.Snapshot;
+        _summaryCache = (_snapshot, data.Minute, unit, language, data.Outlook, data.Sentences);
     }
 
     private DateTimeOffset Now(WeatherSnapshot s) => Clock?.Invoke() ?? WeatherClock.Now(s);
@@ -335,12 +422,18 @@ internal sealed partial class WeatherView : Grid
         {
             var now = Now(s);
             var (rain, sentences) = SummaryFor(s, now);
+            var activeWarnings = WeatherText.Active(s.Warnings, now, s.FetchedAt);
+            bool countdownTick = activeWarnings.Any(w =>
+                (w.EffectiveAt is { } eff && eff > now && eff - now <= TimeSpan.FromMinutes(60))
+                || (w.ExpireTime is { } exp && exp > now && exp - now <= TimeSpan.FromMinutes(30)));
+            string warnSig = string.Join(",", activeWarnings.Select(w => w.Id + ":" + w.Level + ":" + WeatherText.WarningStatusText(w, now)));
+            string minuteBucket = countdownTick ? now.ToString("mm", CultureInfo.InvariantCulture) : "";
             timed = string.Join('/', now.ToString("yyyyMMddHH", CultureInfo.InvariantCulture), Outdated(s), Unreachable(s) ? Age(s) : "",
-                WeatherText.Active(s.Warnings, now).Length, string.Concat(sentences),
+                warnSig, minuteBucket, string.Concat(sentences),
                 rain is not null ? string.Join(",", rain.Bars.Select(bar => bar.ToString("0.##", CultureInfo.InvariantCulture))) : "");
         }
-        return string.Join('|', _width, _height, _panelHeight, Look.Generation, Loc.Language, s?.GetHashCode() ?? 0, s?.FetchedAt.Ticks ?? 0, timed,
-            s is null && _fetching, _failed, _reason, _warning, _hourShift, Prefs.Pane, Prefs.Temperature, Prefs.Wind, Prefs.Style, _dotDetails, Soft.At(this), Prefs.LocationChosen, HasPlace, state.Selected,
+        return string.Join('|', _width, _height, _panelHeight, Look.Generation, (int)Math.Round(_deck.ExpandedSurfaceOpacity * 100), Loc.Language, s?.GetHashCode() ?? 0, s?.FetchedAt.Ticks ?? 0, timed,
+            s is null && _fetching, _failed, _reason, _warning, _hourShift, Prefs.Temperature, Prefs.Wind, Prefs.Style, _dotMode, Soft.At(this), Prefs.LocationChosen, HasPlace, state.Selected,
             WeatherData.Located, WeatherData.LocatedByWindows, SystemParameters.HighContrast);
     }
 
@@ -350,16 +443,18 @@ internal sealed partial class WeatherView : Grid
         // The hours are moving: drawn once they settle (WeatherView.Hours.cs), with whatever changed meanwhile.
         if (_chartMoving) return;
         string key = ShownKey();
-        if (!force && key == _drawnKey)
+        if (!force && key == _drawnKey && _selectedPane == Prefs.Pane)
         {
             ResumeDotMatrix();
             return;
         }
         _drawnKey = key;
+        _selectedPane = Prefs.Pane;
+        _showVersion++;
         _refreshTurn?.BeginAnimation(RotateTransform.AngleProperty, null);
         _refreshTurn = null;
         _refreshButton = null;
-        _hover = null; MoveNow = null; _hoursHead = null; _hoursStep = null;
+        ClearPaneActions();
         Inks = WeatherInks.For(Look);
         Children.Clear(); RowDefinitions.Clear(); ColumnDefinitions.Clear();
         try
@@ -442,8 +537,26 @@ internal sealed partial class WeatherView : Grid
         var line = new Border { Background = UI.Brush(Look.Hairline) };
         SetColumn(line, 2); Children.Add(line);
         double paneWidth = Math.Max(0, _width - NowWidth - 1 - PaneGap);
-        var pane = Pane(s, paneWidth, _height);
-        SetColumn(pane, 4); Children.Add(pane);
+        void AddPane(bool fade)
+        {
+            var pane = Pane(s, paneWidth, _height);
+            SetColumn(pane, 4);
+            if (fade) PageFrame.Reveal(pane);
+            Children.Add(pane);
+        }
+        // The left column and the separator already have their final sizes. A refresh
+        // or release invalidates the outstanding build before it can attach an old chart.
+        if (!Frozen && _showVersion == 1 && Soft.At(this))
+        {
+            int version = _showVersion;
+            PageFrame.Next(() =>
+            {
+                if (version != _showVersion) return;
+                try { AddPane(true); }
+                catch (Exception ex) { _drawnKey = ""; System.Diagnostics.Debug.WriteLine(ex); }
+            });
+        }
+        else AddPane(false);
     }
 
     // Under 600 wide: the temperature, the weather and the place in a row, one line of summary, then the right column's contents.
@@ -461,8 +574,11 @@ internal sealed partial class WeatherView : Grid
         double left = Math.Max(0, _height - used);
         FrameworkElement below;
         var now = Now(s);
+        var activeWarnings = WeatherText.Active(s.Warnings, now, s.FetchedAt);
+        if (activeWarnings.Length == 0) _warning = null;
         if (!low) below = Pane(s, _width, left);
-        else if (WeatherText.Active(s.Warnings, now).Length > 0 || left < CellsHeight(false)) below = Hints(s, now, _width, 1, compact: true);
+        else if (_warning is not null && activeWarnings.Length > 0) below = BuildWarningPane(activeWarnings, now, () => { _warning = null; Show(force: true); });
+        else if (activeWarnings.Length > 0 || left < CellsHeight(false)) below = Hints(s, now, _width, 1, compact: true);
         else below = Hours(s, now, _width, left, out _);
         below.Margin = new Thickness(0, low ? 6 : 8, 0, 0);
         SetRow(below, 1); Children.Add(below);
@@ -482,16 +598,7 @@ internal sealed partial class WeatherView : Grid
         var c = (Color)ColorConverter.ConvertFromString(color);
         c = Color.FromRgb(c.R, c.G, c.B);
         byte center = NoticeGlow.Center(new ThemeColor(255, c.R, c.G, c.B), Look.Current);
-        var stops = new GradientStopCollection();
-        foreach (var (offset, share) in NoticeGlow.Stops) stops.Add(new GradientStop(Color.FromArgb((byte)Math.Round(center * share), c.R, c.G, c.B), offset));
-        var brush = new RadialGradientBrush(stops); brush.Freeze();
-        var glow = new Border
-        {
-            Width = 400, Height = 300, Background = brush, IsHitTestVisible = false,
-            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top
-        };
-        var holder = new Canvas { ClipToBounds = false, IsHitTestVisible = false, Children = { glow } };
-        Canvas.SetLeft(glow, -76); Canvas.SetTop(glow, -80);
+        var holder = new TextGlow(new Rect(-76, -80, 400, 300), Color.FromArgb(center, c.R, c.G, c.B), NoticeGlow.Stops);
         SetColumnSpan(holder, 5); SetRowSpan(holder, 2);
         return holder;
     }

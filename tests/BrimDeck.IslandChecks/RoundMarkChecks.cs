@@ -31,6 +31,13 @@ internal static class RoundMarkChecks
                 ("plate", CompactStacks.Plate(diameter, s, look, new Ellipse { Width = Math.Round(diameter * .5), Height = Math.Round(diameter * .5), Fill = Brushes.Red })),
                 ("call ringing", CompactStacks.Call(diameter, s, look, true, false)),
                 ("call stopped", CompactStacks.Call(diameter, s, look, false, false)),
+                ("bell", CompactStacks.Bell(diameter, s, look)),
+                ("mail", CompactStacks.Icon(null, diameter, s, look, "M", Colors.Orange, "glyph:mail")),
+                ("event", CompactStacks.Icon(null, diameter, s, look, "E", Colors.Orange, "glyph:calendar")),
+                ("warning", CompactStacks.Icon(null, diameter, s, look, "W", Colors.Orange, "glyph:warning:orange")),
+                ("rain", CompactStacks.Icon(null, diameter, s, look, "R", Colors.Orange, "glyph:cloud")),
+                ("snow", CompactStacks.Icon(null, diameter, s, look, "S", Colors.Orange, "glyph:cloud:snow")),
+                ("sleet", CompactStacks.Icon(null, diameter, s, look, "S", Colors.Orange, "glyph:cloud:sleet")),
             };
             foreach (var state in Enum.GetValues<AgentState>())
                 marks.Add(($"agent {state}", CompactStacks.State(CompactStacks.Icon(null, diameter, s, look, "C", Colors.DodgerBlue), state, s, look, false)));

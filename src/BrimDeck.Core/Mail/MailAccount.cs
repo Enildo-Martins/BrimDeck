@@ -58,25 +58,48 @@ public sealed class MailAccount
     }
 }
 
-// A new message as a notice: who it is from as the title, the subject and the start of the text as the body. Messages from one
+// A new message as a notice: who it is from as the title, the subject and the whole text as the body (the preview when the text
+// was not read with the message, the first MaxText characters of a longer one). Messages from one
 // sender merge into one conversation on the notices page, as a chat's do. Verification codes are found in it as in any notice.
 // It comes under the service's name and icon; a mailbox with its own server under its domain and BrimDeck's envelope.
 public static class MailNotices
 {
     // Mail older than this when BrimDeck learns of it (the PC slept, the network was away) is listed unread but not shown as arriving.
     public static readonly TimeSpan Late = TimeSpan.FromMinutes(10);
+    // The most of a message's text a notice keeps; the notices are saved, up to 500 of them.
+    public const int MaxText = 20_000;
+    // Older keys can have no suffix or only :whole. Neither excludes an HTML alternative.
+    public const string WholeMark = ":whole";
+    public const string RichMark = ":rich";
+
+    public readonly record struct MessageKey(Guid Account, uint Validity, uint Uid, bool Whole, bool Rich);
+
+    public static MessageKey? ParseKey(string key, string appKey)
+    {
+        var fields = key.Split(':', 5);
+        if (fields.Length < 4 || fields[0] != "mail" || !Guid.TryParseExact(fields[1], "N", out var account)
+            || appKey != NoticeKeys.Internal("mail:" + fields[1])
+            || !uint.TryParse(fields[2], out uint validity) || validity == 0
+            || !uint.TryParse(fields[3], out uint uid) || uid == 0) return null;
+        string suffix = fields.Length == 5 ? ":" + fields[4] : "";
+        if (suffix is not ("" or WholeMark or RichMark or WholeMark + RichMark)) return null;
+        return new(account, validity, uid, suffix.StartsWith(WholeMark, StringComparison.Ordinal), suffix.EndsWith(RichMark, StringComparison.Ordinal));
+    }
 
     public static NoticeInput Notice(MailAccount account, MailMessage message, DateTimeOffset now)
     {
         var provider = MailProviders.Find(account.Provider);
         string from = message.FromName.Length > 0 ? message.FromName : message.FromAddress.Length > 0 ? message.FromAddress : Loc.T("未知发件人", "Unknown sender");
         string subject = message.Subject.Length > 0 ? message.Subject : Loc.T("（无主题）", "(No subject)");
+        bool whole = message.Text is { Length: <= MaxText };
+        string words = message.Text is null ? message.Preview : whole ? message.Text
+            : message.Text[..(char.IsHighSurrogate(message.Text[MaxText - 1]) ? MaxText - 1 : MaxText)].TrimEnd() + "…";
         return new()
         {
             Origin = NoticeOrigin.Internal, AppKey = account.AppKey, AppName = MailProviders.SourceName(provider, account.Address), Context = account.Address,
             IconRef = MailProviders.IconRef(provider),
-            InstanceKey = $"mail:{account.Id:N}:{message.UidValidity}:{message.Uid}",
-            Title = from, Body = message.Preview.Length > 0 ? subject + "\n" + message.Preview : subject,
+            InstanceKey = $"mail:{account.Id:N}:{message.UidValidity}:{message.Uid}" + (whole ? WholeMark : "") + (message.HasHtml ? RichMark : ""),
+            Title = from, Body = words.Length > 0 ? subject + "\n" + words : subject,
             CreatedAt = message.Date, Timing = new NoticeTiming { Kind = NoticeTimeKind.Mail },
             Missed = now - message.Date > Late,
             Actions = provider.WebMail.Length > 0 ? [new NoticeAction("open-mail", Loc.T("打开邮箱", "Open mailbox"), NoticeActionKind.Open, provider.WebMail)] : []
