@@ -53,7 +53,9 @@ public partial class MainWindow
             ShelfFiles.Changed += AppsIconsChanged;
             Closed += (_, _) => { ShelfFiles.Changed -= AppsIconsChanged; _mixer?.Dispose(); _volumeBar?.Dispose(); };
         }
-        var key = AppsKey(Settings.AppShortcuts);
+        LookForApps();
+        var shortcuts = ShownShortcuts;
+        var key = AppsKey(shortcuts);
         if (_appsBuilt && key == _appsKey && AppsContent.Children.Count > 0) { _volumeBar?.Refresh(); if (_mixerOpen) _mixer?.Rebuild(); return; }
         _appsKey = key; _appsBuilt = true;
         _appsIcons.Clear();
@@ -66,7 +68,7 @@ public partial class MainWindow
 
         var area = new Grid();
         _tilesPanel = new WrapPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
-        foreach (var shortcut in Settings.AppShortcuts) _tilesPanel.Children.Add(AppTile(shortcut));
+        foreach (var shortcut in shortcuts) _tilesPanel.Children.Add(AppTile(shortcut));
         _tilesPanel.Children.Add(AddTile());
         var scroll = WheelScroll(_tilesPanel);
         _tilesHost = scroll;
@@ -109,6 +111,40 @@ public partial class MainWindow
         }
     }
 
+    // The shortcuts the page shows: those to what is no longer installed are left out (AppPresence).
+    private List<AppShortcut> ShownShortcuts => [.. Settings.AppShortcuts.Where(shortcut => !Settings.AppsHideMissing || !AppPresence.Gone(shortcut))];
+
+    // Looks at what is installed when the page is drawn, at most every few seconds, and draws it again where that changed: apps that
+    // are gone leave the page, and games Steam has finished downloading since the last look join it at the end.
+    private long _appsLooked = -1;
+    private async void LookForApps()
+    {
+        if (!Settings.AppsHideMissing && !Settings.AppsAddSteamGames) return;
+        long now = Environment.TickCount64;
+        if (_appsLooked >= 0 && now - _appsLooked < 5000) return;
+        _appsLooked = now;
+        try
+        {
+            string before = AppsKey(ShownShortcuts);
+            var look = await AppPresence.Read([.. Settings.AppShortcuts.Select(shortcut => shortcut.Copy())]);
+            if (_app.Dispatcher.HasShutdownStarted) return;
+            if (look.Games is { } games)
+            {
+                var (add, known) = SteamGames.News(games, Settings.AppsSteamKnown, look.Shown, Settings.AppsAddSteamGames);
+                if (add.Count > 0 || Settings.AppsSteamKnown is null || !known.SequenceEqual(Settings.AppsSteamKnown))
+                {
+                    var added = add.Count == 0 ? [] : await Task.Run(() => add.Select(AppPresence.ShortcutTo).ToList());
+                    var settings = Settings.Copy();
+                    settings.AppsSteamKnown = known;
+                    settings.AppShortcuts.AddRange(added.Where(game => settings.AppShortcuts.All(entry => entry.Path != game.Path)));
+                    _app.UpdateSettingsFor(Profile, settings);
+                }
+            }
+            if (CurrentPage == DeckPage.Apps && AppsKey(ShownShortcuts) != before) RenderApps();
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.ExternalException) { }
+    }
+
     private static ScrollViewer WheelScroll(UIElement content)
     {
         var scroll = new ScrollViewer
@@ -134,7 +170,7 @@ public partial class MainWindow
         chevron.SetResourceReference(TextBlock.FontFamilyProperty, "FontIcon");
         var content = new StackPanel { Orientation = Orientation.Horizontal };
         content.Children.Add(text); content.Children.Add(chevron);
-        var toggle = new Border { Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(10, 0, 0, 0), CornerRadius = new CornerRadius(Look.Corner(8)), Cursor = Cursors.Hand,
+        var toggle = new SmoothBorder { Padding = new Thickness(10, 4, 10, 4), Margin = new Thickness(10, 0, 0, 0), CornerRadius = new CornerRadius(Look.Corner(8)), Cursor = Cursors.Hand,
             Child = content, VerticalAlignment = VerticalAlignment.Center, ToolTip = Loc.T("分别调节每个应用的音量", "Set each app's volume separately") };
         toggle.MouseEnter += (_, _) => toggle.Background = UI.Brush(Look.Primary) is SolidColorBrush b ? new SolidColorBrush(b.Color) { Opacity = .12 } : null;
         toggle.MouseLeave += (_, _) => toggle.Background = _mixerOpen ? new SolidColorBrush(((SolidColorBrush)UI.Brush(Look.Primary)).Color) { Opacity = .08 } : null;
@@ -166,8 +202,9 @@ public partial class MainWindow
     {
         var image = new Image { Width = AppIconSize, Height = AppIconSize, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 6) };
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
-        image.Source = ShelfFiles.Large(shortcut.Path, AppIconPixels()) ?? ShelfFiles.Icon(shortcut.Path);
-        _appsIcons.Add((image, shortcut.Path));
+        string icon = AppPresence.IconOf(shortcut);
+        image.Source = ShelfFiles.Large(icon, AppIconPixels()) ?? ShelfFiles.Icon(icon);
+        _appsIcons.Add((image, icon));
         var label = new TextBlock
         {
             Text = shortcut.Name, FontSize = 11, TextWrapping = TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis, TextAlignment = TextAlignment.Center,
@@ -210,7 +247,7 @@ public partial class MainWindow
         var scale = new ScaleTransform(1, 1);
         var shift = new TranslateTransform();
         var group = new TransformGroup(); group.Children.Add(scale); group.Children.Add(shift);
-        var tile = new Border
+        var tile = new SmoothBorder
         {
             Width = AppTileWidth, Height = AppTileHeight, Margin = new Thickness(3), CornerRadius = new CornerRadius(Look.Corner(10)), Background = hover,
             Child = content, Cursor = Cursors.Hand, ToolTip = tip, RenderTransformOrigin = new Point(.5, .5), RenderTransform = group
@@ -335,10 +372,10 @@ public partial class MainWindow
     {
         if (_tilesPanel is null) return;
         var order = _tilesPanel.Children.OfType<FrameworkElement>().Select(child => child.Tag).OfType<AppShortcut>().ToList();
-        if (order.Select(s => s.Path + ">" + s.Name).SequenceEqual(Settings.AppShortcuts.Select(s => s.Path + ">" + s.Name))) return;
+        if (order.Select(s => s.Path + ">" + s.Name).SequenceEqual(ShownShortcuts.Select(s => s.Path + ">" + s.Name))) return;
         _appsKey = AppsKey(order);
         var settings = Settings.Copy();
-        settings.AppShortcuts = [.. order.Select(s => s.Copy())];
+        settings.AppShortcuts = AppShortcut.Reordered(settings.AppShortcuts, order);
         _app.UpdateSettingsFor(Profile, settings);
     }
 
@@ -362,9 +399,11 @@ public partial class MainWindow
     private void PickShortcuts()
     {
         SetExpanded(false);
-        AppPickerWindow.Show(null, Settings.AppShortcuts, (picked, atStart) => ChangeShortcuts(list =>
+        AppPickerWindow.Show(null, ShownShortcuts, (picked, atStart) => ChangeShortcuts(list =>
         {
-            var fresh = picked.Where(p => !list.Any(s => string.Equals(s.Path, p.Path, StringComparison.OrdinalIgnoreCase))).ToList();
+            // One that is still listed but was left out of the page is moved, not doubled.
+            var fresh = picked.DistinctBy(p => p.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            list.RemoveAll(s => fresh.Any(p => string.Equals(s.Path, p.Path, StringComparison.OrdinalIgnoreCase)));
             list.InsertRange(atStart ? 0 : list.Count, fresh);
         }));
     }
@@ -380,7 +419,8 @@ public partial class MainWindow
                 catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
             }, MenuIcons.Folder));
         menu.Items.Add(Separator());
-        int index = Settings.AppShortcuts.FindIndex(s => s.Path == shortcut.Path && s.Name == shortcut.Name), count = Settings.AppShortcuts.Count;
+        var shown = ShownShortcuts;
+        int index = shown.FindIndex(s => s.Path == shortcut.Path && s.Name == shortcut.Name), count = shown.Count;
         menu.Items.Add(Item(Loc.T("移到最前", "Move to the start"), () => MoveShortcut(shortcut, int.MinValue), enabled: index > 0));
         menu.Items.Add(Item(Loc.T("左移", "Move left"), () => MoveShortcut(shortcut, -1), enabled: index > 0));
         menu.Items.Add(Item(Loc.T("右移", "Move right"), () => MoveShortcut(shortcut, 1), enabled: index >= 0 && index < count - 1));
@@ -390,14 +430,18 @@ public partial class MainWindow
         return menu;
     }
 
-    private void MoveShortcut(AppShortcut shortcut, int step) => ChangeShortcuts(list =>
+    private void MoveShortcut(AppShortcut shortcut, int step) => ChangeShortcuts(all =>
     {
+        // Moved among those the page shows.
+        var list = ShownShortcuts;
         int at = list.FindIndex(s => s.Path == shortcut.Path && s.Name == shortcut.Name);
         if (at < 0) return;
         int to = step == int.MinValue ? 0 : step == int.MaxValue ? list.Count - 1 : at + step;
         if (to < 0 || to >= list.Count || to == at) return;
         var item = list[at];
         list.RemoveAt(at); list.Insert(to, item);
+        var ordered = AppShortcut.Reordered(all, list);
+        all.Clear(); all.AddRange(ordered);
     });
 
     private void ChangeShortcuts(Action<List<AppShortcut>> change)
@@ -479,7 +523,7 @@ internal sealed class LevelBar : Grid
         var bar = new Grid { Background = Brushes.Transparent, Cursor = Cursors.Hand, VerticalAlignment = VerticalAlignment.Stretch };
         _track = new Border { Height = 4, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, Background = UI.Brush(look.Tertiary), Opacity = .35 };
         _fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = UI.Brush(look.Primary), Width = 0 };
-        _knob = new Border { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = UI.Brush(look.Primary),
+        _knob = new SmoothBorder { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, Background = UI.Brush(look.Primary),
             RenderTransform = new TranslateTransform() };
         bar.Children.Add(_track); bar.Children.Add(_fill); bar.Children.Add(_knob);
         bar.MouseLeftButtonDown += (_, e) => { _tileDragging = true; bar.CaptureMouse(); SetFrom(e.GetPosition(bar).X, bar.ActualWidth); e.Handled = true; };

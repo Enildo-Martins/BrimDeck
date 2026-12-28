@@ -7,7 +7,7 @@
 Uma "ilha dinâmica" no topo da tela do Windows 11: atalhos de apps e jogos, player de música, volume por aplicativo,
 temperaturas e uso do PC, baterias dos dispositivos sem fio — tudo em português, escuro, translúcido e animado.
 
-[![Baseado em](https://img.shields.io/badge/Fork%20de-MoFeng2223%2FBrimDeck%20v1.4.3-9CB9FF?style=flat-square)](https://github.com/MoFeng2223/BrimDeck)
+[![Baseado em](https://img.shields.io/badge/Fork%20de-MoFeng2223%2FBrimDeck%20v1.4.4-9CB9FF?style=flat-square)](https://github.com/MoFeng2223/BrimDeck)
 [![Licença](https://img.shields.io/badge/Licen%C3%A7a-Apache%202.0-E5A385?style=flat-square)](LICENSE)
 ![Plataforma](https://img.shields.io/badge/Windows%2011-x64-0A84FF?style=flat-square)
 ![.NET](https://img.shields.io/badge/.NET%2010-WPF-B9A8FF?style=flat-square)
@@ -29,7 +29,7 @@ Este repositório é um **fork** do [BrimDeck](https://github.com/MoFeng2223/Bri
 [MoFeng2223](https://github.com/MoFeng2223) e distribuído sob a licença **Apache 2.0**. Todo o núcleo do aplicativo — a ilha,
 as animações, o player, o monitor do sistema, as baterias, os temas e o serviço de sensores — é trabalho do autor original.
 
-Esta edição parte da versão **v1.4.3** e acrescenta o que faltava para ser o "painel do dia a dia" do meu PC:
+Esta edição parte da versão **v1.4.4** e acrescenta o que faltava para ser o "painel do dia a dia" do meu PC:
 interface completa em **português do Brasil**, uma página de **atalhos de apps e jogos** e **controle de volume geral e por app**.
 As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/claude-code).
 
@@ -45,6 +45,8 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
 - Nova página com uma grade de ícones para abrir apps e jogos com um clique.
 - **Adicionar fácil:** uma janela lista **todos os apps instalados** — inclusive apps da Microsoft Store, como o Teams — com
   busca, ícones e seleção de vários de uma vez. Também aceita `.exe`, `.lnk` e atalhos de jogos da Steam (`.url`).
+- **Some sozinho:** o ícone de um app ou jogo desinstalado sai da página (e volta ao mesmo lugar se for reinstalado).
+- **Jogos novos da Steam** entram na página sozinhos quando o download termina. As duas opções podem ser desligadas.
 - Opção **"Colocar no início"** para os apps recém-adicionados irem para a frente da lista.
 - **Reordenar arrastando:** segure e arraste um ícone; os outros deslizam com animação para abrir espaço.
 - **Menu no botão direito:** abrir, abrir o local do arquivo, mover para o início/esquerda/direita/fim e remover.
@@ -77,6 +79,7 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
 | `src/BrimDeck.Core/Loc.cs` | Suporte ao terceiro idioma |
 | `src/BrimDeck.Core/AppShortcut.cs`, `Settings.cs`, `DeckPages.cs` | Página de Apps: configurações, ordem e tamanho |
 | `src/BrimDeck/AppsPanel.cs` | Grade de atalhos, arrastar para reordenar, menu, barra de volume e mixer por app |
+| `src/BrimDeck/AppPresence.cs`, `src/BrimDeck.Core/SteamGames.cs` | O que ainda está instalado e os jogos da Steam |
 | `src/BrimDeck/AppPickerWindow.cs` | Janela "Adicionar apps" com os apps instalados |
 | `src/BrimDeck/SettingsApps.cs` | Configurações da página de Apps |
 | `src/BrimDeck/MonitorPanel.cs` | Sensores sem atraso ao abrir |
