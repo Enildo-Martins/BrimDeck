@@ -19,6 +19,10 @@ public partial class SettingsWindow
         var width = Dimension(Loc.T("宽度", "Width"), S.AppsWidth, 440, 1200, value => Resize(s => s.AppsWidth = value, DeckPage.Apps)); width.Margin = new Thickness(0, 0, 20, 0); dimensions.Children.Add(width);
         var height = Dimension(Loc.T("高度", "Height"), S.AppsHeight, 140, 400, value => Resize(s => s.AppsHeight = value, DeckPage.Apps)); height.Margin = new Thickness(20, 0, 0, 0); Grid.SetColumn(height, 1); dimensions.Children.Add(height);
         Target.Children.Add(dimensions);
+        Target.Children.Add(Toggle(Loc.T("隐藏已卸载的应用", "Hide uninstalled apps"), S.AppsHideMissing, value => { Change(s => s.AppsHideMissing = value); RefreshShortcuts(); },
+            help: Loc.T("应用或游戏卸载后，它的图标不再显示在面板中；重新安装后会回到原来的位置。", "The icon of an app or game leaves the panel once it is uninstalled, and is back in its place if it is installed again.")));
+        Target.Children.Add(Toggle(Loc.T("自动添加新的 Steam 游戏", "Add new Steam games"), S.AppsAddSteamGames, value => Change(s => s.AppsAddSteamGames = value),
+            help: Loc.T("Steam 下载完一个游戏后，它会在下次打开应用页时出现在最后。已从面板移除的游戏不会再次添加，除非重新安装。", "A game Steam has finished downloading appears at the end the next time the apps page opens. One you removed from the panel is not added again unless it is reinstalled.")));
         Target.Children.Add(_shortcutsHost = new Border { Margin = new Thickness(0, 8, 0, 0), Child = ShortcutsContent() });
     }
 
@@ -30,7 +34,8 @@ public partial class SettingsWindow
         Loc.T("展开快捷方式", "Show shortcuts"), Loc.T("添加快捷方式", "Add a shortcut"),
         [.. S.AppShortcuts.Select(ShortcutLine)], ShortcutMenu, _shortcutsOpen, open => _shortcutsOpen = open);
 
-    private FrameworkElement ShortcutLine(AppShortcut shortcut) => AppLine(shortcut.Name, System.IO.Path.GetFileName(shortcut.Path), shortcut.Path, shortcut.Path, () =>
+    private FrameworkElement ShortcutLine(AppShortcut shortcut) => AppLine(shortcut.Name, S.AppsHideMissing && AppPresence.Gone(shortcut) ? Loc.T("未安装，已隐藏", "Not installed, hidden")
+        : SteamGames.IdIn(shortcut.Path) is not null ? Loc.T("Steam 游戏", "Steam game") : System.IO.Path.GetFileName(shortcut.Path), AppPresence.IconOf(shortcut), shortcut.Path, () =>
     {
         Change(s => s.AppShortcuts.RemoveAll(entry => entry.Path == shortcut.Path && entry.Name == shortcut.Name));
         RefreshShortcuts();

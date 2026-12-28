@@ -45,6 +45,8 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
 - Nova página com uma grade de ícones para abrir apps e jogos com um clique.
 - **Adicionar fácil:** uma janela lista **todos os apps instalados** — inclusive apps da Microsoft Store, como o Teams — com
   busca, ícones e seleção de vários de uma vez. Também aceita `.exe`, `.lnk` e atalhos de jogos da Steam (`.url`).
+- **Some sozinho:** o ícone de um app ou jogo desinstalado sai da página (e volta ao mesmo lugar se for reinstalado).
+- **Jogos novos da Steam** entram na página sozinhos quando o download termina. As duas opções podem ser desligadas.
 - Opção **"Colocar no início"** para os apps recém-adicionados irem para a frente da lista.
 - **Reordenar arrastando:** segure e arraste um ícone; os outros deslizam com animação para abrir espaço.
 - **Menu no botão direito:** abrir, abrir o local do arquivo, mover para o início/esquerda/direita/fim e remover.
@@ -77,6 +79,7 @@ As alterações foram feitas com a ajuda do [Claude Code](https://claude.com/cla
 | `src/BrimDeck.Core/Loc.cs` | Suporte ao terceiro idioma |
 | `src/BrimDeck.Core/AppShortcut.cs`, `Settings.cs`, `DeckPages.cs` | Página de Apps: configurações, ordem e tamanho |
 | `src/BrimDeck/AppsPanel.cs` | Grade de atalhos, arrastar para reordenar, menu, barra de volume e mixer por app |
+| `src/BrimDeck/AppPresence.cs`, `src/BrimDeck.Core/SteamGames.cs` | O que ainda está instalado e os jogos da Steam |
 | `src/BrimDeck/AppPickerWindow.cs` | Janela "Adicionar apps" com os apps instalados |
 | `src/BrimDeck/SettingsApps.cs` | Configurações da página de Apps |
 | `src/BrimDeck/MonitorPanel.cs` | Sensores sem atraso ao abrir |

@@ -56,6 +56,8 @@ internal static class Checks
         if (args is ["agent-icons"]) return Math.Max(AgentIconChecks.Run(), AgentTurnChecks.Run());
         // "notice-card": the card of a coding agent's request, drawn offscreen (NoticeCardChecks).
         if (args is ["notice-card", ..]) return NoticeCardChecks.Run(args.Length > 1 ? args[1] : null);
+        // "app-picker": the window that adds apps to the apps page, drawn offscreen, and what is installed (AppPickerChecks).
+        if (args is ["app-picker", ..]) return AppPickerChecks.Run(args.Length > 1 ? args[1] : null);
         if (args is ["music-launchers"]) return MusicLauncherChecks.Run();
         // "wheel": a list that glides with the wheel and follows a touchpad (WheelGlideChecks).
         if (args is ["wheel"]) return WheelGlideChecks.Run();
